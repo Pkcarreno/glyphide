@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.2.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/editor-v3.2.0...@glyphide/editor-v3.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** bump the all group with 7 updates ([#314](https://github.com/Pkcarreno/glyphide/issues/314)) ([836752c](https://github.com/Pkcarreno/glyphide/commit/836752c6b6b7218f794cee9b3af93a461e8f5945))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/micropython-engine bumped to 0.2.5
+    * @glyphide/orchestrator bumped to 1.0.7
+    * @glyphide/quickjs-engine bumped to 0.2.5
+    * @glyphide/rpc-protocol bumped to 1.1.5
+    * @glyphide/url-migration bumped to 1.0.7
+
 ## [3.2.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/editor-v3.1.3...@glyphide/editor-v3.2.0) (2026-12-01)
 
 
