@@ -64,7 +64,7 @@
     "js-base64": "^3.9.8"
   },
   "devDependencies": {
-    "tsdown": "^0.23.7",
+    "tsdown": "^0.23.8",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
