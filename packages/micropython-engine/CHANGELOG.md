@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.5](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.2.4...@glyphide/micropython-engine-v0.2.5) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** bump the all group with 7 updates ([#314](https://github.com/Pkcarreno/glyphide/issues/314)) ([836752c](https://github.com/Pkcarreno/glyphide/commit/836752c6b6b7218f794cee9b3af93a461e8f5945))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.1.5
+  * devDependencies
+    * @glyphide/orchestrator bumped to 1.0.7
+  * peerDependencies
+    * @glyphide/orchestrator bumped to 1.0.7
+
 ## [0.2.4](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.2.3...@glyphide/micropython-engine-v0.2.4) (2026-12-01)
 
 

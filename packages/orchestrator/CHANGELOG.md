@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.7](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.0.6...@glyphide/orchestrator-v1.0.7) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** bump the all group with 7 updates ([#314](https://github.com/Pkcarreno/glyphide/issues/314)) ([836752c](https://github.com/Pkcarreno/glyphide/commit/836752c6b6b7218f794cee9b3af93a461e8f5945))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.1.5
+
 ## [1.0.6](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.0.5...@glyphide/orchestrator-v1.0.6) (2026-12-01)
 
 
