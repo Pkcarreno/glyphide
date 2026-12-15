@@ -76,13 +76,11 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
     isControlled() ? (props.value ?? "") : internalValue();
 
   // Map keeps DOM order via insertion order; keyed by value for O(1) lookup.
-  const [triggerMap, setTriggerMap] = createSignal<Map<string, HTMLElement>>(
-    new Map()
-  );
+  // Plain Maps avoid reactive writes during owned scopes (e.g. onCleanup) since
+  // both registries are read only inside imperative event handlers.
+  const triggerMap = new Map<string, HTMLElement>();
   // Disabled state per value (kept in sync by triggers via context callback).
-  const [disabledMap, setDisabledMap] = createSignal<Map<string, boolean>>(
-    new Map()
-  );
+  const disabledMap = new Map<string, boolean>();
 
   // Stable per-value ID counter — increments per value, so the trigger and
   // matching panel can share the same root ID (e.g. "tabs-a").
@@ -99,7 +97,7 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
   };
 
   const selectValue = (next: string) => {
-    if (disabledMap().get(next)) {
+    if (disabledMap.get(next)) {
       return;
     }
     if (!isControlled()) {
@@ -109,53 +107,26 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
   };
 
   const registerTrigger = (value: string, el: HTMLElement) => {
-    setTriggerMap((prev) => {
-      const next = new Map(prev);
-      next.set(value, el);
-      return next;
-    });
+    triggerMap.set(value, el);
   };
 
   const unregisterTrigger = (value: string) => {
-    setTriggerMap((prev) => {
-      if (!prev.has(value)) {
-        return prev;
-      }
-      const next = new Map(prev);
-      next.delete(value);
-      return next;
-    });
-    setDisabledMap((prev) => {
-      if (!prev.has(value)) {
-        return prev;
-      }
-      const next = new Map(prev);
-      next.delete(value);
-      return next;
-    });
+    triggerMap.delete(value);
+    disabledMap.delete(value);
   };
 
   const setDisabled = (value: string, isDisabled: boolean) => {
-    setDisabledMap((prev) => {
-      if (Boolean(prev.get(value)) === isDisabled) {
-        return prev;
-      }
-      const next = new Map(prev);
-      if (isDisabled) {
-        next.set(value, true);
-      } else {
-        next.delete(value);
-      }
-      return next;
-    });
+    if (isDisabled) {
+      disabledMap.set(value, true);
+    } else {
+      disabledMap.delete(value);
+    }
   };
 
-  const getNavigableTriggers = (): HTMLElement[] => {
-    const disabled = disabledMap();
-    return Array.from(triggerMap().values()).filter(
-      (el) => !disabled.get(el.dataset.tabValue ?? "")
+  const getNavigableTriggers = (): HTMLElement[] =>
+    Array.from(triggerMap.values()).filter(
+      (el) => !disabledMap.get(el.dataset.tabValue ?? "")
     );
-  };
 
   const context: TabsContextValue = {
     activeValue,
@@ -378,7 +349,7 @@ function TabsContent(props: FlowProps<TabsContentProps>) {
       hidden={!isActive()}
       id={panelId()}
       role="tabpanel"
-      // tabpanel must be focusable so Tab from the trigger lands inside it.
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA tabpanel must be focusable so Tab from the trigger lands inside it.
       tabindex={0}
       {...rest}
     >
