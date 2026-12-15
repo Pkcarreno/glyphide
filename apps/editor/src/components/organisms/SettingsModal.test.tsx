@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsModal } from "./SettingsModal.tsx";
@@ -38,9 +38,55 @@ vi.mock("../../core/context", () => ({
   }),
 }));
 
+const originalMatchMedia = window.matchMedia;
+
+function createMockMatchMedia(initialMatches: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const mediaQueryList = {
+    addEventListener: vi.fn(
+      (event: string, listener: (e: MediaQueryListEvent) => void) => {
+        if (event === "change") {
+          listeners.add(listener);
+        }
+      }
+    ),
+    matches: initialMatches,
+    media: "(min-width: 768px)",
+    removeEventListener: vi.fn(
+      (event: string, listener: (e: MediaQueryListEvent) => void) => {
+        if (event === "change") {
+          listeners.delete(listener);
+        }
+      }
+    ),
+  };
+
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn(() => mediaQueryList),
+    writable: true,
+  });
+
+  return {
+    mediaQueryList,
+    triggerChange(matches: boolean) {
+      mediaQueryList.matches = matches;
+      const event = { matches } as MediaQueryListEvent;
+      for (const listener of listeners) {
+        listener(event);
+      }
+    },
+  };
+}
+
 describe("SettingsModal", () => {
   afterEach(() => {
     cleanup();
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: originalMatchMedia,
+      writable: true,
+    });
   });
 
   it("when core.overlays is false, modal is not in the DOM", () => {
@@ -154,12 +200,39 @@ describe("SettingsModal", () => {
     expect(resetSettingMock).toHaveBeenCalledWith("theme");
   });
 
-  it("renders a tablist with one tab per settings section", () => {
+  it("renders a tablist labeled by the Settings heading with one tab per section", () => {
     setMockIsOpen(true);
     const { getAllByRole, getByRole } = render(() => <SettingsModal />);
 
-    expect(getByRole("tablist")).toBeTruthy();
+    expect(getByRole("tablist", { name: "Settings" })).toBeTruthy();
     expect(getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("syncs tablist orientation with the md breakpoint and supports vertical arrow navigation on desktop", () => {
+    const mockMedia = createMockMatchMedia(true);
+    setMockIsOpen(true);
+    const { getByRole, unmount } = render(() => <SettingsModal />);
+
+    const tablist = getByRole("tablist", { name: "Settings" });
+    expect(tablist.getAttribute("aria-orientation")).toBe("vertical");
+
+    const appearanceTab = getByRole("tab", { name: "Appearance" });
+    const editorTab = getByRole("tab", { name: "Editor" });
+    appearanceTab.focus();
+    fireEvent.keyDown(appearanceTab, { key: "ArrowDown" });
+
+    expect(document.activeElement).toBe(editorTab);
+    expect(editorTab.getAttribute("aria-selected")).toBe("true");
+
+    mockMedia.triggerChange(false);
+    flush();
+    expect(tablist.getAttribute("aria-orientation")).toBe("horizontal");
+
+    unmount();
+    expect(mockMedia.mediaQueryList.removeEventListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function)
+    );
   });
 
   it("renders one tabpanel per settings section (most hidden by default)", () => {

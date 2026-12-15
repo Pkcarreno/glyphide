@@ -1,7 +1,15 @@
 import Undo from "lucide-solid/icons/undo-2";
 import X from "lucide-solid/icons/x";
 import type { ParentProps, VoidProps } from "solid-js";
-import { createUniqueId, For, merge, omit, Show } from "solid-js";
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  merge,
+  omit,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { useEditor } from "../../core/context.tsx";
 import { DEFAULT_SETTINGS } from "../../core/models/settings.ts";
 import { cn } from "../../helpers/cn.ts";
@@ -140,6 +148,8 @@ interface SettingsModalProps {
 }
 
 const TABS = ["Appearance", "Editor", "Execution"] as const;
+/** Matches Tailwind's `md:` breakpoint where the tablist switches from row to column. */
+const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
 
 /**
  * Settings modal organism.
@@ -149,6 +159,23 @@ function SettingsModal(props: VoidProps<SettingsModalProps>) {
   const rest = omit(props, "class");
 
   const core = useEditor();
+  const headingId = createUniqueId();
+
+  const mediaQuery =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(DESKTOP_MEDIA_QUERY)
+      : null;
+  const [isDesktop, setIsDesktop] = createSignal(mediaQuery?.matches ?? false);
+
+  if (mediaQuery) {
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      setIsDesktop(event.matches);
+    };
+    mediaQuery.addEventListener("change", handleMediaChange);
+    onCleanup(() => {
+      mediaQuery.removeEventListener("change", handleMediaChange);
+    });
+  }
 
   return (
     <OverlayDialog.Root overlayId="settings">
@@ -169,12 +196,19 @@ function SettingsModal(props: VoidProps<SettingsModalProps>) {
         <Tabs.Root
           class="flex h-full w-full flex-col overflow-hidden md:flex-row"
           defaultValue="Appearance"
+          orientation={isDesktop() ? "vertical" : "horizontal"}
         >
           <div class="scrollbar-hide border-outline-variant bg-surface-variant/30 w-full shrink-0 overflow-x-auto border-b px-3 pt-4 pb-2 md:w-56 md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-4">
-            <h2 class="text-on-surface-variant mb-3 px-3 text-xs font-semibold tracking-wider uppercase">
+            <h2
+              class="text-on-surface-variant mb-3 px-3 text-xs font-semibold tracking-wider uppercase"
+              id={headingId}
+            >
               Settings
             </h2>
-            <Tabs.List class="flex-row overflow-x-auto md:flex-col">
+            <Tabs.List
+              aria-labelledby={headingId}
+              class="flex-row overflow-x-auto md:flex-col"
+            >
               <For each={TABS} keyed={false}>
                 {(tab) => (
                   <Tabs.Trigger class="text-center md:text-left" value={tab()}>
