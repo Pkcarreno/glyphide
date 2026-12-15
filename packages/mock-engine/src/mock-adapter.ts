@@ -6,12 +6,14 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
 import {
+  isHostToEngineRequest,
   isJsonRpcFail,
   isJsonRpcNotification,
   isJsonRpcOk,
-  isJsonRpcRequest,
 } from "@glyphide/rpc-protocol/guards";
 import type {
+  EngineInitParams,
+  EngineRunParams,
   JsonRpcFailResponse,
   JsonRpcId,
   JsonRpcMessage,
@@ -123,7 +125,7 @@ export class MockEngineAdapter {
       return;
     }
 
-    if (isJsonRpcRequest(message)) {
+    if (isHostToEngineRequest(message)) {
       switch (message.method) {
         case EngineMethod.Init:
           this.#handleInit(message.id, message.params);
@@ -152,8 +154,8 @@ export class MockEngineAdapter {
     }
   }
 
-  #handleInit(id: JsonRpcId, params?: unknown): void {
-    if (params && typeof params === "object") {
+  #handleInit(id: JsonRpcId, params?: EngineInitParams): void {
+    if (params) {
       this.#config = {
         ...this.#config,
         ...(params as Partial<MockEngineConfig>),
@@ -178,7 +180,7 @@ export class MockEngineAdapter {
     this.#timers.push(timer);
   }
 
-  #handleRun(id: JsonRpcId, params?: unknown): void {
+  #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
     this.#running = true;
     this.#interrupted = false;
 
@@ -211,8 +213,7 @@ export class MockEngineAdapter {
         return;
       }
 
-      const payload = params as { code?: string } | undefined;
-      const code = payload?.code ?? "";
+      const code = params?.code ?? "";
 
       // If input prompts configured, handle them asynchronously
       if (this.#config.inputPrompts.length > 0) {

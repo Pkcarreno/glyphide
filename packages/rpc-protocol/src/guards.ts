@@ -3,7 +3,11 @@
  * Pure TypeScript, zero dependencies.
  */
 
+import { EngineMethod } from "./constants.ts";
 import type {
+  EngineCapabilities,
+  EngineOutputPayload,
+  HostToEngineRequest,
   JsonRpcFailResponse,
   JsonRpcId,
   JsonRpcMessage,
@@ -155,4 +159,84 @@ export function isJsonRpcFail(value: unknown): value is JsonRpcFailResponse {
  */
 export function isJsonRpcResponse(value: unknown): value is JsonRpcResponse {
   return isJsonRpcOk(value) || isJsonRpcFail(value);
+}
+
+/**
+ * Validates whether a value is a recognized host-to-engine JSON-RPC request.
+ * Allows adapters to narrow parameters by method without unsafe casts.
+ *
+ * @param value - Unknown candidate value to validate.
+ * @returns True if value is a known host-to-engine request with compatible params.
+ *
+ * @public
+ */
+export function isHostToEngineRequest(
+  value: unknown
+): value is HostToEngineRequest {
+  if (!isJsonRpcRequest(value)) {
+    return false;
+  }
+
+  switch (value.method) {
+    case EngineMethod.Init:
+      return value.params === undefined || isRecord(value.params);
+    case EngineMethod.Run:
+      return (
+        value.params === undefined ||
+        (isRecord(value.params) &&
+          (value.params.code === undefined ||
+            typeof value.params.code === "string"))
+      );
+    case EngineMethod.Reset:
+    case EngineMethod.Interrupt:
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Validates whether a value is a valid ENGINE.OUTPUT notification payload.
+ *
+ * @param value - Unknown candidate payload from an engine.
+ * @returns True if value is a plain object with an own string `type` field.
+ *
+ * @public
+ */
+export function isEngineOutputPayload(
+  value: unknown
+): value is EngineOutputPayload {
+  return (
+    isRecord(value) &&
+    Object.hasOwn(value, "type") &&
+    typeof value.type === "string"
+  );
+}
+
+/**
+ * Validates whether a value satisfies the minimum EngineCapabilities contract.
+ * Keeps `timeout` optional so the host can apply a default fallback.
+ *
+ * @param value - Unknown candidate result from an INIT response.
+ * @returns True if value declares valid core engine capabilities.
+ *
+ * @public
+ */
+export function isEngineCapabilities(
+  value: unknown
+): value is EngineCapabilities {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    Object.hasOwn(value, "id") &&
+    typeof value.id === "string" &&
+    Object.hasOwn(value, "isInterruptible") &&
+    typeof value.isInterruptible === "boolean" &&
+    Object.hasOwn(value, "isStateful") &&
+    typeof value.isStateful === "boolean" &&
+    Object.hasOwn(value, "supportedLanguages") &&
+    Array.isArray(value.supportedLanguages) &&
+    value.supportedLanguages.every((lang) => typeof lang === "string")
+  );
 }

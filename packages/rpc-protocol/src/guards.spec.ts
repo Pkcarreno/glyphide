@@ -2,9 +2,12 @@
  * Unit tests for JSON-RPC type guards.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { EngineMethod } from "./constants.ts";
 import {
+  isEngineCapabilities,
+  isEngineOutputPayload,
+  isHostToEngineRequest,
   isJsonRpcFail,
   isJsonRpcMessage,
   isJsonRpcNotification,
@@ -12,6 +15,13 @@ import {
   isJsonRpcRequest,
   isJsonRpcResponse,
 } from "./guards.ts";
+import type {
+  EngineInitParams,
+  EngineInitResult,
+  EngineRunParams,
+  HostToEngineRequest,
+  HostToEngineRequests,
+} from "./types.ts";
 
 describe("JSON-RPC Type Guards", () => {
   describe("isJsonRpcMessage", () => {
@@ -536,6 +546,210 @@ describe("JSON-RPC Type Guards", () => {
           jsonrpc: "2.0",
         })
       ).toBe(false);
+    });
+  });
+
+  describe("isHostToEngineRequest", () => {
+    it("narrows valid INIT, RUN, RESET, and INTERRUPT requests", () => {
+      const initReq: unknown = {
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { language: "javascript", memoryLimit: 1024, timeout: 5000 },
+      };
+      expect(isHostToEngineRequest(initReq)).toBe(true);
+
+      const runReq: unknown = {
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: { code: "1 + 1" },
+      };
+      expect(isHostToEngineRequest(runReq)).toBe(true);
+
+      expectTypeOf<
+        Extract<
+          HostToEngineRequest,
+          { method: typeof EngineMethod.Init }
+        >["params"]
+      >().toEqualTypeOf<EngineInitParams | undefined>();
+      expectTypeOf<
+        Extract<
+          HostToEngineRequest,
+          { method: typeof EngineMethod.Run }
+        >["params"]
+      >().toEqualTypeOf<Partial<EngineRunParams> | undefined>();
+
+      expect(
+        isHostToEngineRequest({
+          id: 3,
+          jsonrpc: "2.0",
+          method: EngineMethod.Reset,
+        })
+      ).toBe(true);
+      expect(
+        isHostToEngineRequest({
+          id: 4,
+          jsonrpc: "2.0",
+          method: EngineMethod.Interrupt,
+        })
+      ).toBe(true);
+    });
+
+    it("accepts INIT without params and RUN with empty or missing params for adapter fallback", () => {
+      expect(
+        isHostToEngineRequest({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+        })
+      ).toBe(true);
+      expect(
+        isHostToEngineRequest({
+          id: 2,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: {},
+        })
+      ).toBe(true);
+      expect(
+        isHostToEngineRequest({
+          id: 3,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+        })
+      ).toBe(true);
+    });
+
+    it("rejects unknown methods and malformed INIT or RUN params", () => {
+      expect(
+        isHostToEngineRequest({
+          id: 1,
+          jsonrpc: "2.0",
+          method: "ENGINE.UNKNOWN",
+        })
+      ).toBe(false);
+      expect(
+        isHostToEngineRequest({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+          params: "invalid",
+        })
+      ).toBe(false);
+      expect(
+        isHostToEngineRequest({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: { code: 42 },
+        })
+      ).toBe(false);
+      expect(
+        isHostToEngineRequest({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: ["code"],
+        })
+      ).toBe(false);
+    });
+
+    it("enforces strict outgoing HostToEngineRequests contract types", () => {
+      expectTypeOf<
+        HostToEngineRequests[typeof EngineMethod.Run]["params"]
+      >().toEqualTypeOf<EngineRunParams>();
+      expectTypeOf<
+        HostToEngineRequests[typeof EngineMethod.Init]["result"]
+      >().toEqualTypeOf<EngineInitResult>();
+      expectTypeOf<HostToEngineRequest["method"]>().toEqualTypeOf<
+        | typeof EngineMethod.Init
+        | typeof EngineMethod.Run
+        | typeof EngineMethod.Reset
+        | typeof EngineMethod.Interrupt
+      >();
+    });
+  });
+
+  describe("isEngineOutputPayload", () => {
+    it("accepts plain objects with an own string type field", () => {
+      expect(isEngineOutputPayload({ data: "hello", type: "stdout" })).toBe(
+        true
+      );
+      expect(isEngineOutputPayload({ type: "groupEnd" })).toBe(true);
+    });
+
+    it("rejects primitives, null, arrays, missing type, and inherited type", () => {
+      expect(isEngineOutputPayload(null)).toBe(false);
+      expect(isEngineOutputPayload(undefined)).toBe(false);
+      expect(isEngineOutputPayload("log")).toBe(false);
+      expect(isEngineOutputPayload([])).toBe(false);
+      expect(isEngineOutputPayload({ data: "missing type" })).toBe(false);
+      expect(isEngineOutputPayload({ data: "bad type", type: 123 })).toBe(
+        false
+      );
+
+      const inherited = Object.create({ type: "log" });
+      expect(isEngineOutputPayload(inherited)).toBe(false);
+    });
+  });
+
+  describe("isEngineCapabilities", () => {
+    it("accepts valid capabilities with or without timeout", () => {
+      expect(
+        isEngineCapabilities({
+          id: "quickjs",
+          isInterruptible: true,
+          isStateful: true,
+          supportedLanguages: ["javascript"],
+        })
+      ).toBe(true);
+      expect(
+        isEngineCapabilities({
+          id: "micropython",
+          isInterruptible: false,
+          isStateful: true,
+          supportedLanguages: ["python"],
+          timeout: 15_000,
+        })
+      ).toBe(true);
+    });
+
+    it("rejects non-objects, missing fields, invalid types, and prototype-inherited fields", () => {
+      expect(isEngineCapabilities(null)).toBe(false);
+      expect(isEngineCapabilities("quickjs")).toBe(false);
+      expect(isEngineCapabilities([])).toBe(false);
+      expect(
+        isEngineCapabilities({
+          isInterruptible: true,
+          isStateful: true,
+          supportedLanguages: ["javascript"],
+        })
+      ).toBe(false);
+      expect(
+        isEngineCapabilities({
+          id: "quickjs",
+          isInterruptible: "yes",
+          isStateful: true,
+          supportedLanguages: ["javascript"],
+        })
+      ).toBe(false);
+      expect(
+        isEngineCapabilities({
+          id: "quickjs",
+          isInterruptible: true,
+          isStateful: true,
+          supportedLanguages: [123],
+        })
+      ).toBe(false);
+
+      const inherited = Object.create({
+        id: "quickjs",
+        isInterruptible: true,
+        isStateful: true,
+        supportedLanguages: ["javascript"],
+      });
+      expect(isEngineCapabilities(inherited)).toBe(false);
     });
   });
 });
