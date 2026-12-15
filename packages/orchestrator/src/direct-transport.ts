@@ -8,7 +8,11 @@ import type {
   JsonRpcMessage,
   JsonRpcOkResponse,
 } from "@glyphide/rpc-protocol/types";
-import type { RpcTransport, RpcTransportMessageHandler } from "./transport.ts";
+import type {
+  RpcTransport,
+  RpcTransportMessageHandler,
+  RpcTransportUnsubscribe,
+} from "./transport.ts";
 
 /**
  * Adapter interface required to construct an in-process direct transport.
@@ -47,7 +51,7 @@ const scheduleTask = (callback: () => void): void => {
  */
 export class DirectTransport implements RpcTransport {
   readonly #adapter: DirectTransportAdapter;
-  #onMessage: RpcTransportMessageHandler | null = null;
+  readonly #listeners = new Set<RpcTransportMessageHandler>();
   #isDisposed: boolean;
 
   constructor(adapter: DirectTransportAdapter) {
@@ -56,47 +60,36 @@ export class DirectTransport implements RpcTransport {
     this.#adapter.setup(
       (response) => {
         scheduleTask(() => {
-          if (!this.#isDisposed) {
-            this.#onMessage?.({ data: response });
-          }
+          this.#emit(response);
         });
       },
       (method, params) => {
         scheduleTask(() => {
-          if (!this.#isDisposed) {
-            this.#onMessage?.({
-              data: {
-                jsonrpc: "2.0",
-                method,
-                params,
-              },
-            });
-          }
+          this.#emit({
+            jsonrpc: "2.0",
+            method,
+            params,
+          });
         });
       },
       (method, id, params) => {
         scheduleTask(() => {
-          if (!this.#isDisposed) {
-            this.#onMessage?.({
-              data: {
-                id,
-                jsonrpc: "2.0",
-                method,
-                params,
-              },
-            });
-          }
+          this.#emit({
+            id,
+            jsonrpc: "2.0",
+            method,
+            params,
+          });
         });
       }
     );
   }
 
-  get onMessage(): RpcTransportMessageHandler | null {
-    return this.#onMessage;
-  }
-
-  set onMessage(handler: RpcTransportMessageHandler | null) {
-    this.#onMessage = handler;
+  on(handler: RpcTransportMessageHandler): RpcTransportUnsubscribe {
+    this.#listeners.add(handler);
+    return () => {
+      this.#listeners.delete(handler);
+    };
   }
 
   postMessage(message: unknown): void {
@@ -110,6 +103,16 @@ export class DirectTransport implements RpcTransport {
   terminate(): void {
     this.#isDisposed = true;
     this.#adapter.dispose?.();
-    this.#onMessage = null;
+    this.#listeners.clear();
+  }
+
+  #emit(data: unknown): void {
+    if (this.#isDisposed) {
+      return;
+    }
+    const envelope = { data };
+    for (const listener of this.#listeners) {
+      listener(envelope);
+    }
   }
 }

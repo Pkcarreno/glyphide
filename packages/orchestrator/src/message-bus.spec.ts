@@ -1,3 +1,4 @@
+import { EngineMethod } from "@glyphide/rpc-protocol/constants";
 import type {
   JsonRpcFailResponse,
   JsonRpcNotification,
@@ -6,66 +7,82 @@ import type {
 } from "@glyphide/rpc-protocol/types";
 import { describe, expect, it, vi } from "vitest";
 import { MessageBus } from "./message-bus.ts";
-import type { RpcTransport } from "./transport.ts";
+import type { RpcTransport, RpcTransportMessageHandler } from "./transport.ts";
 
 describe("MessageBus", () => {
   function createFakeTransport(): {
     emit: (data: unknown) => void;
+    listenerCount: () => number;
     transport: RpcTransport;
   } {
+    const listeners = new Set<RpcTransportMessageHandler>();
     const transport: RpcTransport = {
-      onMessage: null,
+      on: vi.fn((handler: RpcTransportMessageHandler) => {
+        listeners.add(handler);
+        return () => {
+          listeners.delete(handler);
+        };
+      }),
       postMessage: vi.fn(),
-      terminate: vi.fn(),
+      terminate: vi.fn(() => {
+        listeners.clear();
+      }),
     };
 
     return {
       emit: (data: unknown) => {
-        transport.onMessage?.({ data });
+        const envelope = { data };
+        for (const listener of listeners) {
+          listener(envelope);
+        }
       },
+      listenerCount: () => listeners.size,
       transport,
     };
   }
 
-  it("subscribes to transport onMessage during construction", () => {
-    const { transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const bus = new MessageBus(transport, onMessage);
+  it("subscribes to transport via on() during construction", () => {
+    const { listenerCount, transport } = createFakeTransport();
+    const bus = new MessageBus(transport, {});
 
     expect(bus).toBeDefined();
-    expect(transport.onMessage).toBeTypeOf("function");
+    expect(transport.on).toHaveBeenCalledTimes(1);
+    expect(listenerCount()).toBe(1);
   });
 
-  it("sends a JSON-RPC 2.0 request through the transport", () => {
+  it("sends a typed JSON-RPC 2.0 request through the transport", () => {
     const { transport } = createFakeTransport();
-    const bus = new MessageBus(transport, vi.fn());
+    const bus = new MessageBus(transport, {});
 
-    bus.sendRequest({ method: "engine.init", params: { timeout: 5000 } }, 1);
+    bus.sendRequest(
+      { method: EngineMethod.Init, params: { timeout: 5000 } },
+      1
+    );
 
     expect(transport.postMessage).toHaveBeenCalledWith({
       id: 1,
       jsonrpc: "2.0",
-      method: "engine.init",
+      method: EngineMethod.Init,
       params: { timeout: 5000 },
     });
   });
 
-  it("sends a JSON-RPC 2.0 notification through the transport", () => {
+  it("sends a typed JSON-RPC 2.0 notification through the transport", () => {
     const { transport } = createFakeTransport();
-    const bus = new MessageBus(transport, vi.fn());
+    const bus = new MessageBus(transport, {});
 
-    bus.sendNotification({ method: "engine.interrupt" });
+    bus.sendNotification({ method: EngineMethod.Interrupt });
 
     expect(transport.postMessage).toHaveBeenCalledWith({
       jsonrpc: "2.0",
-      method: "engine.interrupt",
+      method: EngineMethod.Interrupt,
       params: undefined,
     });
   });
 
   it("sends a JSON-RPC 2.0 response through the transport", () => {
     const { transport } = createFakeTransport();
-    const bus = new MessageBus(transport, vi.fn());
+    const bus = new MessageBus(transport, {});
 
     bus.sendResponse("req-1", { value: "user input" });
 
@@ -76,10 +93,11 @@ describe("MessageBus", () => {
     });
   });
 
-  it("routes incoming ok response to the handler", () => {
+  it("routes incoming ok response directly to onOk", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const onOk = vi.fn();
+    const onFail = vi.fn();
+    const _bus = new MessageBus(transport, { onFail, onOk });
 
     const okResponse: JsonRpcOkResponse = {
       id: 1,
@@ -88,13 +106,15 @@ describe("MessageBus", () => {
     };
     emit(okResponse);
 
-    expect(onMessage).toHaveBeenCalledWith(okResponse);
+    expect(onOk).toHaveBeenCalledWith(okResponse);
+    expect(onFail).not.toHaveBeenCalled();
   });
 
-  it("routes incoming error response to the handler", () => {
+  it("routes incoming error response directly to onFail", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const onOk = vi.fn();
+    const onFail = vi.fn();
+    const _bus = new MessageBus(transport, { onFail, onOk });
 
     const failResponse: JsonRpcFailResponse = {
       error: { code: -32_603, message: "Execution error" },
@@ -103,44 +123,50 @@ describe("MessageBus", () => {
     };
     emit(failResponse);
 
-    expect(onMessage).toHaveBeenCalledWith(failResponse);
+    expect(onFail).toHaveBeenCalledWith(failResponse);
+    expect(onOk).not.toHaveBeenCalled();
   });
 
-  it("routes incoming engine request to the handler", () => {
+  it("routes incoming engine request directly to onRequest", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const onRequest = vi.fn();
+    const _bus = new MessageBus(transport, { onRequest });
 
     const request: JsonRpcRequest = {
       id: "input-1",
       jsonrpc: "2.0",
-      method: "engine.input_request",
+      method: EngineMethod.InputRequest,
       params: { prompt: "Enter:" },
     };
     emit(request);
 
-    expect(onMessage).toHaveBeenCalledWith(request);
+    expect(onRequest).toHaveBeenCalledWith(request);
   });
 
-  it("routes incoming notification to the handler", () => {
+  it("routes incoming notification directly to onNotification", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const onNotification = vi.fn();
+    const _bus = new MessageBus(transport, { onNotification });
 
     const notification: JsonRpcNotification = {
       jsonrpc: "2.0",
-      method: "engine.output",
+      method: EngineMethod.Output,
       params: { data: "output text", type: "log" },
     };
     emit(notification);
 
-    expect(onMessage).toHaveBeenCalledWith(notification);
+    expect(onNotification).toHaveBeenCalledWith(notification);
   });
 
   it("filters out non-RPC messages at the transport seam", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const handlers = {
+      onFail: vi.fn(),
+      onNotification: vi.fn(),
+      onOk: vi.fn(),
+      onRequest: vi.fn(),
+    };
+    const _bus = new MessageBus(transport, handlers);
 
     emit({ type: "worker-ready" });
     emit("plain-text-message");
@@ -150,13 +176,21 @@ describe("MessageBus", () => {
     emit({ foo: "bar" });
     emit([]);
 
-    expect(onMessage).not.toHaveBeenCalled();
+    expect(handlers.onOk).not.toHaveBeenCalled();
+    expect(handlers.onFail).not.toHaveBeenCalled();
+    expect(handlers.onRequest).not.toHaveBeenCalled();
+    expect(handlers.onNotification).not.toHaveBeenCalled();
   });
 
   it("filters out notifications and requests failing JSON-RPC 2.0 validation", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const handlers = {
+      onFail: vi.fn(),
+      onNotification: vi.fn(),
+      onOk: vi.fn(),
+      onRequest: vi.fn(),
+    };
+    const _bus = new MessageBus(transport, handlers);
 
     // Missing jsonrpc member
     emit({ method: "engine.output", params: { data: "test" } });
@@ -169,13 +203,16 @@ describe("MessageBus", () => {
     // Non-string method
     emit({ jsonrpc: "2.0", method: 123 });
 
-    expect(onMessage).not.toHaveBeenCalled();
+    expect(handlers.onOk).not.toHaveBeenCalled();
+    expect(handlers.onFail).not.toHaveBeenCalled();
+    expect(handlers.onRequest).not.toHaveBeenCalled();
+    expect(handlers.onNotification).not.toHaveBeenCalled();
   });
 
-  it("routes malformed response envelopes as protocol errors", () => {
+  it("routes malformed response envelopes as protocol errors to onFail", () => {
     const { emit, transport } = createFakeTransport();
-    const onMessage = vi.fn();
-    const _bus = new MessageBus(transport, onMessage);
+    const onFail = vi.fn();
+    const _bus = new MessageBus(transport, { onFail });
 
     // Dual result and error
     emit({
@@ -185,7 +222,7 @@ describe("MessageBus", () => {
       result: { ready: true },
     });
 
-    expect(onMessage).toHaveBeenCalledWith({
+    expect(onFail).toHaveBeenCalledWith({
       error: {
         code: -32_600,
         message: "Protocol error: malformed response envelope",
@@ -201,7 +238,7 @@ describe("MessageBus", () => {
       jsonrpc: "2.0",
     });
 
-    expect(onMessage).toHaveBeenCalledWith({
+    expect(onFail).toHaveBeenCalledWith({
       error: {
         code: -32_600,
         message: "Protocol error: malformed response envelope",
@@ -211,12 +248,20 @@ describe("MessageBus", () => {
     });
   });
 
-  it("clears onMessage when terminated", () => {
-    const { transport } = createFakeTransport();
-    const bus = new MessageBus(transport, vi.fn());
+  it("unsubscribes from transport when terminated", () => {
+    const { emit, listenerCount, transport } = createFakeTransport();
+    const onNotification = vi.fn();
+    const bus = new MessageBus(transport, { onNotification });
 
+    expect(listenerCount()).toBe(1);
     bus.terminate();
+    expect(listenerCount()).toBe(0);
 
-    expect(transport.onMessage).toBeNull();
+    emit({
+      jsonrpc: "2.0",
+      method: EngineMethod.Output,
+      params: { data: "after terminate", type: "log" },
+    });
+    expect(onNotification).not.toHaveBeenCalled();
   });
 });

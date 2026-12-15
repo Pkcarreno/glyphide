@@ -33,15 +33,24 @@ export type RpcTransportMessageHandler = (
 ) => void;
 
 /**
+ * Cleanup function that unsubscribes a listener from a transport.
+ *
+ * @public
+ */
+export type RpcTransportUnsubscribe = () => void;
+
+/**
  * Agnostic bidirectional message transport contract.
  *
  * @public
  */
 export interface RpcTransport {
   /**
-   * Message handler invoked when a message is received from the peer.
+   * Registers a handler invoked when a message is received from the peer.
+   *
+   * @returns A cleanup function that unregisters the handler.
    */
-  onMessage: RpcTransportMessageHandler | null;
+  on: (handler: RpcTransportMessageHandler) => RpcTransportUnsubscribe;
 
   /**
    * Dispatches an outgoing message to the peer.
@@ -80,7 +89,7 @@ export function createWorkerTransport(worker: Worker): WorkerTransport {
  * @public
  */
 export function toRpcTransport(target: RpcTransport | Worker): RpcTransport {
-  if ("onMessage" in target) {
+  if ("on" in target && typeof target.on === "function") {
     return target as RpcTransport;
   }
   return createWorkerTransport(target as Worker);

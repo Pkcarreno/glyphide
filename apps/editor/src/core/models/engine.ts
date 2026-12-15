@@ -373,12 +373,12 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         return;
       }
 
-      yield raceWithAbort(activeEngine.orchestrator.reset(), signal);
+      yield activeEngine.orchestrator.reset({ signal });
       if (signal.aborted) {
         return;
       }
 
-      yield raceWithAbort(activeEngine.orchestrator.run(code), signal);
+      yield activeEngine.orchestrator.run(code, { signal });
     }
 
     const executeCode = action(function* () {
