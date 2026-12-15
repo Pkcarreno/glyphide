@@ -1,7 +1,9 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
-import { isJsonRpcRequest } from "@glyphide/rpc-protocol/guards";
+import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
 import type {
+  EngineInitParams,
+  EngineRunParams,
   JsonRpcFailResponse,
   JsonRpcId,
   JsonRpcMessage,
@@ -89,7 +91,7 @@ export class QuickJSEngineAdapter {
    * Handles incoming JSON-RPC messages from the orchestrator.
    */
   handleMessage(message: JsonRpcMessage): void {
-    if (!isJsonRpcRequest(message)) {
+    if (!isHostToEngineRequest(message)) {
       return;
     }
 
@@ -109,9 +111,9 @@ export class QuickJSEngineAdapter {
     }
   }
 
-  async #handleInit(id: JsonRpcId, params?: unknown): Promise<void> {
+  async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
-      if (params && typeof params === "object") {
+      if (params) {
         this.#config = {
           ...this.#config,
           ...(params as Partial<QuickJSEngineConfig>),
@@ -172,7 +174,7 @@ export class QuickJSEngineAdapter {
     }
   }
 
-  #handleRun(id: JsonRpcId, params?: unknown): void {
+  #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
     if (!(this.#context && this.#runtime)) {
       this.#sendResponse({
         error: {
@@ -191,8 +193,7 @@ export class QuickJSEngineAdapter {
       () => Date.now() - executionStartTime >= executionTimeoutMs
     );
 
-    const payload = params as { code?: string } | undefined;
-    const code = payload?.code ?? "";
+    const code = params?.code ?? "";
 
     try {
       const result = this.#context.evalCode(code);

@@ -2,7 +2,11 @@
  * Browser DOM Worker transport implementation for RPC messaging.
  */
 
-import type { RpcTransport, RpcTransportMessageHandler } from "./transport.ts";
+import type {
+  RpcTransport,
+  RpcTransportMessageHandler,
+  RpcTransportUnsubscribe,
+} from "./transport.ts";
 
 /**
  * Worker transport adapter wrapping a browser DOM Worker instance.
@@ -11,21 +15,23 @@ import type { RpcTransport, RpcTransportMessageHandler } from "./transport.ts";
  */
 export class WorkerTransport implements RpcTransport {
   readonly #worker: Worker;
-  #onMessage: RpcTransportMessageHandler | null = null;
+  readonly #listeners = new Set<RpcTransportMessageHandler>();
 
   constructor(worker: Worker) {
     this.#worker = worker;
     this.#worker.onmessage = (event: MessageEvent) => {
-      this.#onMessage?.({ data: event.data });
+      const envelope = { data: event.data };
+      for (const listener of this.#listeners) {
+        listener(envelope);
+      }
     };
   }
 
-  get onMessage(): RpcTransportMessageHandler | null {
-    return this.#onMessage;
-  }
-
-  set onMessage(handler: RpcTransportMessageHandler | null) {
-    this.#onMessage = handler;
+  on(handler: RpcTransportMessageHandler): RpcTransportUnsubscribe {
+    this.#listeners.add(handler);
+    return () => {
+      this.#listeners.delete(handler);
+    };
   }
 
   postMessage(message: unknown): void {
@@ -34,6 +40,6 @@ export class WorkerTransport implements RpcTransport {
 
   terminate(): void {
     this.#worker.terminate();
-    this.#onMessage = null;
+    this.#listeners.clear();
   }
 }

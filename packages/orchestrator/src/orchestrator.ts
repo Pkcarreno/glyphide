@@ -5,19 +5,19 @@
 
 import { EngineMethod } from "@glyphide/rpc-protocol/constants";
 import {
-  isJsonRpcFail,
-  isJsonRpcNotification,
-  isJsonRpcOk,
-  isJsonRpcRequest,
+  isEngineCapabilities,
+  isEngineOutputPayload,
 } from "@glyphide/rpc-protocol/guards";
 import type {
+  EngineInitParamsInput,
   EngineInitResult,
   EngineOutputPayload,
-  JsonRpcFailResponse,
+  HostToEngineRequests,
   JsonRpcNotification,
   JsonRpcOkResponse,
   JsonRpcRequest,
 } from "@glyphide/rpc-protocol/types";
+import type { OutgoingRequest } from "./message-bus.ts";
 import { MessageBus } from "./message-bus.ts";
 import { PromiseRegistry } from "./promise-registry.ts";
 import type { EngineTransportFactory, RpcTransport } from "./transport.ts";
@@ -39,6 +39,59 @@ function extractMessage(error: unknown): string {
     return asRecord.message;
   }
   return String(error);
+}
+
+/**
+ * Returns the abort reason from an aborted signal, falling back to a standard
+ * AbortError DOMException if a custom signal stub leaves reason undefined.
+ */
+function getAbortReason(signal: AbortSignal): unknown {
+  return (
+    signal.reason ??
+    new DOMException("The operation was aborted.", "AbortError")
+  );
+}
+
+/**
+ * Races an existing promise against an optional AbortSignal without canceling
+ * the underlying work (used for awaiting background worker recovery).
+ */
+function raceWithSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.reject(getAbortReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(getAbortReason(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+/**
+ * Per-call options for orchestrator RPC operations.
+ *
+ * @public
+ */
+export interface OrchestratorRequestOptions {
+  /** Optional signal to cooperatively abort an in-flight request. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -122,7 +175,7 @@ export class EngineOrchestrator<
   #bus: MessageBus | null = null;
   #nextId = 0;
   #timeout = DEFAULT_TIMEOUT_MS;
-  #lastInitParams?: unknown;
+  #lastInitParams?: EngineInitParamsInput;
   #recoveryPromise: Promise<void> | null = null;
 
   constructor(config: OrchestratorConfig<TFactory>) {
@@ -137,9 +190,18 @@ export class EngineOrchestrator<
 
   /**
    * Initializes the engine transport and performs handshake.
-   * @param configParams Optional configuration to pass to the engine during initialization.
+   *
+   * @param configParams - Optional configuration to pass to the engine during initialization.
+   * @param options - Optional request options including a cooperative AbortSignal.
    */
-  async init(configParams?: unknown): Promise<EngineInitResult> {
+  async init(
+    configParams?: EngineInitParamsInput,
+    options?: OrchestratorRequestOptions
+  ): Promise<EngineInitResult> {
+    if (options?.signal?.aborted) {
+      throw getAbortReason(options.signal);
+    }
+
     this.#lastInitParams = configParams;
 
     if (this.#config.useWorker) {
@@ -148,23 +210,43 @@ export class EngineOrchestrator<
 
     let response: JsonRpcOkResponse<EngineInitResult>;
     try {
-      response = (await this.#sendRequest({
-        method: EngineMethod.Init,
-        params: configParams,
-      })) as JsonRpcOkResponse<EngineInitResult>;
+      response = await this.#sendRequest(
+        {
+          method: EngineMethod.Init,
+          params: configParams,
+        },
+        options
+      );
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error;
+      }
       throw new Error(`Init failed: ${extractMessage(error)}`, {
         cause: error,
       });
     }
 
-    const { result } = response;
-    this.#timeout =
-      typeof result.timeout === "number" &&
-      Number.isFinite(result.timeout) &&
-      result.timeout > 0
-        ? result.timeout
+    const rawResult: unknown = response.result;
+    if (!isEngineCapabilities(rawResult)) {
+      throw new Error(
+        "Init failed: Protocol error: invalid engine capabilities"
+      );
+    }
+
+    const rawTimeout = (rawResult as { timeout?: unknown }).timeout;
+    const timeout =
+      typeof rawTimeout === "number" &&
+      Number.isFinite(rawTimeout) &&
+      rawTimeout > 0
+        ? rawTimeout
         : DEFAULT_TIMEOUT_MS;
+
+    const result: EngineInitResult = {
+      ...rawResult,
+      timeout,
+    };
+
+    this.#timeout = timeout;
     this.#config.events?.onEngineReady?.(result);
 
     return result;
@@ -172,26 +254,34 @@ export class EngineOrchestrator<
 
   /**
    * Executes code in the engine.
+   *
+   * @param code - Source code string to evaluate.
+   * @param options - Optional request options including a cooperative AbortSignal.
    */
-  async run(code: string): Promise<void> {
-    if (this.#recoveryPromise) {
-      await this.#recoveryPromise;
+  async run(code: string, options?: OrchestratorRequestOptions): Promise<void> {
+    if (options?.signal?.aborted) {
+      throw getAbortReason(options.signal);
     }
 
-    let response: JsonRpcOkResponse | JsonRpcFailResponse;
+    if (this.#recoveryPromise) {
+      await raceWithSignal(this.#recoveryPromise, options?.signal);
+    }
+
     try {
-      response = await this.#sendRequest({
-        method: EngineMethod.Run,
-        params: { code },
-      });
+      await this.#sendRequest(
+        {
+          method: EngineMethod.Run,
+          params: { code },
+        },
+        options
+      );
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error;
+      }
       throw new Error(`Execution failed: ${extractMessage(error)}`, {
         cause: error,
       });
-    }
-
-    if (isJsonRpcFail(response)) {
-      throw new Error(`Execution failed: ${response.error.message}`);
     }
   }
 
@@ -244,14 +334,25 @@ export class EngineOrchestrator<
    * the worker or reloading the WASM module.
    * All previously declared variables and state are cleared.
    *
-   * @throws If the orchestrator is not initialized or the reset fails.
+   * @param options - Optional request options including a cooperative AbortSignal.
+   * @throws If the orchestrator is not initialized, aborted, or the reset fails.
    */
-  async reset(): Promise<void> {
+  async reset(options?: OrchestratorRequestOptions): Promise<void> {
+    if (options?.signal?.aborted) {
+      throw getAbortReason(options.signal);
+    }
+
     try {
-      await this.#sendRequest({
-        method: EngineMethod.Reset,
-      });
+      await this.#sendRequest(
+        {
+          method: EngineMethod.Reset,
+        },
+        options
+      );
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error;
+      }
       throw new Error(`Reset failed: ${extractMessage(error)}`, {
         cause: error,
       });
@@ -278,25 +379,20 @@ export class EngineOrchestrator<
     }
     const raw = factory();
     this.#transport = toRpcTransport(raw);
-    this.#bus = new MessageBus(this.#transport, this.#handleMessage.bind(this));
-  }
-
-  #handleMessage(
-    message:
-      | JsonRpcOkResponse
-      | JsonRpcFailResponse
-      | JsonRpcRequest
-      | JsonRpcNotification
-  ): void {
-    if (isJsonRpcOk(message)) {
-      this.#registry.resolve(message.id, message.result);
-    } else if (isJsonRpcFail(message)) {
-      this.#registry.reject(message.id, message.error);
-    } else if (isJsonRpcRequest(message)) {
-      this.#handleEngineRequest(message);
-    } else if (isJsonRpcNotification(message)) {
-      this.#handleNotification(message);
-    }
+    this.#bus = new MessageBus(this.#transport, {
+      onFail: (response) => {
+        this.#registry.reject(response.id, response.error);
+      },
+      onNotification: (notification) => {
+        this.#handleNotification(notification);
+      },
+      onOk: (response) => {
+        this.#registry.resolve(response.id, response.result);
+      },
+      onRequest: (request) => {
+        this.#handleEngineRequest(request);
+      },
+    });
   }
 
   /**
@@ -324,28 +420,33 @@ export class EngineOrchestrator<
   }
 
   #handleNotification(notification: JsonRpcNotification): void {
-    if (notification.method === EngineMethod.Output) {
-      const payload = notification.params as
-        | InferEnginePayload<TFactory>
-        | undefined;
-      if (payload) {
-        this.#config.events?.onOutput?.(payload);
-      }
+    if (
+      notification.method === EngineMethod.Output &&
+      isEngineOutputPayload(notification.params)
+    ) {
+      this.#config.events?.onOutput?.(
+        notification.params as InferEnginePayload<TFactory>
+      );
     }
   }
 
-  async #sendRequest<T>(message: {
-    method: string;
-    params?: unknown;
-  }): Promise<JsonRpcOkResponse<T>> {
+  async #sendRequest<M extends keyof HostToEngineRequests>(
+    message: OutgoingRequest<M>,
+    options?: OrchestratorRequestOptions
+  ): Promise<JsonRpcOkResponse<HostToEngineRequests[M]["result"]>> {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw getAbortReason(signal);
+    }
+
     if (!this.#bus && this.#config.useWorker) {
       throw new Error("Orchestrator not initialized");
     }
 
     const id = this.#nextId;
     this.#nextId += 1;
-    const [promise, _resolve, reject] = this.#registry.register<T>(id);
-    this.#bus?.sendRequest(message, id);
+    const [promise, _resolve, reject] =
+      this.#registry.register<HostToEngineRequests[M]["result"]>(id);
 
     const isRun = message.method === EngineMethod.Run;
     const timeoutMs = isRun ? this.#timeout + 100 : DEFAULT_TIMEOUT_MS;
@@ -363,6 +464,14 @@ export class EngineOrchestrator<
       }
     }, timeoutMs);
 
+    const onAbort = (): void => {
+      clearTimeout(requestTimeoutId);
+      reject(getAbortReason(signal as AbortSignal));
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    this.#bus?.sendRequest(message, id);
+
     try {
       const result = await promise;
       if (Date.now() - requestStartTime >= timeoutMs) {
@@ -371,9 +480,14 @@ export class EngineOrchestrator<
         });
         throw new Error("Request timeout");
       }
-      return { id, jsonrpc: "2.0", result } as JsonRpcOkResponse<T>;
+      return {
+        id,
+        jsonrpc: "2.0",
+        result,
+      };
     } finally {
       clearTimeout(requestTimeoutId);
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 }

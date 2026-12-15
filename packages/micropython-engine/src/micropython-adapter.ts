@@ -1,7 +1,9 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
-import { isJsonRpcRequest } from "@glyphide/rpc-protocol/guards";
+import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
 import type {
+  EngineInitParams,
+  EngineRunParams,
   JsonRpcFailResponse,
   JsonRpcId,
   JsonRpcMessage,
@@ -83,7 +85,7 @@ export class MicropythonEngineAdapter {
   }
 
   handleMessage(message: JsonRpcMessage): void {
-    if (!isJsonRpcRequest(message)) {
+    if (!isHostToEngineRequest(message)) {
       return;
     }
 
@@ -102,9 +104,9 @@ export class MicropythonEngineAdapter {
     }
   }
 
-  async #handleInit(id: JsonRpcId, params?: unknown): Promise<void> {
+  async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
-      if (params && typeof params === "object") {
+      if (params) {
         this.#config = {
           ...this.#config,
           ...(params as Partial<MicropythonEngineConfig>),
@@ -209,7 +211,7 @@ export class MicropythonEngineAdapter {
     installHttpClient(this.#mp);
   }
 
-  #handleRun(id: JsonRpcId, params?: unknown): void {
+  #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
     if (!this.#mp) {
       this.#sendResponse({
         error: {
@@ -222,8 +224,7 @@ export class MicropythonEngineAdapter {
       return;
     }
 
-    const payload = params as { code?: string } | undefined;
-    const code = payload?.code ?? "";
+    const code = params?.code ?? "";
 
     try {
       this.#mp.runPython(code);

@@ -19,26 +19,31 @@ interface TestTransportSeam extends RpcTransport {
 }
 
 function createTestTransport(): TestTransportSeam {
-  let messageHandler: RpcTransportMessageHandler | null = null;
+  const listeners = new Set<RpcTransportMessageHandler>();
   const dispatchedRequests: JsonRpcRequest[] = [];
 
   return {
     deliverMessage(data: unknown): void {
-      messageHandler?.({ data });
+      const envelope = { data };
+      for (const listener of listeners) {
+        listener(envelope);
+      }
     },
     getDispatchedRequests(): JsonRpcRequest[] {
       return dispatchedRequests;
     },
-    get onMessage(): RpcTransportMessageHandler | null {
-      return messageHandler;
-    },
-    set onMessage(handler: RpcTransportMessageHandler | null) {
-      messageHandler = handler;
+    on(handler: RpcTransportMessageHandler) {
+      listeners.add(handler);
+      return () => {
+        listeners.delete(handler);
+      };
     },
     postMessage(message: unknown): void {
       dispatchedRequests.push(message as JsonRpcRequest);
     },
-    terminate: vi.fn(),
+    terminate: vi.fn(() => {
+      listeners.clear();
+    }),
   };
 }
 

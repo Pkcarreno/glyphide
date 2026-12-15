@@ -3,6 +3,8 @@
  * Minimal contract shared by all engines.
  */
 
+import type { EngineMethod } from "./constants.ts";
+
 export type JsonRpcId = string | number | null;
 
 export interface JsonRpcRequest<T = unknown> {
@@ -75,14 +77,58 @@ export interface EngineInputResult {
 /**
  * Parameters sent to the engine in an INIT request.
  * The host passes these to configure engine behavior before execution.
+ *
+ * @public
  */
 export interface EngineInitParams {
   /** Language the engine should activate for this session. */
-  language: string;
+  language?: string;
   /** Maximum number of log messages allowed per second. */
   maxOutputRate?: number;
+  /** Maximum memory allowed for the engine runtime in bytes. */
+  memoryLimit?: number;
   /** Maximum execution time in milliseconds before timeout. */
   timeout?: number;
+}
+
+/**
+ * Extensible INIT parameter input accepted by the host.
+ * Allows known EngineInitParams fields, engine-specific config interfaces,
+ * and extra engine-specific literal keys while rejecting primitives and invalid
+ * core field types.
+ *
+ * @public
+ */
+export type EngineInitParamsInput =
+  | (EngineInitParams & Record<string, unknown>)
+  | (EngineInitParams & object);
+
+/**
+ * Parameters sent to the engine in a RUN request.
+ *
+ * @public
+ */
+export interface EngineRunParams {
+  /** Source code to evaluate. */
+  code: string;
+}
+
+/**
+ * Result returned by an engine after a RUN request completes.
+ *
+ * @public
+ */
+export type EngineRunResult =
+  | { executed: true; value?: unknown }
+  | { interrupted: true };
+
+/**
+ * Result returned by an engine after an ENGINE.RESET request completes.
+ *
+ * @public
+ */
+export interface EngineResetResult {
+  reset: true;
 }
 
 /**
@@ -113,3 +159,79 @@ export interface EngineInitResult extends EngineCapabilities {
   /** Confirmed execution timeout in milliseconds. */
   timeout: number;
 }
+
+/**
+ * Request contract map from host to engine.
+ * Maps each method to its outgoing parameter shape and expected result shape.
+ *
+ * @public
+ */
+export interface HostToEngineRequests {
+  [EngineMethod.Init]: {
+    params?: EngineInitParamsInput;
+    result: EngineInitResult;
+  };
+  [EngineMethod.Interrupt]: {
+    params?: undefined;
+    result: unknown;
+  };
+  [EngineMethod.Reset]: {
+    params?: undefined;
+    result: EngineResetResult;
+  };
+  [EngineMethod.Run]: {
+    params: EngineRunParams;
+    result: EngineRunResult;
+  };
+}
+
+/**
+ * Notification contract map from host to engine.
+ *
+ * @public
+ */
+export interface HostToEngineNotifications {
+  [EngineMethod.Interrupt]: undefined;
+}
+
+/**
+ * Request contract map from engine to host.
+ *
+ * @public
+ */
+export interface EngineToHostRequests {
+  [EngineMethod.InputRequest]: {
+    params: EngineInputRequestParams;
+    result: EngineInputResult;
+  };
+}
+
+/**
+ * Notification contract map from engine to host.
+ *
+ * @public
+ */
+export interface EngineToHostNotifications {
+  [EngineMethod.Output]: EngineOutputPayload;
+}
+
+/**
+ * Discriminated union of incoming host-to-engine JSON-RPC requests.
+ * Allows engine adapters to narrow request parameters inside a method switch
+ * without manual type assertions.
+ *
+ * @public
+ */
+export type HostToEngineRequest =
+  | (JsonRpcRequest<EngineInitParams> & {
+      method: typeof EngineMethod.Init;
+    })
+  | (JsonRpcRequest<Partial<EngineRunParams>> & {
+      method: typeof EngineMethod.Run;
+    })
+  | (JsonRpcRequest<undefined> & {
+      method: typeof EngineMethod.Reset;
+    })
+  | (JsonRpcRequest<undefined> & {
+      method: typeof EngineMethod.Interrupt;
+    });

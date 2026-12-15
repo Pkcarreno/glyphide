@@ -26,7 +26,7 @@ describe("WorkerTransport", () => {
     expect(mockWorker.postMessage).toHaveBeenCalledWith({ hello: "world" });
   });
 
-  it("routes incoming worker message to onMessage handler", () => {
+  it("routes incoming worker messages to subscribed listeners and supports cleanup", () => {
     let capturedOnMessage: ((ev: MessageEvent) => void) | null = null;
     const mockWorker = {
       set onmessage(handler: ((ev: MessageEvent) => void) | null) {
@@ -37,29 +37,49 @@ describe("WorkerTransport", () => {
     } as unknown as Worker;
 
     const transport = createWorkerTransport(mockWorker);
-    const onMessageHandler = vi.fn();
-    transport.onMessage = onMessageHandler;
+    const firstHandler = vi.fn();
+    const secondHandler = vi.fn();
+    const unsubscribeFirst = transport.on(firstHandler);
+    transport.on(secondHandler);
 
     (capturedOnMessage as ((ev: MessageEvent) => void) | null)?.({
       data: { result: "ok" },
     } as MessageEvent);
 
-    expect(onMessageHandler).toHaveBeenCalledWith({ data: { result: "ok" } });
+    expect(firstHandler).toHaveBeenCalledWith({ data: { result: "ok" } });
+    expect(secondHandler).toHaveBeenCalledWith({ data: { result: "ok" } });
+
+    unsubscribeFirst();
+
+    (capturedOnMessage as ((ev: MessageEvent) => void) | null)?.({
+      data: { result: "second" },
+    } as MessageEvent);
+
+    expect(firstHandler).toHaveBeenCalledTimes(1);
+    expect(secondHandler).toHaveBeenCalledTimes(2);
   });
 
-  it("terminates worker and clears onMessage when terminate is called", () => {
+  it("terminates worker and clears listeners when terminate is called", () => {
+    let capturedOnMessage: ((ev: MessageEvent) => void) | null = null;
     const mockWorker = {
-      onmessage: null as ((ev: MessageEvent) => void) | null,
+      set onmessage(handler: ((ev: MessageEvent) => void) | null) {
+        capturedOnMessage = handler;
+      },
       postMessage: vi.fn(),
       terminate: vi.fn(),
     } as unknown as Worker;
 
     const transport = createWorkerTransport(mockWorker);
-    transport.onMessage = vi.fn();
+    const listener = vi.fn();
+    transport.on(listener);
     transport.terminate();
 
     expect(mockWorker.terminate).toHaveBeenCalled();
-    expect(transport.onMessage).toBeNull();
+
+    (capturedOnMessage as ((ev: MessageEvent) => void) | null)?.({
+      data: { result: "late" },
+    } as MessageEvent);
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 
@@ -81,7 +101,7 @@ describe("DirectTransport", () => {
     });
   });
 
-  it("routes adapter responses to transport.onMessage", async () => {
+  it("routes adapter responses to subscribed listeners and supports cleanup", async () => {
     let capturedSendResponse!: (response: JsonRpcOkResponse) => void;
     const adapter: DirectTransportAdapter = {
       handleMessage: vi.fn(),
@@ -91,18 +111,24 @@ describe("DirectTransport", () => {
     };
 
     const transport = createDirectTransport(adapter);
-    const onMessageHandler = vi.fn();
-    transport.onMessage = onMessageHandler;
+    const listener = vi.fn();
+    const unsubscribe = transport.on(listener);
 
     capturedSendResponse({ id: 1, jsonrpc: "2.0", result: { ready: true } });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(onMessageHandler).toHaveBeenCalledWith({
+    expect(listener).toHaveBeenCalledWith({
       data: { id: 1, jsonrpc: "2.0", result: { ready: true } },
     });
+
+    unsubscribe();
+    capturedSendResponse({ id: 2, jsonrpc: "2.0", result: { ready: true } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it("routes adapter notifications to transport.onMessage", async () => {
+  it("routes adapter notifications to subscribed listeners", async () => {
     let capturedOnNotification!: (method: string, params?: unknown) => void;
     const adapter: DirectTransportAdapter = {
       handleMessage: vi.fn(),
@@ -112,13 +138,13 @@ describe("DirectTransport", () => {
     };
 
     const transport = createDirectTransport(adapter);
-    const onMessageHandler = vi.fn();
-    transport.onMessage = onMessageHandler;
+    const listener = vi.fn();
+    transport.on(listener);
 
     capturedOnNotification("engine.output", { data: "test", type: "log" });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(onMessageHandler).toHaveBeenCalledWith({
+    expect(listener).toHaveBeenCalledWith({
       data: {
         jsonrpc: "2.0",
         method: "engine.output",
@@ -127,7 +153,7 @@ describe("DirectTransport", () => {
     });
   });
 
-  it("routes adapter input requests to transport.onMessage", async () => {
+  it("routes adapter input requests to subscribed listeners", async () => {
     let capturedSendRequest!: (
       method: string,
       id: string | number,
@@ -143,13 +169,13 @@ describe("DirectTransport", () => {
     };
 
     const transport = createDirectTransport(adapter);
-    const onMessageHandler = vi.fn();
-    transport.onMessage = onMessageHandler;
+    const listener = vi.fn();
+    transport.on(listener);
 
     capturedSendRequest("engine.input_request", "req-1", { prompt: "Name:" });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(onMessageHandler).toHaveBeenCalledWith({
+    expect(listener).toHaveBeenCalledWith({
       data: {
         id: "req-1",
         jsonrpc: "2.0",
@@ -159,26 +185,35 @@ describe("DirectTransport", () => {
     });
   });
 
-  it("invokes adapter dispose and clears onMessage on terminate", () => {
+  it("invokes adapter dispose and clears listeners on terminate", async () => {
+    let capturedSendResponse!: (response: JsonRpcOkResponse) => void;
     const adapter: DirectTransportAdapter = {
       dispose: vi.fn(),
       handleMessage: vi.fn(),
-      setup: vi.fn(),
+      setup(sendResponse) {
+        capturedSendResponse = sendResponse;
+      },
     };
 
     const transport = createDirectTransport(adapter);
-    transport.onMessage = vi.fn();
+    const listener = vi.fn();
+    transport.on(listener);
     transport.terminate();
 
     expect(adapter.dispose).toHaveBeenCalled();
-    expect(transport.onMessage).toBeNull();
+
+    capturedSendResponse({ id: 1, jsonrpc: "2.0", result: { late: true } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 
 describe("toRpcTransport", () => {
   it("returns transport as-is if already an RpcTransport", () => {
     const existingTransport: RpcTransport = {
-      onMessage: null,
+      on: vi.fn(() => () => {
+        /* noop */
+      }),
       postMessage: vi.fn(),
     };
 
@@ -195,7 +230,7 @@ describe("toRpcTransport", () => {
     const transport = toRpcTransport(mockWorker);
     expect(transport).toBeDefined();
     expect(typeof transport.postMessage).toBe("function");
-    expect(transport.onMessage).toBeNull();
+    expect(typeof transport.on).toBe("function");
   });
 });
 
@@ -213,10 +248,10 @@ describe("transport seam promise resolution", () => {
 
     const registry = new PromiseRegistry();
     const transport = createDirectTransport(adapter);
-    const bus = new MessageBus(transport, (message) => {
-      if ("error" in message && message.error) {
-        registry.reject(message.id, message.error);
-      }
+    const bus = new MessageBus(transport, {
+      onFail: (response) => {
+        registry.reject(response.id, response.error);
+      },
     });
 
     const [promise] = registry.register(1);

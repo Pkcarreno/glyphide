@@ -1,5 +1,6 @@
 /**
- * Wraps transport postMessage/onMessage with type-safe JSON-RPC validation.
+ * Wraps transport messaging with single-pass JSON-RPC 2.0 validation
+ * and classified handler dispatch.
  */
 
 import { RpcErrorCode } from "@glyphide/rpc-protocol/constants";
@@ -10,33 +11,48 @@ import {
   isJsonRpcRequest,
 } from "@glyphide/rpc-protocol/guards";
 import type {
+  HostToEngineNotifications,
+  HostToEngineRequests,
+  JsonRpcFailResponse,
   JsonRpcId,
   JsonRpcNotification,
   JsonRpcOkResponse,
   JsonRpcRequest,
-  JsonRpcResponse,
 } from "@glyphide/rpc-protocol/types";
-import type { RpcTransport } from "./transport.ts";
+import type { RpcTransport, RpcTransportUnsubscribe } from "./transport.ts";
 import { toRpcTransport } from "./transport.ts";
 
 /**
- * Handler callback for routed incoming JSON-RPC messages.
+ * Classified callbacks invoked by MessageBus after a single guard pass.
  *
  * @public
  */
-export type MessageHandler = (
-  message: JsonRpcResponse | JsonRpcRequest | JsonRpcNotification
-) => void;
-
-interface OutgoingRequest {
-  method: string;
-  params?: unknown;
+export interface MessageBusHandlers {
+  onFail?: (response: JsonRpcFailResponse) => void;
+  onNotification?: (notification: JsonRpcNotification) => void;
+  onOk?: (response: JsonRpcOkResponse) => void;
+  onRequest?: (request: JsonRpcRequest) => void;
 }
 
-interface OutgoingNotification {
-  method: string;
-  params?: unknown;
-}
+/**
+ * Typed outgoing host-to-engine request descriptor.
+ *
+ * @public
+ */
+export type OutgoingRequest<M extends keyof HostToEngineRequests> =
+  undefined extends HostToEngineRequests[M]["params"]
+    ? { method: M; params?: HostToEngineRequests[M]["params"] }
+    : { method: M; params: HostToEngineRequests[M]["params"] };
+
+/**
+ * Typed outgoing host-to-engine notification descriptor.
+ *
+ * @public
+ */
+export type OutgoingNotification<M extends keyof HostToEngineNotifications> =
+  HostToEngineNotifications[M] extends undefined
+    ? { method: M; params?: undefined }
+    : { method: M; params: HostToEngineNotifications[M] };
 
 /**
  * Manages bidirectional JSON-RPC message flow across an RpcTransport seam.
@@ -45,21 +61,25 @@ interface OutgoingNotification {
  */
 export class MessageBus {
   readonly #transport: RpcTransport;
-  readonly #onMessage: MessageHandler;
+  readonly #handlers: MessageBusHandlers;
+  #unsubscribe: RpcTransportUnsubscribe | null;
 
   constructor(
     transportOrWorker: RpcTransport | Worker,
-    onMessage: MessageHandler
+    handlers: MessageBusHandlers
   ) {
     this.#transport = toRpcTransport(transportOrWorker);
-    this.#onMessage = onMessage;
-    this.#transport.onMessage = this.#handleMessage.bind(this);
+    this.#handlers = handlers;
+    this.#unsubscribe = this.#transport.on(this.#handleMessage.bind(this));
   }
 
   /**
-   * Sends a JSON-RPC request (expects response with matching ID).
+   * Sends a typed JSON-RPC request expecting a response with a matching ID.
    */
-  sendRequest(message: OutgoingRequest, id: number): void {
+  sendRequest<M extends keyof HostToEngineRequests>(
+    message: OutgoingRequest<M>,
+    id: number
+  ): void {
     const request: JsonRpcRequest = {
       id,
       jsonrpc: "2.0",
@@ -70,9 +90,11 @@ export class MessageBus {
   }
 
   /**
-   * Sends a notification (fire-and-forget, no ID).
+   * Sends a typed fire-and-forget JSON-RPC notification without an ID.
    */
-  sendNotification(message: OutgoingNotification): void {
+  sendNotification<M extends keyof HostToEngineNotifications>(
+    message: OutgoingNotification<M>
+  ): void {
     const notification: JsonRpcNotification = {
       jsonrpc: "2.0",
       method: message.method,
@@ -82,26 +104,49 @@ export class MessageBus {
   }
 
   /**
-   * Classifies and routes an incoming message.
+   * Sends a JSON-RPC success response back to the transport peer.
+   * Used by the host to reply to engine requests (e.g. ENGINE.INPUT_REQUEST).
+   */
+  sendResponse(id: JsonRpcId, result: unknown): void {
+    const response: JsonRpcOkResponse = {
+      id,
+      jsonrpc: "2.0",
+      result,
+    };
+    this.#transport.postMessage(response);
+  }
+
+  /**
+   * Unsubscribes the MessageBus listener from the underlying Transport.
+   */
+  terminate(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
+  }
+
+  /**
+   * Validates an incoming message once and invokes the matching handler.
    */
   #handleMessage(event: { data: unknown }): void {
     const { data } = event;
 
-    // Response (success or fail)
-    if (isJsonRpcOk(data) || isJsonRpcFail(data)) {
-      this.#onMessage(data);
+    if (isJsonRpcOk(data)) {
+      this.#handlers.onOk?.(data);
       return;
     }
 
-    // Request
+    if (isJsonRpcFail(data)) {
+      this.#handlers.onFail?.(data);
+      return;
+    }
+
     if (isJsonRpcRequest(data)) {
-      this.#onMessage(data);
+      this.#handlers.onRequest?.(data);
       return;
     }
 
-    // Notification
     if (isJsonRpcNotification(data)) {
-      this.#onMessage(data);
+      this.#handlers.onNotification?.(data);
       return;
     }
 
@@ -116,7 +161,7 @@ export class MessageBus {
         typeof (data as { id: unknown }).id === "number" ||
         (data as { id: unknown }).id === null)
     ) {
-      this.#onMessage({
+      this.#handlers.onFail?.({
         error: {
           code: RpcErrorCode.InvalidRequest,
           message: "Protocol error: malformed response envelope",
@@ -125,24 +170,5 @@ export class MessageBus {
         jsonrpc: "2.0",
       });
     }
-  }
-
-  /**
-   * Sends a JSON-RPC success response back to the transport peer.
-   * Used by the orchestrator to reply to engine requests
-   * (e.g., ENGINE.INPUT_REQUEST).
-   */
-  sendResponse(id: JsonRpcId, result: unknown): void {
-    const response: JsonRpcOkResponse = {
-      id,
-      jsonrpc: "2.0",
-      result,
-    };
-    this.#transport.postMessage(response);
-  }
-
-  /** Terminates the message bus listener. */
-  terminate(): void {
-    this.#transport.onMessage = null;
   }
 }
