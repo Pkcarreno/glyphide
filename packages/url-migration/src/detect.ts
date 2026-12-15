@@ -21,7 +21,6 @@ export function detectVersion(input: string): VersionLiteral {
   try {
     url = new URL(input.trim());
   } catch (error) {
-    // biome-ignore lint/style/useErrorCause: MigrationError has cause as the third argument
     throw new MigrationError(
       "INVALID_URL",
       "The provided string is not a valid URL.",

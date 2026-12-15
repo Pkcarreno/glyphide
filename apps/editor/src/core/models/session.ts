@@ -160,9 +160,12 @@ export function createWorkspaceSession(
   deps: WorkspaceSessionDeps
 ): WorkspaceSession {
   const initialCanonical = deps.urlPersistence.load();
-  const hasSharedUrlCode =
+  const initialSharedCode =
     typeof initialCanonical?.code === "string" &&
-    initialCanonical.code.length > 0;
+    initialCanonical.code.length > 0
+      ? initialCanonical.code
+      : null;
+  const hasSharedUrlCode = initialSharedCode !== null;
 
   let initialEngineString: string | undefined;
   if (initialCanonical?.engine) {
@@ -179,8 +182,8 @@ export function createWorkspaceSession(
   let startCode = "";
   let startIsPristine = false;
 
-  if (hasSharedUrlCode) {
-    startCode = initialCanonical?.code ?? "";
+  if (initialSharedCode !== null) {
+    startCode = initialSharedCode;
     startIsPristine = false;
   } else if (untrack(deps.isDefaultCodeEnabled)) {
     startCode = resolveDefaultCode(initialEngine.engineId, deps.engineRegistry);
@@ -206,9 +209,7 @@ export function createWorkspaceSession(
   );
   const [isTrustRequired, setIsTrustRequired] =
     createSignal<boolean>(hasSharedUrlCode);
-  const [sharedCode] = createSignal<string | null>(
-    hasSharedUrlCode ? (initialCanonical?.code ?? null) : null
-  );
+  const [sharedCode] = createSignal<string | null>(initialSharedCode);
   const [isShowingDefaultCode, setIsShowingDefaultCode] =
     createSignal<boolean>(startIsPristine);
 

@@ -39,11 +39,27 @@
         "!**/.turbo/**"
       ]
     },
-    "format": {
-      "outputs": ["node_modules/.cache/.prettiercache"]
+    "//#root:lint": {
+      "cache": false,
+      "dependsOn": [
+        "@glyphide/micropython-engine#build",
+        "@glyphide/mock-engine#build",
+        "@glyphide/orchestrator#build",
+        "@glyphide/quickjs-engine#build",
+        "@glyphide/rpc-protocol#build",
+        "@glyphide/url-migration#build"
+      ]
     },
-    "format:fix": {
-      "cache": false
+    "//#root:lint:fix": {
+      "cache": false,
+      "dependsOn": [
+        "@glyphide/micropython-engine#build",
+        "@glyphide/mock-engine#build",
+        "@glyphide/orchestrator#build",
+        "@glyphide/quickjs-engine#build",
+        "@glyphide/rpc-protocol#build",
+        "@glyphide/url-migration#build"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build"]

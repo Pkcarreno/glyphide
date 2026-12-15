@@ -16,9 +16,7 @@ interface ComposableBoundTuple<T, E extends Event> {
  * Any Solid event callback, bound `[handler, data]` tuple, or `undefined`.
  */
 type ComposableEventHandler<T = never, E extends Event = Event> =
-  | ComposableCallback<T, E>
-  | ComposableBoundTuple<T, E>
-  | undefined;
+  ComposableCallback<T, E> | ComposableBoundTuple<T, E> | undefined;
 
 function invokeEventHandler<E extends Event>(
   handler: ComposableEventHandler<never, E>,

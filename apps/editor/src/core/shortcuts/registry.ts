@@ -2,10 +2,7 @@ import type { EditorCore } from "../editor-core.ts";
 
 /** Identifier for commands with keyboard shortcuts. */
 export type CommandId =
-  | "run-code"
-  | "interrupt-execution"
-  | "close-all-overlays"
-  | "toggle-settings";
+  "run-code" | "interrupt-execution" | "close-all-overlays" | "toggle-settings";
 
 /**
  * Platform-agnostic representation of a keyboard combination.

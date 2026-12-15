@@ -40,7 +40,6 @@ export function handleV2(url: URL): CanonicalState {
   try {
     code = rawCode ? base64Decode(rawCode) : "";
   } catch (error) {
-    // biome-ignore lint/style/useErrorCause: MigrationError has cause as the third argument
     throw new MigrationError(
       "DECODE_FAILED",
       `Failed to decode v2 'c' param: ${
@@ -53,7 +52,6 @@ export function handleV2(url: URL): CanonicalState {
   try {
     name = rawTitle ? base64Decode(rawTitle) : "";
   } catch (error) {
-    // biome-ignore lint/style/useErrorCause: MigrationError has cause as the third argument
     throw new MigrationError(
       "DECODE_FAILED",
       `Failed to decode v2 't' param: ${

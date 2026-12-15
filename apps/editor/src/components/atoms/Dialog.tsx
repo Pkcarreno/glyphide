@@ -121,7 +121,6 @@ function DialogOverlay(rawProps: VoidProps<DialogOverlayProps>) {
   const { close } = useDialog();
 
   return (
-    // biome-ignore lint/a11y/noAriaHiddenOnFocusable: Backdrop overlay button is intentionally hidden from assistive tech
     <button
       aria-hidden="true"
       class={cn(
