@@ -160,7 +160,6 @@ function CommandRoot(rawProps: ParentProps<CommandRootProps>) {
         visibleItems,
       }}
     >
-      {/* biome-ignore lint/a11y/useFocusableInteractive: Solid 2 uses lowercase tabindex attribute */}
       <div
         aria-expanded="true"
         aria-haspopup="listbox"
@@ -329,7 +328,6 @@ function CommandItem(props: ParentProps<CommandItemProps>) {
 
   return (
     <Show when={isVisible()}>
-      {/* biome-ignore lint/a11y/useFocusableInteractive: Solid 2 uses lowercase tabindex attribute */}
       <div
         aria-selected={isSelected() ? "true" : "false"}
         class={cn(

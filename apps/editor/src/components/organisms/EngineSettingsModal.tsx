@@ -22,11 +22,7 @@ import { OverlayDialog } from "../molecules/OverlayDialog.tsx";
 /* ---------- Internal Components ---------- */
 
 type EngineSettingsStatusVariant =
-  | "blocked"
-  | "error"
-  | "loading"
-  | "running"
-  | "uninitialized";
+  "blocked" | "error" | "loading" | "running" | "uninitialized";
 
 const ENGINE_STATUS_MESSAGES: Record<EngineSettingsStatusVariant, string> = {
   blocked:

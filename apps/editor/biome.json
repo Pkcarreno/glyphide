@@ -1,12 +1,6 @@
 {
   "root": false,
-  "extends": [
-    "../../biome.json",
-    "ultracite/biome/core",
-    "ultracite/biome/type-aware",
-    "ultracite/biome/vitest",
-    "ultracite/biome/solid"
-  ],
+  "extends": ["../../biome.json", "ultracite/biome/solid"],
   "linter": {
     "rules": {
       "style": {

@@ -8,9 +8,6 @@ jobs:
   lint:
     name: Lint Check
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,16 +15,8 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Run Lint (PR)
-        if: github.event_name == 'pull_request'
-        uses: mongolyy/reviewdog-action-biome@v2
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          reporter: github-pr-review
-
-      - name: Run Lint (Commit)
-        if: github.event_name != 'pull_request'
-        run: pnpm run lint
+      - name: Run Lint
+        run: pnpm run lint --reporter=github
 
   typecheck:
     name: Type Check

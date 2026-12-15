@@ -9,7 +9,7 @@
     "enabled": true,
     "clientKind": "git",
     "useIgnoreFile": true,
-    "defaultBranch": "master"
+    "defaultBranch": "main"
   },
   "files": {
     "includes": [
@@ -21,6 +21,7 @@
       "!!**/pnpm-lock.yaml",
       "!!**/.atl",
       "!!**/.agents",
+      "!!**/CHANGELOG.md",
       "!!docs/security/audit-2026-07.md"
     ]
   },

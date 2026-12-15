@@ -37,13 +37,10 @@ export interface JsonRpcFailResponse {
 }
 
 export type JsonRpcResponse<T = unknown> =
-  | JsonRpcOkResponse<T>
-  | JsonRpcFailResponse;
+  JsonRpcOkResponse<T> | JsonRpcFailResponse;
 
 export type JsonRpcMessage =
-  | JsonRpcRequest
-  | JsonRpcNotification
-  | JsonRpcResponse;
+  JsonRpcRequest | JsonRpcNotification | JsonRpcResponse;
 
 /**
  * Generic output payload sent by engines via ENGINE.OUTPUT notifications.
@@ -100,8 +97,7 @@ export interface EngineInitParams {
  * @public
  */
 export type EngineInitParamsInput =
-  | (EngineInitParams & Record<string, unknown>)
-  | (EngineInitParams & object);
+  (EngineInitParams & Record<string, unknown>) | (EngineInitParams & object);
 
 /**
  * Parameters sent to the engine in a RUN request.
@@ -119,8 +115,7 @@ export interface EngineRunParams {
  * @public
  */
 export type EngineRunResult =
-  | { executed: true; value?: unknown }
-  | { interrupted: true };
+  { executed: true; value?: unknown } | { interrupted: true };
 
 /**
  * Result returned by an engine after an ENGINE.RESET request completes.

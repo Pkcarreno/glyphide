@@ -40,7 +40,6 @@ export function handleV1(url: URL): CanonicalState {
     const decoded = base64Decode(payload);
     parsed = JSON.parse(JSON.parse(decoded));
   } catch (error) {
-    // biome-ignore lint/style/useErrorCause: MigrationError has cause as the third argument
     throw new MigrationError(
       "DECODE_FAILED",
       `Failed to decode v1 payload: ${
