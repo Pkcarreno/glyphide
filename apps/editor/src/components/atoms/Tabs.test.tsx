@@ -176,6 +176,110 @@ describe("Tabs", () => {
       expect(triggerB.getAttribute("aria-selected")).toBe("true");
     });
 
+    it("ArrowUp wraps from first to last trigger when orientation is vertical", () => {
+      render(() => (
+        <Tabs.Root defaultValue="a" orientation="vertical">
+          <Tabs.List>
+            <Tabs.Trigger value="a">Tab A</Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
+            <Tabs.Trigger value="c">Tab C</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content value="b">Content B</Tabs.Content>
+          <Tabs.Content value="c">Content C</Tabs.Content>
+        </Tabs.Root>
+      ));
+
+      const triggerA = screen.getByRole("tab", { name: "Tab A" });
+      const triggerC = screen.getByRole("tab", { name: "Tab C" });
+      triggerA.focus();
+
+      pressKey(triggerA, "ArrowUp");
+
+      expect(document.activeElement).toBe(triggerC);
+      expect(triggerC.getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("ignores perpendicular ArrowUp and ArrowDown in horizontal orientation", () => {
+      render(() => (
+        <Tabs.Root defaultValue="a" orientation="horizontal">
+          <Tabs.List>
+            <Tabs.Trigger value="a">Tab A</Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
+            <Tabs.Trigger value="c">Tab C</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content value="b">Content B</Tabs.Content>
+          <Tabs.Content value="c">Content C</Tabs.Content>
+        </Tabs.Root>
+      ));
+
+      const triggerA = screen.getByRole("tab", { name: "Tab A" });
+      triggerA.focus();
+
+      const downEvent = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "ArrowDown",
+      });
+      triggerA.dispatchEvent(downEvent);
+
+      expect(downEvent.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(triggerA);
+      expect(triggerA.getAttribute("aria-selected")).toBe("true");
+
+      const upEvent = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "ArrowUp",
+      });
+      triggerA.dispatchEvent(upEvent);
+
+      expect(upEvent.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(triggerA);
+      expect(triggerA.getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("ignores perpendicular ArrowLeft and ArrowRight in vertical orientation", () => {
+      render(() => (
+        <Tabs.Root defaultValue="a" orientation="vertical">
+          <Tabs.List>
+            <Tabs.Trigger value="a">Tab A</Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
+            <Tabs.Trigger value="c">Tab C</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content value="b">Content B</Tabs.Content>
+          <Tabs.Content value="c">Content C</Tabs.Content>
+        </Tabs.Root>
+      ));
+
+      const triggerA = screen.getByRole("tab", { name: "Tab A" });
+      triggerA.focus();
+
+      const rightEvent = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "ArrowRight",
+      });
+      triggerA.dispatchEvent(rightEvent);
+
+      expect(rightEvent.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(triggerA);
+      expect(triggerA.getAttribute("aria-selected")).toBe("true");
+
+      const leftEvent = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "ArrowLeft",
+      });
+      triggerA.dispatchEvent(leftEvent);
+
+      expect(leftEvent.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(triggerA);
+      expect(triggerA.getAttribute("aria-selected")).toBe("true");
+    });
+
     it("Home moves focus and activates the first trigger", () => {
       render(() => (
         <Tabs.Root defaultValue="c">
@@ -464,18 +568,85 @@ describe("Tabs", () => {
       expect(triggerB.tabIndex).toBe(0);
     });
 
-    it("renders tabpanels with tabIndex=0 to allow focus", () => {
+    it("falls back tabIndex=0 to the first enabled trigger when no active value matches", () => {
+      render(() => (
+        <Tabs.Root>
+          <Tabs.List>
+            <Tabs.Trigger disabled value="a">
+              Tab A
+            </Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
+            <Tabs.Trigger value="c">Tab C</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content value="b">Content B</Tabs.Content>
+          <Tabs.Content value="c">Content C</Tabs.Content>
+        </Tabs.Root>
+      ));
+
+      const triggerA = screen.getByRole("tab", { name: "Tab A" });
+      const triggerB = screen.getByRole("tab", { name: "Tab B" });
+      const triggerC = screen.getByRole("tab", { name: "Tab C" });
+
+      expect(triggerA.tabIndex).toBe(-1);
+      expect(triggerB.tabIndex).toBe(0);
+      expect(triggerC.tabIndex).toBe(-1);
+    });
+
+    it("falls back tabIndex=0 to the first enabled trigger when the active trigger becomes disabled", () => {
+      const [isFirstDisabled, setIsFirstDisabled] = createSignal(false);
+
+      render(() => (
+        <Tabs.Root defaultValue="a">
+          <Tabs.List>
+            <Tabs.Trigger disabled={isFirstDisabled()} value="a">
+              Tab A
+            </Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
+            <Tabs.Trigger value="c">Tab C</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content value="b">Content B</Tabs.Content>
+          <Tabs.Content value="c">Content C</Tabs.Content>
+        </Tabs.Root>
+      ));
+
+      const triggerA = screen.getByRole("tab", { name: "Tab A" });
+      const triggerB = screen.getByRole("tab", { name: "Tab B" });
+      const triggerC = screen.getByRole("tab", { name: "Tab C" });
+
+      expect(triggerA.tabIndex).toBe(0);
+      expect(triggerB.tabIndex).toBe(-1);
+
+      setIsFirstDisabled(true);
+      flush();
+
+      expect(triggerA.tabIndex).toBe(-1);
+      expect(triggerB.tabIndex).toBe(0);
+      expect(triggerC.tabIndex).toBe(-1);
+    });
+
+    it("does not set tabindex on tabpanels by default and forwards caller tabindex", () => {
       render(() => (
         <Tabs.Root defaultValue="a">
           <Tabs.List>
             <Tabs.Trigger value="a">Tab A</Tabs.Trigger>
+            <Tabs.Trigger value="b">Tab B</Tabs.Trigger>
           </Tabs.List>
           <Tabs.Content value="a">Content A</Tabs.Content>
+          <Tabs.Content tabindex={0} value="b">
+            Content B
+          </Tabs.Content>
         </Tabs.Root>
       ));
 
-      const panel = screen.getByRole("tabpanel", { name: "Tab A" });
-      expect(panel.tabIndex).toBe(0);
+      const panels = screen.getAllByRole("tabpanel", { hidden: true });
+      const panelA = panels.find((p) => p.textContent === "Content A");
+      const panelB = panels.find((p) => p.textContent === "Content B");
+
+      expect(panelA?.hasAttribute("tabindex")).toBe(false);
+      expect(panelB?.tabIndex).toBe(0);
+      expect(panelB?.classList.contains("focus-visible:ring-3")).toBe(true);
     });
   });
 

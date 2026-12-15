@@ -76,8 +76,8 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
     isControlled() ? (props.value ?? "") : internalValue();
 
   // Map keeps DOM order via insertion order; keyed by value for O(1) lookup.
-  // Plain Maps avoid reactive writes during owned scopes (e.g. onCleanup) since
-  // both registries are read only inside imperative event handlers.
+  // Plain Maps avoid reactive writes during owned scopes (e.g. onCleanup);
+  // roving tabindex is synced imperatively via syncTabindex().
   const triggerMap = new Map<string, HTMLElement>();
   // Disabled state per value (kept in sync by triggers via context callback).
   const disabledMap = new Map<string, boolean>();
@@ -106,13 +106,35 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
     props.onValueChange?.(next);
   };
 
+  const getNavigableTriggers = (): HTMLElement[] =>
+    Array.from(triggerMap.values()).filter(
+      (el) => !disabledMap.get(el.dataset.tabValue ?? "")
+    );
+
+  // Guarantees at least one enabled trigger holds tabindex="0" when activeValue
+  // is unset, unmatched, or disabled, preventing an unreachable tablist.
+  const syncTabindex = () => {
+    const active = untrack(activeValue);
+    const navigable = getNavigableTriggers();
+    const tabbableEl =
+      (active
+        ? navigable.find((el) => el.dataset.tabValue === active)
+        : undefined) ?? navigable[0];
+
+    for (const el of triggerMap.values()) {
+      el.tabIndex = el === tabbableEl ? 0 : -1;
+    }
+  };
+
   const registerTrigger = (value: string, el: HTMLElement) => {
     triggerMap.set(value, el);
+    syncTabindex();
   };
 
   const unregisterTrigger = (value: string) => {
     triggerMap.delete(value);
     disabledMap.delete(value);
+    syncTabindex();
   };
 
   const setDisabled = (value: string, isDisabled: boolean) => {
@@ -121,12 +143,12 @@ function TabsRoot(rawProps: FlowProps<TabsRootProps>) {
     } else {
       disabledMap.delete(value);
     }
+    syncTabindex();
   };
 
-  const getNavigableTriggers = (): HTMLElement[] =>
-    Array.from(triggerMap.values()).filter(
-      (el) => !disabledMap.get(el.dataset.tabValue ?? "")
-    );
+  createEffect(activeValue, () => {
+    syncTabindex();
+  });
 
   const context: TabsContextValue = {
     activeValue,
@@ -200,10 +222,15 @@ function TabsList(props: FlowProps<TabsListProps>) {
   const buildKeyMap = (): Record<string, (triggers: HTMLElement[]) => void> => {
     const isHorizontal = ctx.orientation() === "horizontal";
     return {
-      ArrowDown: isHorizontal ? goToLast : stepBy(1),
-      ArrowLeft: isHorizontal ? stepBy(-1) : goToFirst,
-      ArrowRight: isHorizontal ? stepBy(1) : goToLast,
-      ArrowUp: isHorizontal ? goToFirst : stepBy(-1),
+      ...(isHorizontal
+        ? {
+            ArrowLeft: stepBy(-1),
+            ArrowRight: stepBy(1),
+          }
+        : {
+            ArrowDown: stepBy(1),
+            ArrowUp: stepBy(-1),
+          }),
       End: goToLast,
       Home: goToFirst,
     };
@@ -312,7 +339,6 @@ function TabsTrigger(rawProps: FlowProps<TabsTriggerProps>) {
       onClick={composeEventHandlers(handleClick, props.onClick)}
       ref={[localRef, props.ref]}
       role="tab"
-      tabindex={isActive() ? 0 : -1}
       type="button"
       {...rest}
     >
@@ -345,12 +371,13 @@ function TabsContent(props: FlowProps<TabsContentProps>) {
   return (
     <div
       aria-labelledby={triggerId()}
-      class={cn("flex flex-col gap-8", props.class)}
+      class={cn(
+        "focus-visible:border-ring focus-visible:ring-ring/50 flex flex-col gap-8 rounded-md outline-none focus-visible:ring-3",
+        props.class
+      )}
       hidden={!isActive()}
       id={panelId()}
       role="tabpanel"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA tabpanel must be focusable so Tab from the trigger lands inside it.
-      tabindex={0}
       {...rest}
     >
       {props.children}
