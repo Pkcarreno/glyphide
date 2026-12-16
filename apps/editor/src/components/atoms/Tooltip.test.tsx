@@ -103,37 +103,24 @@ describe("Tooltip", () => {
 
     const trigger = getByTestId("trigger");
 
+    const expectNonInteractiveTooltip = () => {
+      const popup = screen.getByRole("tooltip");
+      const positioner = popup.parentElement;
+      expect(positioner).not.toBeNull();
+
+      for (const element of [popup, positioner]) {
+        expect(element?.classList.contains("pointer-events-none")).toBe(true);
+        expect(element?.classList.contains("pointer-events-auto")).toBe(false);
+      }
+    };
+
     fireEvent.mouseEnter(trigger);
-    const hoveredPopup = screen.getByRole("tooltip");
-    expect(hoveredPopup.classList.contains("pointer-events-none")).toBe(true);
-    expect(hoveredPopup.classList.contains("pointer-events-auto")).toBe(false);
-
-    const hoveredPositioner = hoveredPopup.parentElement;
-    expect(hoveredPositioner).not.toBeNull();
-    expect(hoveredPositioner?.classList.contains("pointer-events-none")).toBe(
-      true
-    );
-    expect(hoveredPositioner?.classList.contains("pointer-events-auto")).toBe(
-      false
-    );
-
+    expectNonInteractiveTooltip();
     fireEvent.mouseLeave(trigger);
     expect(screen.queryByRole("tooltip")).toBeNull();
 
     fireEvent.focus(trigger);
-    const focusedPopup = screen.getByRole("tooltip");
-    expect(focusedPopup.classList.contains("pointer-events-none")).toBe(true);
-    expect(focusedPopup.classList.contains("pointer-events-auto")).toBe(false);
-
-    const focusedPositioner = focusedPopup.parentElement;
-    expect(focusedPositioner).not.toBeNull();
-    expect(focusedPositioner?.classList.contains("pointer-events-none")).toBe(
-      true
-    );
-    expect(focusedPositioner?.classList.contains("pointer-events-auto")).toBe(
-      false
-    );
-
+    expectNonInteractiveTooltip();
     fireEvent.blur(trigger);
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
