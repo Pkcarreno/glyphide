@@ -3,7 +3,11 @@
  */
 
 import { EngineMethod } from "@glyphide/rpc-protocol/constants";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type {
+  EmscriptenModuleLoader,
+  QuickJSEmscriptenModule,
+} from "quickjs-emscripten-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   preloadQuickJSModule,
   QuickJSEngineAdapter,
@@ -1549,6 +1553,127 @@ describe("QuickJSEngineAdapter", () => {
           String(n.params?.data).includes("messages omitted")
         )
       ).toBe(true);
+    });
+  });
+
+  describe("module loading resilience", () => {
+    function sendInitAndWaitResponse(
+      targetAdapter: Pick<QuickJSEngineAdapter, "handleMessage" | "setup">,
+      requestId: string
+    ): Promise<CapturedResponse> {
+      return new Promise<CapturedResponse>((resolveResponse) => {
+        targetAdapter.setup(
+          (response) => {
+            resolveResponse({
+              error: response.error,
+              id: response.id,
+              result: response.result as object,
+            });
+          },
+          () => {
+            /* noop */
+          }
+        );
+        targetAdapter.handleMessage({
+          id: requestId,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+        });
+      });
+    }
+
+    it("resets cached module promise after load failure so subsequent INIT retries", async () => {
+      vi.resetModules();
+      const { default: releaseSync } = await import(
+        "@jitl/quickjs-wasmfile-release-sync"
+      );
+      const {
+        QuickJSEngineAdapter: FreshAdapter,
+        preloadQuickJSModule: freshPreload,
+      } = await import("./quickjs-adapter.ts");
+
+      const realImportLoader = releaseSync.importModuleLoader.bind(releaseSync);
+      const importLoaderSpy = vi
+        .spyOn(releaseSync, "importModuleLoader")
+        .mockRejectedValueOnce(new Error("WASM load failed"))
+        .mockImplementation(() => realImportLoader());
+
+      const freshAdapter = new FreshAdapter();
+      try {
+        freshPreload();
+
+        const firstResponse = await sendInitAndWaitResponse(
+          freshAdapter,
+          "init-fail"
+        );
+        expect(firstResponse.id).toBe("init-fail");
+        expect(firstResponse.error?.message).toContain("WASM load failed");
+
+        const retryResponse = await sendInitAndWaitResponse(
+          freshAdapter,
+          "init-retry"
+        );
+        expect(retryResponse.id).toBe("init-retry");
+        expect(retryResponse.error).toBeUndefined();
+        expect(retryResponse.result).toMatchObject({ id: "quickjs" });
+        expect(importLoaderSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        freshAdapter.dispose();
+        importLoaderSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      {
+        label: ".default",
+        wrap: (loader: EmscriptenModuleLoader<QuickJSEmscriptenModule>) => ({
+          default: loader,
+        }),
+      },
+      {
+        label: ".default.default",
+        wrap: (loader: EmscriptenModuleLoader<QuickJSEmscriptenModule>) => ({
+          default: { default: loader },
+        }),
+      },
+    ])("unwraps $label module loader exports", async ({ label, wrap }) => {
+      vi.resetModules();
+      const { default: releaseSync } = await import(
+        "@jitl/quickjs-wasmfile-release-sync"
+      );
+      const { QuickJSEngineAdapter: FreshAdapter } = await import(
+        "./quickjs-adapter.ts"
+      );
+
+      const realImportLoader = releaseSync.importModuleLoader.bind(releaseSync);
+      const importLoaderSpy = vi
+        .spyOn(releaseSync, "importModuleLoader")
+        .mockImplementation(async () => {
+          const loaded = await realImportLoader();
+          let loaderFn: EmscriptenModuleLoader<QuickJSEmscriptenModule>;
+          if (typeof loaded === "function") {
+            loaderFn = loaded;
+          } else if (typeof loaded.default === "function") {
+            loaderFn = loaded.default;
+          } else {
+            loaderFn = loaded.default.default;
+          }
+          return wrap(loaderFn);
+        });
+
+      const freshAdapter = new FreshAdapter();
+      try {
+        const response = await sendInitAndWaitResponse(
+          freshAdapter,
+          `unwrap-${label}`
+        );
+        expect(response.id).toBe(`unwrap-${label}`);
+        expect(response.error).toBeUndefined();
+        expect(response.result).toMatchObject({ id: "quickjs" });
+      } finally {
+        freshAdapter.dispose();
+        importLoaderSpy.mockRestore();
+      }
     });
   });
 });

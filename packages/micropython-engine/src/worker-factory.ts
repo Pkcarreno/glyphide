@@ -3,7 +3,7 @@ import type { MicropythonOutputPayload } from "./types.ts";
 
 /**
  * Factory function to create a new Web Worker running the MicroPython engine.
- * The worker file must be bundled or served correctly by the consumer.
+ * The consumer must bundle or serve the worker file correctly.
  *
  * @public
  */

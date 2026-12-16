@@ -1,6 +1,6 @@
 # @glyphide/quickjs-engine
 
-Execution engine utilizing QuickJS compiled to WebAssembly (`quickjs-emscripten-core` with the `@jitl/quickjs-wasmfile-release-sync` runtime variant) for sandboxed JavaScript evaluation.
+Execution engine using QuickJS compiled to WebAssembly (`quickjs-emscripten-core` with the `@jitl/quickjs-wasmfile-release-sync` runtime variant) for sandboxed JavaScript evaluation.
 
 ## Architecture
 

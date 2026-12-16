@@ -47,7 +47,7 @@ function unwrapModuleLoader(
 }
 
 // Start Emscripten's single-pass instantiateStreaming as soon as the loader arrives
-// so WASM fetch/compile overlaps with FFI and module-ES6BEMUI loading.
+// so WASM fetch and compile overlap with FFI and QuickJS wrapper module loading.
 const eagerReleaseSyncVariant: QuickJSSyncVariant = {
   importFFI: RELEASE_SYNC.importFFI,
   async importModuleLoader() {
@@ -56,7 +56,7 @@ const eagerReleaseSyncVariant: QuickJSSyncVariant = {
     );
     const wasmModulePromise = loadModule();
     wasmModulePromise.catch(() => {
-      // Surfacing is handled when newQuickJSWASMModuleFromVariant awaits the loader.
+      // newQuickJSWASMModuleFromVariant reports errors when it awaits the loader.
     });
     return () => wasmModulePromise;
   },
@@ -77,7 +77,7 @@ function loadQuickJSModule(): Promise<QuickJSWASMModule> {
 
 /**
  * Starts loading the QuickJS WebAssembly module in the background.
- * Errors are swallowed here so subsequent `INIT` calls retry and report them over RPC.
+ * Ignores errors here so subsequent `INIT` calls retry and report them over RPC.
  */
 export function preloadQuickJSModule(): void {
   loadQuickJSModule().catch(() => {
