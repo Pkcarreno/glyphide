@@ -274,14 +274,6 @@ export async function clickRunAndWait(page: Page): Promise<void> {
 }
 
 export async function clickClearOutput(page: Page): Promise<void> {
-  // Dismiss header button focus/hover tooltips before clicking Clear underneath.
-  await page.mouse.move(0, 0);
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) {
-      active.blur();
-    }
-  });
   await page.getByRole("button", { name: "Clear" }).click();
 }
 

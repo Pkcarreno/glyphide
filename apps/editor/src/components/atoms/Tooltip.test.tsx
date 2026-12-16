@@ -93,4 +93,35 @@ describe("Tooltip", () => {
 
     expect(getByTestId("trigger").tagName).toBe("DIV");
   });
+
+  it("renders tooltip positioner and popup with pointer-events-none on hover and focus", () => {
+    const { getByTestId } = render(() => (
+      <Tooltip as="button" data-testid="trigger" text="Run Code">
+        Run
+      </Tooltip>
+    ));
+
+    const trigger = getByTestId("trigger");
+
+    const expectNonInteractiveTooltip = () => {
+      const popup = screen.getByRole("tooltip");
+      const positioner = popup.parentElement;
+      expect(positioner).not.toBeNull();
+
+      for (const element of [popup, positioner]) {
+        expect(element?.classList.contains("pointer-events-none")).toBe(true);
+        expect(element?.classList.contains("pointer-events-auto")).toBe(false);
+      }
+    };
+
+    fireEvent.mouseEnter(trigger);
+    expectNonInteractiveTooltip();
+    fireEvent.mouseLeave(trigger);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.focus(trigger);
+    expectNonInteractiveTooltip();
+    fireEvent.blur(trigger);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
 });
