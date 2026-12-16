@@ -7,94 +7,94 @@
       "samples": [0, 0, 0, 0, 0]
     },
     "floodLoafCount": {
-      "iqr": 1,
+      "iqr": 0,
       "median": 2,
-      "p95": 3,
-      "samples": [2, 3, 2, 2, 3]
+      "p95": 2.8,
+      "samples": [2, 3, 2, 2, 2]
     },
     "lcpMs": {
-      "iqr": 8,
+      "iqr": 28,
       "median": 644,
-      "p95": 648,
-      "samples": [632, 648, 644, 648, 640]
+      "p95": 665.6,
+      "samples": [644, 668, 656, 628, 600]
     },
     "micropythonColdInitMs": {
-      "iqr": 2.8,
-      "median": 70.7,
-      "p95": 74.78,
-      "samples": [71.9, 75.5, 68.9, 69.1, 70.7]
+      "iqr": 15.7,
+      "median": 67.9,
+      "p95": 74.34,
+      "samples": [74.7, 72.9, 67.9, 57.2, 56]
     },
     "micropythonResetMs": {
-      "iqr": 1.1,
-      "median": 19.6,
-      "p95": 21.04,
-      "samples": [20.4, 21.2, 19.6, 17.9, 19.3]
+      "iqr": 4,
+      "median": 18.4,
+      "p95": 21.36,
+      "samples": [21.2, 21.4, 18.4, 16.5, 17.2]
     },
     "micropythonRunMs": {
-      "iqr": 1,
-      "median": 3,
-      "p95": 11.1,
-      "samples": [3.9, 12.9, 2.9, 3, 2.6]
+      "iqr": 4.9,
+      "median": 3.2,
+      "p95": 12.94,
+      "samples": [14.2, 7.9, 3.2, 2.9, 3]
     },
     "outputFlushMaxMs": {
-      "iqr": 0.2,
-      "median": 0.9,
-      "p95": 3.72,
-      "samples": [0.1, 4.4, 0.8, 1, 0.9]
+      "iqr": 0.3,
+      "median": 0.6,
+      "p95": 2.54,
+      "samples": [3, 0.7, 0.6, 0.4, 0.1]
     },
     "quickjsColdInitMs": {
-      "iqr": 2.5,
-      "median": 256.2,
-      "p95": 264.3,
-      "samples": [255, 265.9, 257.9, 255.4, 256.2]
+      "iqr": 16.8,
+      "median": 257.8,
+      "p95": 265.32,
+      "samples": [257.8, 265.5, 264.6, 247.8, 229.9]
     },
     "quickjsInterruptRecoverMs": {
-      "iqr": 0.7,
-      "median": 74.2,
-      "p95": 74.68,
-      "samples": [73.9, 74.6, 74.2, 72.8, 74.7]
+      "iqr": 1.5,
+      "median": 72.4,
+      "p95": 73.78,
+      "samples": [73.9, 73.3, 71.8, 59.9, 72.4]
     },
     "quickjsLoadFactoryMs": {
-      "iqr": 0,
-      "median": 0.1,
-      "p95": 0.1,
-      "samples": [0.1, 0.1, 0.1, 0.1, 0]
+      "iqr": 0.7,
+      "median": 0,
+      "p95": 0.78,
+      "samples": [0.7, 0, 0, 0, 0.8]
     },
     "quickjsResetMs": {
-      "iqr": 1.9,
-      "median": 20.3,
-      "p95": 22.2,
-      "samples": [21, 19.1, 20.3, 18.6, 22.5]
+      "iqr": 3.8,
+      "median": 20.1,
+      "p95": 22.5,
+      "samples": [22.5, 22.5, 20.1, 18.2, 18.7]
     },
     "quickjsRunMs": {
-      "iqr": 2.8,
-      "median": 9.5,
-      "p95": 11.14,
-      "samples": [5.3, 8.1, 11.2, 10.9, 9.5]
+      "iqr": 0.5,
+      "median": 5.8,
+      "p95": 16.38,
+      "samples": [5.8, 18.9, 6.3, 5.8, 5.2]
     },
     "typingLoafCount": {
       "iqr": 1,
       "median": 8,
-      "p95": 8.8,
-      "samples": [9, 8, 6, 8, 7]
+      "p95": 11.4,
+      "samples": [12, 9, 8, 8, 5]
     },
     "typingMaxEventMs": {
       "iqr": 0,
       "median": 72,
       "p95": 72,
-      "samples": [72, 72, 72, 72, 72]
+      "samples": [72, 72, 72, 72, 64]
     },
     "urlSaveMedianMs": {
-      "iqr": 0.3,
-      "median": 6.4,
-      "p95": 6.76,
-      "samples": [6.6, 6.3, 6.8, 6.4, 6.3]
+      "iqr": 0.9,
+      "median": 6.8,
+      "p95": 6.96,
+      "samples": [7, 6.8, 6.8, 5.8, 5.9]
     },
     "warmLoadMs": {
-      "iqr": 1.47,
-      "median": 650.14,
-      "p95": 655.78,
-      "samples": [647.62, 657, 650.14, 650.9, 649.43]
+      "iqr": 33.54,
+      "median": 667.49,
+      "p95": 707.3,
+      "samples": [667.49, 714.27, 679.42, 645.88, 600.65]
     }
   },
   "bundleBytes": {
@@ -114,14 +114,14 @@
     "cycles": 10,
     "domNodesDelta": 0,
     "eventListenersDelta": 0,
-    "jsHeapDeltaBytes": 636272
+    "jsHeapDeltaBytes": 638940
   },
   "meta": {
     "browser": "chromium-160.0.8195.19",
     "cpuThrottlingRate": 4,
-    "gitSha": "4f6c834",
+    "gitSha": "7c5679a",
     "runs": 5,
-    "timestamp": "2026-12-16T02:07:39.868Z"
+    "timestamp": "2026-12-16T15:04:11.639Z"
   },
   "schemaVersion": "1.0.0"
 }
