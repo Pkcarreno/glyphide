@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { decodePayload, encodePayload } from "./codec.ts";
 
 const URL_UNSAFE_CHARS = /[+/=]/u;
+const MULTI_BYTE_TOKENS = ["é", "日本語", "🚀"];
+
+function createLargeIncompressibleUtf8Payload(segmentCount: number): string {
+  let state = 1_234_567;
+  const segments: string[] = new Array<string>(segmentCount);
+  for (let index = 0; index < segmentCount; index += 1) {
+    state = (state * 48_271) % 2_147_483_647;
+    if (index % 97 === 0) {
+      segments[index] = MULTI_BYTE_TOKENS[state % MULTI_BYTE_TOKENS.length];
+    } else {
+      segments[index] = String.fromCharCode(0x20 + (state % 95));
+    }
+  }
+  return segments.join("");
+}
 
 describe("codec", () => {
   it("encodes and decodes a string successfully", () => {
@@ -40,5 +55,14 @@ describe("codec", () => {
 
     expect(encodePayload(original)).toBe(sharedEncoded);
     expect(decodePayload(sharedEncoded)).toBe(original);
+  });
+
+  it("round-trips a 200,000+ character incompressible UTF-8 payload without throwing RangeError", () => {
+    const largePayload = createLargeIncompressibleUtf8Payload(200_000);
+    expect(largePayload.length).toBeGreaterThanOrEqual(200_000);
+
+    const encoded = encodePayload(largePayload);
+    expect(encoded).not.toMatch(URL_UNSAFE_CHARS);
+    expect(decodePayload(encoded)).toBe(largePayload);
   });
 });
