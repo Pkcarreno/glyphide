@@ -1,5 +1,21 @@
 import { deflateSync, inflateSync } from "fflate";
 
+const BINARY_CHUNK_SIZE = 8192;
+
+/**
+ * Converts compressed bytes to a binary string in fixed chunks.
+ * Fixed chunks keep spread arguments below engine call-stack limits for large payloads.
+ */
+function convertBytesToBinaryString(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += BINARY_CHUNK_SIZE) {
+    chunks.push(
+      String.fromCharCode(...bytes.subarray(offset, offset + BINARY_CHUNK_SIZE))
+    );
+  }
+  return chunks.join("");
+}
+
 /**
  * Reverses URL-safe base64 substitutions applied by {@link toUrlSafeBase64}.
  */
@@ -25,7 +41,7 @@ function toUrlSafeBase64(value: string): string {
 export function encodePayload(value: string): string {
   const bytes = new TextEncoder().encode(value);
   const compressed = deflateSync(bytes);
-  const binaryString = String.fromCharCode(...compressed);
+  const binaryString = convertBytesToBinaryString(compressed);
   return toUrlSafeBase64(btoa(binaryString));
 }
 
