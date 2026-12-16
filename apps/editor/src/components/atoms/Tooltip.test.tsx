@@ -93,4 +93,48 @@ describe("Tooltip", () => {
 
     expect(getByTestId("trigger").tagName).toBe("DIV");
   });
+
+  it("renders tooltip positioner and popup with pointer-events-none on hover and focus", () => {
+    const { getByTestId } = render(() => (
+      <Tooltip as="button" data-testid="trigger" text="Run Code">
+        Run
+      </Tooltip>
+    ));
+
+    const trigger = getByTestId("trigger");
+
+    fireEvent.mouseEnter(trigger);
+    const hoveredPopup = screen.getByRole("tooltip");
+    expect(hoveredPopup.classList.contains("pointer-events-none")).toBe(true);
+    expect(hoveredPopup.classList.contains("pointer-events-auto")).toBe(false);
+
+    const hoveredPositioner = hoveredPopup.parentElement;
+    expect(hoveredPositioner).not.toBeNull();
+    expect(hoveredPositioner?.classList.contains("pointer-events-none")).toBe(
+      true
+    );
+    expect(hoveredPositioner?.classList.contains("pointer-events-auto")).toBe(
+      false
+    );
+
+    fireEvent.mouseLeave(trigger);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.focus(trigger);
+    const focusedPopup = screen.getByRole("tooltip");
+    expect(focusedPopup.classList.contains("pointer-events-none")).toBe(true);
+    expect(focusedPopup.classList.contains("pointer-events-auto")).toBe(false);
+
+    const focusedPositioner = focusedPopup.parentElement;
+    expect(focusedPositioner).not.toBeNull();
+    expect(focusedPositioner?.classList.contains("pointer-events-none")).toBe(
+      true
+    );
+    expect(focusedPositioner?.classList.contains("pointer-events-auto")).toBe(
+      false
+    );
+
+    fireEvent.blur(trigger);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
 });

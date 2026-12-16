@@ -164,4 +164,41 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
       pageErrors: [],
     });
   });
+
+  it("allows clicking Clear while Run tooltip is open on focus and keeps header dropdown interactive", async ({
+    page,
+  }) => {
+    await disableAutoRun(page);
+    const errors = attachStrictErrorGuards(page);
+
+    await page.goto("/");
+    await waitForEngineReady(page);
+    await expect(
+      getOutputSection(page).getByText("Engine ready.")
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: RUN_BUTTON_NAME }).focus();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+
+    await clickClearOutput(page);
+    await expect(
+      getOutputSection(page).getByText("Engine ready.")
+    ).toBeHidden();
+
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.getByRole("menuitem", { name: "Open File" }).click();
+    await expect(
+      page.getByRole("dialog").getByText("Load Project from File")
+    ).toBeVisible();
+
+    const snapshot = errors.getSnapshot();
+    errors.detach();
+    expect(snapshot).toEqual({
+      consoleErrors: [],
+      failedRequests: [],
+      httpErrors: [],
+      pageErrors: [],
+    });
+  });
 });

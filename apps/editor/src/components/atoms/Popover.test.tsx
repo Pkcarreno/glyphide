@@ -169,4 +169,56 @@ describe("Popover", () => {
     flush();
     expect(capturedCtx.isPositioned()).toBe(false);
   });
+
+  it("keeps pointer-events-auto on default positioner so popup actions stay clickable", async () => {
+    const handleAction = vi.fn();
+
+    render(() => (
+      <Popover.Root>
+        <Popover.Trigger>Open</Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner data-testid="positioner">
+            <Popover.Popup>
+              <button onClick={handleAction} type="button">
+                Apply
+              </button>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    ));
+
+    fireEvent.click(screen.getByText("Open"));
+    await Promise.resolve();
+
+    const positioner = screen.getByTestId("positioner");
+    expect(positioner.classList.contains("pointer-events-auto")).toBe(true);
+    expect(positioner.classList.contains("pointer-events-none")).toBe(false);
+
+    fireEvent.click(screen.getByText("Apply"));
+    expect(handleAction).toHaveBeenCalledOnce();
+  });
+
+  it("replaces pointer-events-auto when positioner class sets pointer-events-none", async () => {
+    render(() => (
+      <Popover.Root>
+        <Popover.Trigger>Open</Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            class="pointer-events-none"
+            data-testid="positioner"
+          >
+            <Popover.Popup>Body</Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    ));
+
+    fireEvent.click(screen.getByText("Open"));
+    await Promise.resolve();
+
+    const positioner = screen.getByTestId("positioner");
+    expect(positioner.classList.contains("pointer-events-none")).toBe(true);
+    expect(positioner.classList.contains("pointer-events-auto")).toBe(false);
+  });
 });
