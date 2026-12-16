@@ -4,7 +4,10 @@
 
 import { EngineMethod } from "@glyphide/rpc-protocol/constants";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { QuickJSEngineAdapter } from "./quickjs-adapter.ts";
+import {
+  preloadQuickJSModule,
+  QuickJSEngineAdapter,
+} from "./quickjs-adapter.ts";
 import type { ConsoleToken } from "./types.ts";
 
 const INTERRUPTED_REGEX = /interrupted/iu;
@@ -84,6 +87,36 @@ describe("QuickJSEngineAdapter", () => {
         supportedLanguages: ["javascript"],
         timeout: 30_000,
       });
+    });
+
+    it("initializes cleanly after preloadQuickJSModule warms the WASM module", async () => {
+      preloadQuickJSModule();
+
+      const responses: CapturedResponse[] = [];
+      adapter.setup(
+        (r) =>
+          responses.push({
+            error: r.error,
+            id: r.id,
+            result: r.result as object,
+          }),
+        () => {
+          /* noop */
+        }
+      );
+
+      adapter.handleMessage({
+        id: "preload-init",
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(responses).toHaveLength(1);
+      expect(responses[0].id).toBe("preload-init");
+      expect(responses[0].error).toBeUndefined();
+      expect(responses[0].result).toMatchObject({ id: "quickjs" });
     });
   });
 

@@ -1,4 +1,3 @@
-import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
 import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
 import type {
@@ -281,10 +280,3 @@ export class MicropythonEngineAdapter {
     }
   }
 }
-
-export const createMicropythonWorker: EngineWorkerFactory<
-  MicropythonOutputPayload
-> = () =>
-  new Worker(new URL("../worker/micropython-worker.mjs", import.meta.url), {
-    type: "module",
-  });

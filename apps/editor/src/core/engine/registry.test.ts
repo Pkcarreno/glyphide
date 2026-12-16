@@ -26,10 +26,14 @@ describe("EngineRegistry", () => {
     );
   });
 
-  it("loads factories correctly (mock)", async () => {
+  it("loads factories correctly (mock, quickjs, micropython)", async () => {
     const registry = createEngineRegistry();
-    const factory = await registry.loadFactory("mock");
-    expect(typeof factory).toBe("function");
+    const mockFactory = await registry.loadFactory("mock");
+    const quickjsFactory = await registry.loadFactory("quickjs");
+    const micropythonFactory = await registry.loadFactory("micropython");
+    expect(typeof mockFactory).toBe("function");
+    expect(typeof quickjsFactory).toBe("function");
+    expect(typeof micropythonFactory).toBe("function");
   });
 
   it("expands engines into entries", () => {

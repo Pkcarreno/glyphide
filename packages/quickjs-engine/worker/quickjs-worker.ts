@@ -1,4 +1,9 @@
-import { QuickJSEngineAdapter } from "../src/quickjs-adapter.ts";
+import {
+  preloadQuickJSModule,
+  QuickJSEngineAdapter,
+} from "../src/quickjs-adapter.ts";
+
+preloadQuickJSModule();
 
 const adapter = new QuickJSEngineAdapter();
 

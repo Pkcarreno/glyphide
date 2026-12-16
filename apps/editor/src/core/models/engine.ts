@@ -131,6 +131,61 @@ function raceWithAbort<T>(
   });
 }
 
+function waitForUiSettle(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  if (
+    typeof document === "undefined" ||
+    document.visibilityState === "hidden" ||
+    typeof requestAnimationFrame !== "function"
+  ) {
+    return new Promise<void>((resolveTimer) => {
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolveTimer();
+      };
+      const timer = setTimeout(finish, 0);
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  }
+  return new Promise<void>((resolveSettle) => {
+    let isSettled = false;
+    let frameId = 0;
+    let postPaintTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (isSettled) {
+        return;
+      }
+      isSettled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      signal.removeEventListener("abort", finish);
+      if (postPaintTimer !== undefined) {
+        clearTimeout(postPaintTimer);
+      }
+      if (frameId !== 0 && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(frameId);
+      }
+      resolveSettle();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        finish();
+      }
+    };
+    // Fall back immediately if the tab moves to the background before rAF fires.
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    signal.addEventListener("abort", finish, { once: true });
+    frameId = requestAnimationFrame(() => {
+      frameId = requestAnimationFrame(() => {
+        frameId = 0;
+        postPaintTimer = setTimeout(finish, 0);
+      });
+    });
+  });
+}
+
 /** Creates an `EngineModel` wired to the given dependencies. */
 export function createEngineModel(deps: EngineModelDeps): EngineModel {
   return createRoot((disposeRoot) => {
@@ -159,11 +214,18 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
       selectedEngineId: EngineId,
       selectedLanguage: string,
       params: EngineInitParams,
-      isCancelled: () => boolean,
+      signal: AbortSignal,
       registerOrchestrator: (orc: EngineOrchestrator | null) => void
     ): Promise<InitializedEngine | null> {
       let localOrchestrator: EngineOrchestrator | null = null;
       try {
+        // Yield past initial paint and CodeMirror post-mount frames so worker creation
+        // does not contend with LCP or language-switch UI updates, and superseded switches cancel cleanly.
+        await waitForUiSettle(signal);
+        if (signal.aborted) {
+          return null;
+        }
+
         const endLoadFactory = startPerfSpan("glyphide:engine:load-factory");
         let factory: Awaited<ReturnType<EngineRegistry["loadFactory"]>>;
         try {
@@ -171,7 +233,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         } finally {
           endLoadFactory();
         }
-        if (isCancelled()) {
+        if (signal.aborted) {
           return null;
         }
 
@@ -188,7 +250,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         } finally {
           endInit();
         }
-        if (isCancelled()) {
+        if (signal.aborted) {
           localOrchestrator.terminate();
           registerOrchestrator(null);
           return null;
@@ -209,7 +271,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
       } catch (error) {
         localOrchestrator?.terminate();
         registerOrchestrator(null);
-        if (isCancelled()) {
+        if (signal.aborted) {
           return null;
         }
         throw error;
@@ -244,11 +306,11 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
           return null;
         }
 
-        let cancelled = false;
+        const initAbort = new AbortController();
         let localOrchestrator: EngineOrchestrator | null = null;
 
         onCleanup(() => {
-          cancelled = true;
+          initAbort.abort();
           localOrchestrator?.terminate();
           localOrchestrator = null;
         });
@@ -264,7 +326,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
           input.selectedEngineId,
           input.selectedLanguage,
           params,
-          () => cancelled,
+          initAbort.signal,
           (orc) => {
             localOrchestrator = orc;
           }

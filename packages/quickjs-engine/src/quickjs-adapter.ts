@@ -1,4 +1,3 @@
-import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
 import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
 import type {
@@ -9,12 +8,17 @@ import type {
   JsonRpcMessage,
   JsonRpcOkResponse,
 } from "@glyphide/rpc-protocol/types";
+import RELEASE_SYNC from "@jitl/quickjs-wasmfile-release-sync";
 import type {
+  EmscriptenModuleLoader,
   QuickJSContext,
+  QuickJSEmscriptenModule,
   QuickJSHandle,
   QuickJSRuntime,
-} from "quickjs-emscripten";
-import { getQuickJS } from "quickjs-emscripten";
+  QuickJSSyncVariant,
+  QuickJSWASMModule,
+} from "quickjs-emscripten-core";
+import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
 import { OutputRateLimiter } from "./output-rate-limiter.ts";
 import type {
@@ -28,6 +32,58 @@ type NotificationHandler = (method: string, params?: object) => void;
 type ResponseSender = (
   response: JsonRpcOkResponse | JsonRpcFailResponse
 ) => void;
+
+let quickjsModulePromise: Promise<QuickJSWASMModule> | null = null;
+
+function unwrapModuleLoader(
+  imported: Awaited<ReturnType<QuickJSSyncVariant["importModuleLoader"]>>
+): EmscriptenModuleLoader<QuickJSEmscriptenModule> {
+  if (typeof imported === "function") {
+    return imported;
+  }
+  return typeof imported.default === "function"
+    ? imported.default
+    : imported.default.default;
+}
+
+// Start Emscripten's single-pass instantiateStreaming as soon as the loader arrives
+// so WASM fetch/compile overlaps with FFI and module-ES6BEMUI loading.
+const eagerReleaseSyncVariant: QuickJSSyncVariant = {
+  importFFI: RELEASE_SYNC.importFFI,
+  async importModuleLoader() {
+    const loadModule = unwrapModuleLoader(
+      await RELEASE_SYNC.importModuleLoader()
+    );
+    const wasmModulePromise = loadModule();
+    wasmModulePromise.catch(() => {
+      // Surfacing is handled when newQuickJSWASMModuleFromVariant awaits the loader.
+    });
+    return () => wasmModulePromise;
+  },
+  type: RELEASE_SYNC.type,
+};
+
+function loadQuickJSModule(): Promise<QuickJSWASMModule> {
+  if (!quickjsModulePromise) {
+    quickjsModulePromise = newQuickJSWASMModuleFromVariant(
+      eagerReleaseSyncVariant
+    ).catch((error: unknown) => {
+      quickjsModulePromise = null;
+      throw error;
+    });
+  }
+  return quickjsModulePromise;
+}
+
+/**
+ * Starts loading the QuickJS WebAssembly module in the background.
+ * Errors are swallowed here so subsequent `INIT` calls retry and report them over RPC.
+ */
+export function preloadQuickJSModule(): void {
+  loadQuickJSModule().catch(() => {
+    // Defer error surfacing to the explicit INIT RPC lifecycle.
+  });
+}
 
 /**
  * QuickJS engine that responds to RPC protocol messages.
@@ -139,7 +195,7 @@ export class QuickJSEngineAdapter {
         throw new Error("Invalid memory limit");
       }
 
-      const qjs = await getQuickJS();
+      const qjs = await loadQuickJSModule();
       this.dispose();
 
       this.#runtime = qjs.newRuntime();
@@ -496,14 +552,3 @@ export class QuickJSEngineAdapter {
     fetchHandle.dispose();
   }
 }
-
-/**
- * Factory function to create a new Web Worker running the QuickJS engine.
- * The worker file must be bundled or served correctly by the consumer.
- */
-export const createQuickJSWorker: EngineWorkerFactory<
-  QuickJSOutputPayload
-> = () =>
-  new Worker(new URL("../worker/quickjs-worker.mjs", import.meta.url), {
-    type: "module",
-  });

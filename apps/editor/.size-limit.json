@@ -12,7 +12,7 @@
   {
     "name": "QuickJS WASM Assets",
     "path": "dist/assets/emscripten-module-*.wasm",
-    "limit": "1303 kB"
+    "limit": "215 kB"
   },
   {
     "name": "MicroPython WASM Asset",
