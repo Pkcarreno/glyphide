@@ -21,6 +21,10 @@ function EditorPane(props: VoidProps<EditorPaneProps>) {
     core.commands.updateBuffer(value);
   }
 
+  function handleBlur() {
+    core.session.flushUrlPersistence();
+  }
+
   function handleCursorChange(
     line: number,
     column: number,
@@ -45,6 +49,7 @@ function EditorPane(props: VoidProps<EditorPaneProps>) {
         isReadOnly={core.session.isTrustRequired()}
         isWordWrapEnabled={core.settings.settings.isWordWrapEnabled}
         language={core.engine.activeLanguage()}
+        onBlur={handleBlur}
         onCursorChange={handleCursorChange}
         onValueChange={handleValueChange}
         value={core.session.code()}

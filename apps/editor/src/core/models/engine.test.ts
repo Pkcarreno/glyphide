@@ -782,9 +782,11 @@ describe("EngineModel URL conditional persistence (delegated to WorkspaceSession
 
   it("clearing code removes engine from URL", () => {
     session.setCode("hello");
+    session.flushUrlPersistence();
     expect(urlPersistence.load()?.engine).toBe("quickjs");
 
     session.setCode("");
+    session.flushUrlPersistence();
     expect(urlPersistence.load()).toBeNull();
     expect(urlPersistence.clear).toHaveBeenCalled();
   });
@@ -792,12 +794,14 @@ describe("EngineModel URL conditional persistence (delegated to WorkspaceSession
   it("clearing code with no engine in URL leaves URL without engine", () => {
     expect(urlPersistence.load()).toBeNull();
     session.setCode("");
+    session.flushUrlPersistence();
     expect(urlPersistence.load()).toBeNull();
   });
 
   it("typing code with no engine in URL writes the active engine", () => {
     expect(urlPersistence.load()).toBeNull();
     session.setCode("code");
+    session.flushUrlPersistence();
     expect(urlPersistence.load()?.engine).toBe("quickjs");
   });
 

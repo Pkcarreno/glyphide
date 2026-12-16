@@ -37,6 +37,7 @@ const interruptExecutionMock = vi.fn(() => {
 });
 const openOverlayMock = vi.fn();
 const toggleOverlayMock = vi.fn();
+const openShareMock = vi.fn();
 const applyUpdateMock = vi.fn();
 const [mockIsRunning, setMockIsRunning] = createSignal(false);
 const [mockIsTrustRequired, setMockIsTrustRequired] = createSignal(false);
@@ -53,6 +54,7 @@ vi.mock("../../core/context", () => ({
   useEditor: () => ({
     commands: {
       interruptExecution: interruptExecutionMock,
+      openShare: openShareMock,
       runCode: runCodeMock,
       runState: () => mockRunState(),
     },
@@ -89,6 +91,7 @@ describe("Header", () => {
     interruptExecutionMock.mockClear();
     openOverlayMock.mockClear();
     toggleOverlayMock.mockClear();
+    openShareMock.mockClear();
     applyUpdateMock.mockClear();
     setMockIsRunning(false);
     setMockIsTrustRequired(false);
@@ -106,10 +109,10 @@ describe("Header", () => {
     expect(toggleOverlayMock).toHaveBeenCalledWith("settings");
   });
 
-  it("when share button clicked, opens share overlay", () => {
+  it("when share button clicked, calls core.commands.openShare()", () => {
     const { getByRole } = render(() => <Header />);
     getByRole("button", { name: "Share workspace" }).click();
-    expect(openOverlayMock).toHaveBeenCalledWith("share");
+    expect(openShareMock).toHaveBeenCalledOnce();
   });
 
   it("when run button clicked, calls core.commands.runCode()", () => {
@@ -232,6 +235,7 @@ describe("Header - Mobile Dropdown Items", () => {
   beforeEach(() => {
     openOverlayMock.mockClear();
     toggleOverlayMock.mockClear();
+    openShareMock.mockClear();
     setMockIsTrustRequired(false);
   });
 
@@ -314,7 +318,7 @@ describe("Header - Mobile Dropdown Items", () => {
     expect(toggleOverlayMock).toHaveBeenCalledWith("settings");
   });
 
-  it("when dropdown Share item is clicked, opens share overlay", () => {
+  it("when dropdown Share item is clicked, calls core.commands.openShare()", () => {
     const { getByRole } = render(() => <Header />);
 
     // Open the dropdown
@@ -328,7 +332,7 @@ describe("Header - Mobile Dropdown Items", () => {
     expect(shareItem).toBeTruthy();
     shareItem?.click();
 
-    expect(openOverlayMock).toHaveBeenCalledWith("share");
+    expect(openShareMock).toHaveBeenCalledOnce();
   });
 
   it("when dropdown Select Engine item is clicked, opens engine-selector overlay", () => {

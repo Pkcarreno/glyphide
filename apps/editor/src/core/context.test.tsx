@@ -1,8 +1,12 @@
-import { encodePayload as codecEncode } from "@glyphide/url-migration/codec";
+import {
+  decodePayload as codecDecode,
+  encodePayload as codecEncode,
+} from "@glyphide/url-migration/codec";
 import { cleanup, render, screen } from "@solidjs/testing-library";
-import { resetErrorHalt } from "solid-js";
+import { flush, resetErrorHalt } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorProvider, useEditor } from "./context.tsx";
+import type { EditorCore } from "./editor-core.ts";
 
 const PLUS_GLOBAL_REGEX = /\+/gu;
 const SLASH_GLOBAL_REGEX = /\//gu;
@@ -88,6 +92,134 @@ describe("EditorContext", () => {
     expect((caught as Error).message).toContain(
       "has no provider above this read"
     );
+  });
+});
+
+describe("EditorContext lifecycle URL persistence flush", () => {
+  let originalLocation: Location;
+  let originalVisibilityStateDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalLocation = window.location;
+    originalVisibilityStateDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "visibilityState"
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetErrorHalt();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+      writable: true,
+    });
+    if (originalVisibilityStateDescriptor) {
+      Object.defineProperty(
+        document,
+        "visibilityState",
+        originalVisibilityStateDescriptor
+      );
+    } else {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    vi.restoreAllMocks();
+  });
+
+  function setVisibilityState(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+  }
+
+  function renderWithCore() {
+    let capturedCore!: EditorCore;
+    function CoreCapture() {
+      capturedCore = useEditor();
+      return <div data-testid="captured" />;
+    }
+    const result = render(() => (
+      <EditorProvider>
+        <CoreCapture />
+      </EditorProvider>
+    ));
+    flush();
+    return { core: capturedCore, ...result };
+  }
+
+  it("flushes pending typed code to URL on pagehide and beforeunload", () => {
+    setLocationHref("https://glyphide.com/");
+    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+    const { core } = renderWithCore();
+
+    core.commands.updateBuffer("console.log('pagehide')");
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    const [, , pagehideUrl] = replaceStateSpy.mock.calls[0] as [
+      unknown,
+      unknown,
+      string,
+    ];
+    expect(
+      codecDecode(new URL(pagehideUrl).searchParams.get("code") ?? "")
+    ).toBe("console.log('pagehide')");
+
+    core.commands.updateBuffer("console.log('beforeunload')");
+    window.dispatchEvent(new Event("beforeunload"));
+    expect(replaceStateSpy).toHaveBeenCalledTimes(2);
+    const [, , beforeUnloadUrl] = replaceStateSpy.mock.calls[1] as [
+      unknown,
+      unknown,
+      string,
+    ];
+    expect(
+      codecDecode(new URL(beforeUnloadUrl).searchParams.get("code") ?? "")
+    ).toBe("console.log('beforeunload')");
+  });
+
+  it("flushes pending typed code on visibilitychange only when hidden", () => {
+    setLocationHref("https://glyphide.com/");
+    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+    const { core } = renderWithCore();
+
+    core.commands.updateBuffer("console.log('hidden')");
+
+    setVisibilityState("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    setVisibilityState("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    const [, , hiddenUrl] = replaceStateSpy.mock.calls[0] as [
+      unknown,
+      unknown,
+      string,
+    ];
+    expect(codecDecode(new URL(hiddenUrl).searchParams.get("code") ?? "")).toBe(
+      "console.log('hidden')"
+    );
+  });
+
+  it("detaches pagehide, beforeunload, and visibilitychange listeners on unmount", () => {
+    setLocationHref("https://glyphide.com/");
+    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+    const { core, unmount } = renderWithCore();
+
+    const flushSpy = vi.spyOn(core.session, "flushUrlPersistence");
+    unmount();
+
+    setVisibilityState("hidden");
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("beforeunload"));
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(flushSpy).not.toHaveBeenCalled();
+    expect(replaceStateSpy).not.toHaveBeenCalled();
   });
 });
 

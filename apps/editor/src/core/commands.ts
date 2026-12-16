@@ -46,6 +46,8 @@ export interface EditorCommands {
   interruptExecution: () => void;
   /** Loads an external file into the session and requests user trust. */
   loadFile: (payload: LoadFilePayload) => void;
+  /** Flushes pending URL persistence and opens the share dialog. */
+  openShare: () => void;
   /** Resets project session, output, and reinitializes the engine. */
   resetProjectState: () => void;
   /** Retries engine initialization, prompting for trust if required. */
@@ -153,6 +155,11 @@ export function createEditorCommands(deps: EditorCommandsDeps): EditorCommands {
     deps.overlays.close("trust-required");
   }
 
+  function openShare(): void {
+    deps.session.flushUrlPersistence();
+    deps.overlays.open("share");
+  }
+
   function resetProjectState(): void {
     deps.session.reset();
     deps.output.clearEntries();
@@ -198,6 +205,7 @@ export function createEditorCommands(deps: EditorCommandsDeps): EditorCommands {
     grantTrust,
     interruptExecution,
     loadFile,
+    openShare,
     resetProjectState,
     retryEngineInit,
     runCode,

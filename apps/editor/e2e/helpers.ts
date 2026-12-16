@@ -106,10 +106,12 @@ export function attachStrictErrorGuards(page: Page): ErrorGuardHandle {
 
 export async function disableAutoRun(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    localStorage.setItem(
-      "glyphide:settings",
-      JSON.stringify({ isAutoRunEnabled: false })
-    );
+    if (window.location.origin !== "null") {
+      localStorage.setItem(
+        "glyphide:settings",
+        JSON.stringify({ isAutoRunEnabled: false })
+      );
+    }
   });
 }
 

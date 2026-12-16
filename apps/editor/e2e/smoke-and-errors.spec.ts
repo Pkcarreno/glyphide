@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   attachStrictErrorGuards,
@@ -13,6 +14,18 @@ import {
 } from "./helpers.ts";
 
 const it = test;
+const SHARE_CODE_PARAM_REGEX = /code=/u;
+
+interface ReplaceStateTrackerWindow {
+  __replaceStateCount?: number;
+}
+
+async function readReplaceStateCount(page: Page): Promise<number> {
+  return await page.evaluate(
+    () =>
+      (window as unknown as ReplaceStateTrackerWindow).__replaceStateCount ?? 0
+  );
+}
 
 test.describe("Glyphide real-browser smoke and error gates", () => {
   it("cold load, warm reload, and default QuickJS execution succeed with zero browser errors", async ({
@@ -104,10 +117,21 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
     });
   });
 
-  it("handles typing in a 50 KB buffer without runtime errors", async ({
+  it("handles typing in a 50 KB buffer without runtime errors or history throttling and flushes on share and navigation", async ({
     page,
   }) => {
     await disableAutoRun(page);
+    await page.addInitScript(() => {
+      const replaceStateTracker =
+        window as unknown as ReplaceStateTrackerWindow;
+      replaceStateTracker.__replaceStateCount = 0;
+      const originalReplaceState = window.history.replaceState;
+      window.history.replaceState = function (...args) {
+        replaceStateTracker.__replaceStateCount =
+          (replaceStateTracker.__replaceStateCount ?? 0) + 1;
+        return originalReplaceState.apply(this, args);
+      };
+    });
     const errors = attachStrictErrorGuards(page);
 
     await page.goto("/");
@@ -118,7 +142,53 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
       (_, index) => `// line ${index} padding-for-50kb-buffer-evaluation`
     ).join("\n");
     await replaceEditorCode(page, largeBuffer);
+    await page.waitForFunction(() => window.location.search.includes("code="));
+
+    await page.evaluate(() => {
+      (window as unknown as ReplaceStateTrackerWindow).__replaceStateCount = 0;
+    });
+
     await page.keyboard.type("\nconst typingProbe = 42;", { delay: 10 });
+    expect(await readReplaceStateCount(page)).toBe(0);
+
+    // Blurring the editor immediately flushes pending URL persistence.
+    await page.locator(".cm-content").first().blur();
+    expect(await readReplaceStateCount(page)).toBe(1);
+
+    // Clicking Share immediately flushes pending URL persistence before the debounce expires.
+    await page.locator(".cm-line").last().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\nconst flushOnShare = 1;", { delay: 10 });
+    expect(await readReplaceStateCount(page)).toBe(1);
+
+    await page.getByRole("button", { name: "Share workspace" }).click();
+    const shareInput = page.locator("#share-link-input");
+    await expect(shareInput).toBeVisible();
+    await expect(shareInput).toHaveValue(SHARE_CODE_PARAM_REGEX);
+    expect(await readReplaceStateCount(page)).toBe(2);
+
+    await page.getByRole("button", { name: "Close share dialog" }).click();
+    await expect(shareInput).toBeHidden();
+
+    // Typing and immediately navigating away must flush the final edit before leaving.
+    await page.locator(".cm-line").last().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\nconst flushOnNav = 99;", { delay: 10 });
+    await page.goto("about:blank", { waitUntil: "load" });
+    await page.goBack({ waitUntil: "load" });
+
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { exact: true, name: "Trust" })
+      .click();
+    await waitForEngineReady(page);
+    await page.locator(".cm-scroller").evaluate((scroller) => {
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    await expect(page.locator(".cm-content").first()).toContainText(
+      "const flushOnNav = 99;"
+    );
 
     const snapshot = errors.getSnapshot();
     errors.detach();

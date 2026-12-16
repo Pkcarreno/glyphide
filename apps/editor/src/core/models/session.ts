@@ -5,8 +5,27 @@ import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 
 const DEFAULT_PROJECT_NAME = "untitled_project";
 const DEFAULT_ENGINE_ID: EngineId = "quickjs";
+const NON_WHITESPACE_REGEX = /\S/u;
+
+/**
+ * Delay before keystroke edits synchronize to the browser URL.
+ * @public
+ */
+export const URL_PERSISTENCE_DEBOUNCE_MS = 500;
 
 const SUPPORTED_FILE_EXTENSIONS = [".js", ".py"] as const;
+
+interface SessionSnapshot {
+  code: string;
+  engineId: EngineId;
+  isPristine: boolean;
+  language: string;
+  projectName: string;
+}
+
+function isBlank(value: string): boolean {
+  return !NON_WHITESPACE_REGEX.test(value);
+}
 
 /** Strips a supported file extension from a filename. */
 function stripExtension(filename: string): string {
@@ -106,6 +125,10 @@ export interface WorkspaceSession {
   }>;
   /** Reactive accessor for user-facing project display name. */
   displayName: Accessor<string>;
+  /** Cancels any pending debounced URL persistence timer. */
+  dispose: () => void;
+  /** Synchronously persists any pending buffer changes to the URL. */
+  flushUrlPersistence: () => void;
   /** Grants trust session-wide, deactivating the trust gate. */
   grantTrust: () => void;
   /**
@@ -190,6 +213,14 @@ export function createWorkspaceSession(
     startIsPristine = startCode.length > 0;
   }
 
+  const latestState: SessionSnapshot = {
+    code: startCode,
+    engineId: initialEngine.engineId,
+    isPristine: startIsPristine,
+    language: initialEngine.language,
+    projectName: initialCanonical?.name?.trim() || DEFAULT_PROJECT_NAME,
+  };
+
   const [code, setCodeSignal] = createSignal<string>(startCode);
   const [cursorPosition, setCursorPositionSignal] = createSignal({
     column: 1,
@@ -198,7 +229,7 @@ export function createWorkspaceSession(
     selectionLines: 0,
   });
   const [projectName, setProjectNameSignal] = createSignal<string>(
-    initialCanonical?.name?.trim() || DEFAULT_PROJECT_NAME
+    latestState.projectName
   );
   const [isUrlShareable, setIsUrlShareable] = createSignal<boolean>(true);
   const [activeEngineId, setActiveEngineId] = createSignal<EngineId>(
@@ -216,41 +247,66 @@ export function createWorkspaceSession(
   const displayName = () =>
     projectName() === DEFAULT_PROJECT_NAME ? "Untitled" : projectName();
 
-  function persistToUrl(
-    currentCode: string,
-    currentEngineId: EngineId,
-    currentLang: string,
-    currentProjectName: string,
-    isPristine: boolean
-  ): void {
-    if (isPristine || currentCode.trim() === "") {
+  let urlPersistenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let isUrlPersistencePending = false;
+
+  function cancelScheduledUrlPersistence(): void {
+    if (urlPersistenceTimer !== undefined) {
+      clearTimeout(urlPersistenceTimer);
+      urlPersistenceTimer = undefined;
+    }
+    isUrlPersistencePending = false;
+  }
+
+  function persistToUrl(snapshot: SessionSnapshot): void {
+    if (snapshot.isPristine || isBlank(snapshot.code)) {
       deps.urlPersistence.clear();
       setIsUrlShareable(true);
       return;
     }
 
-    const { isShareable } = deps.urlPersistence.save({
-      code: currentCode,
-      engine: currentEngineId,
-      language: currentLang,
+    const { isPersisted = true, isShareable } = deps.urlPersistence.save({
+      code: snapshot.code,
+      engine: snapshot.engineId,
+      language: snapshot.language,
       name:
-        currentProjectName === DEFAULT_PROJECT_NAME ? "" : currentProjectName,
+        snapshot.projectName === DEFAULT_PROJECT_NAME
+          ? ""
+          : snapshot.projectName,
     });
     setIsUrlShareable(isShareable);
+    if (!isPersisted) {
+      scheduleUrlPersistence();
+    }
+  }
+
+  function flushUrlPersistence(): void {
+    if (!isUrlPersistencePending) {
+      return;
+    }
+    cancelScheduledUrlPersistence();
+    persistToUrl(latestState);
+  }
+
+  function scheduleUrlPersistence(): void {
+    if (urlPersistenceTimer !== undefined) {
+      clearTimeout(urlPersistenceTimer);
+    }
+    isUrlPersistencePending = true;
+    urlPersistenceTimer = setTimeout(
+      flushUrlPersistence,
+      URL_PERSISTENCE_DEBOUNCE_MS
+    );
   }
 
   function setCode(newCode: string, options: SetCodeOptions = {}): void {
     const source = options.source ?? "user";
     const isDefaultSource = source === "default" && newCode.length > 0;
+    latestState.code = newCode;
+    latestState.isPristine = isDefaultSource;
     setCodeSignal(newCode);
     setIsShowingDefaultCode(isDefaultSource);
-    persistToUrl(
-      newCode,
-      activeEngineId(),
-      activeLanguage(),
-      projectName(),
-      isDefaultSource
-    );
+    scheduleUrlPersistence();
   }
 
   function setCursorPosition(
@@ -263,15 +319,11 @@ export function createWorkspaceSession(
   }
 
   function setProjectName(newName: string): void {
+    cancelScheduledUrlPersistence();
     const sanitized = newName.trim() || DEFAULT_PROJECT_NAME;
+    latestState.projectName = sanitized;
     setProjectNameSignal(sanitized);
-    persistToUrl(
-      code(),
-      activeEngineId(),
-      activeLanguage(),
-      sanitized,
-      isShowingDefaultCode()
-    );
+    persistToUrl(latestState);
   }
 
   function setShareableState(isShareable: boolean): void {
@@ -279,45 +331,44 @@ export function createWorkspaceSession(
   }
 
   function selectEngine(newEngineId: EngineId, newLanguage?: string): void {
+    cancelScheduledUrlPersistence();
     const def = deps.engineRegistry.getDefinition(newEngineId);
     const resolvedLang =
       newLanguage && def.supportedLanguages.includes(newLanguage)
         ? newLanguage
         : def.supportedLanguages[0];
 
+    latestState.engineId = newEngineId;
+    latestState.language = resolvedLang;
     setActiveEngineId(newEngineId);
     setActiveLanguage(resolvedLang);
 
-    let currentCode = code();
-    let pristine = isShowingDefaultCode();
-
     // Pristine buffer rule: replace code with the new engine default if untouched
-    if (pristine) {
-      currentCode = resolveDefaultCode(newEngineId, deps.engineRegistry);
-      setCodeSignal(currentCode);
-      pristine = currentCode.length > 0;
-      setIsShowingDefaultCode(pristine);
+    if (latestState.isPristine) {
+      const defaultCode = resolveDefaultCode(newEngineId, deps.engineRegistry);
+      latestState.code = defaultCode;
+      latestState.isPristine = defaultCode.length > 0;
+      setCodeSignal(defaultCode);
+      setIsShowingDefaultCode(latestState.isPristine);
     }
 
-    persistToUrl(
-      currentCode,
-      newEngineId,
-      resolvedLang,
-      projectName(),
-      pristine
-    );
+    persistToUrl(latestState);
   }
 
   function reset(): void {
+    cancelScheduledUrlPersistence();
     deps.urlPersistence.clear();
     setIsUrlShareable(true);
 
     const resetContent = deps.isDefaultCodeEnabled()
-      ? resolveDefaultCode(activeEngineId(), deps.engineRegistry)
+      ? resolveDefaultCode(latestState.engineId, deps.engineRegistry)
       : "";
 
+    latestState.code = resetContent;
+    latestState.isPristine = resetContent.length > 0;
+    latestState.projectName = DEFAULT_PROJECT_NAME;
     setCodeSignal(resetContent);
-    setIsShowingDefaultCode(resetContent.length > 0);
+    setIsShowingDefaultCode(latestState.isPristine);
     setCursorPositionSignal({
       column: 1,
       line: 1,
@@ -329,6 +380,7 @@ export function createWorkspaceSession(
   }
 
   function loadFile(payload: LoadFilePayload): void {
+    cancelScheduledUrlPersistence();
     const baseName = stripExtension(payload.name);
     const def = deps.engineRegistry.getDefinition(payload.engineId);
     const lang =
@@ -337,6 +389,11 @@ export function createWorkspaceSession(
         : def.supportedLanguages[0];
     const newName = baseName || DEFAULT_PROJECT_NAME;
 
+    latestState.code = payload.content;
+    latestState.isPristine = false;
+    latestState.projectName = newName;
+    latestState.engineId = payload.engineId;
+    latestState.language = lang;
     setCodeSignal(payload.content);
     setIsShowingDefaultCode(false);
     setProjectNameSignal(newName);
@@ -344,7 +401,7 @@ export function createWorkspaceSession(
     setActiveLanguage(lang);
     setIsTrustRequired(true);
 
-    persistToUrl(payload.content, payload.engineId, lang, newName, false);
+    persistToUrl(latestState);
   }
 
   function grantTrust(): void {
@@ -365,6 +422,8 @@ export function createWorkspaceSession(
     code,
     cursorPosition,
     displayName,
+    dispose: cancelScheduledUrlPersistence,
+    flushUrlPersistence,
     grantTrust,
     isShowingDefaultCode,
     isTrustRequired,

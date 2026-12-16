@@ -22,6 +22,8 @@ export interface CodeFieldProps {
   isWordWrapEnabled?: boolean;
   /** Programming language for syntax highlighting */
   language?: "javascript" | "python" | "plaintext" | string;
+  /** Callback fired when the editor loses focus */
+  onBlur?: () => void;
   /** Callback fired when the cursor position changes */
   onCursorChange?: (
     line: number,
@@ -80,6 +82,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
   let containerRef: HTMLDivElement | undefined;
   const [view, setView] = createSignal<EditorView>();
   let isProgrammaticSync = false;
+  let lastSyncedValue: string | undefined;
 
   const languageCompartment = new Compartment();
   const appearanceCompartment = new Compartment();
@@ -88,18 +91,25 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
 
   onSettled(() => {
     const updateListener = EditorView.updateListener.of((update) => {
-      if (update.docChanged && !isProgrammaticSync && props.onValueChange) {
-        props.onValueChange(update.state.doc.toString());
+      if (update.docChanged && !isProgrammaticSync) {
+        if (props.onValueChange) {
+          const nextValue = update.state.doc.toString();
+          lastSyncedValue = nextValue;
+          props.onValueChange(nextValue);
+        } else {
+          lastSyncedValue = undefined;
+        }
       }
       if ((update.docChanged || update.selectionSet) && props.onCursorChange) {
         const { main } = update.state.selection;
         const line = update.state.doc.lineAt(main.head);
         const column = main.head - line.from + 1;
         const selectionLength = Math.abs(main.to - main.from);
-        const selectionLines =
-          update.state.doc.lineAt(main.to).number -
-          update.state.doc.lineAt(main.from).number +
-          1;
+        const selectionLines = main.empty
+          ? 1
+          : update.state.doc.lineAt(main.to).number -
+            update.state.doc.lineAt(main.from).number +
+            1;
         props.onCursorChange(
           line.number,
           column,
@@ -109,11 +119,19 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
       }
     });
 
+    const blurHandler = EditorView.domEventHandlers({
+      blur: () => {
+        props.onBlur?.();
+      },
+    });
+
+    const initialValue = props.value ?? "";
     const state = EditorState.create({
-      doc: props.value ?? "",
+      doc: initialValue,
       extensions: [
         basicSetup,
         updateListener,
+        blurHandler,
         glyphideSyntaxHighlight,
         appearanceCompartment.of(getEditorAppearance(props.isDark)),
         languageCompartment.of([]),
@@ -123,10 +141,12 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
     });
 
     const editorView = new EditorView({ parent: containerRef, state });
+    lastSyncedValue = initialValue;
     setView(editorView);
 
     return () => {
       editorView.destroy();
+      lastSyncedValue = undefined;
       setView(undefined);
     };
   });
@@ -163,11 +183,12 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
   createEffect(
     () => ({ currentView: view(), value: props.value }),
     ({ currentView, value }) => {
-      if (!currentView || value === undefined) {
+      if (!currentView || value === undefined || value === lastSyncedValue) {
         return;
       }
       const currentValue = currentView.state.doc.toString();
       if (value === currentValue) {
+        lastSyncedValue = value;
         return;
       }
       isProgrammaticSync = true;
@@ -179,6 +200,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
             to: currentValue.length,
           },
         });
+        lastSyncedValue = value;
       } finally {
         isProgrammaticSync = false;
       }
