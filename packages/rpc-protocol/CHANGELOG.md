@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.1.4...@glyphide/rpc-protocol-v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **editor:** add performance evaluation pilot, E2E error gates, and fuzzing ([#322](https://github.com/Pkcarreno/glyphide/issues/322)) ([4f6c834](https://github.com/Pkcarreno/glyphide/commit/4f6c834294db544aac940c5d71276dbd48b4c22c))
+* **orchestrator:** typed JSON-RPC contracts, single-pass Message Bus, and cooperative Abort ([#319](https://github.com/Pkcarreno/glyphide/issues/319)) ([5b13e6f](https://github.com/Pkcarreno/glyphide/commit/5b13e6f854e409de676aed94e03b71ad084c7aee))
+
+
+### Bug Fixes
+
+* **deps:** bump the all group with 14 updates ([#318](https://github.com/Pkcarreno/glyphide/issues/318)) ([241402e](https://github.com/Pkcarreno/glyphide/commit/241402e092b6174402a52461bd8c0dd385f3993a))
+* **deps:** bump the all group with 7 updates ([#314](https://github.com/Pkcarreno/glyphide/issues/314)) ([836752c](https://github.com/Pkcarreno/glyphide/commit/836752c6b6b7218f794cee9b3af93a461e8f5945))
+
 ## [1.1.4](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.1.3...@glyphide/rpc-protocol-v1.1.4) (2026-12-01)
 
 
