@@ -34,10 +34,26 @@ export function EditorProvider(props: ParentProps) {
       }
     };
 
+    const handlePageUnload = () => {
+      core.session.flushUrlPersistence();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        core.session.flushUrlPersistence();
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("pagehide", handlePageUnload);
+    window.addEventListener("beforeunload", handlePageUnload);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("pagehide", handlePageUnload);
+      window.removeEventListener("beforeunload", handlePageUnload);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   });
 

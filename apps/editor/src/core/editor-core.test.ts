@@ -158,12 +158,14 @@ describe("EditorCore", () => {
     const disposeEngineSpy = vi.spyOn(core.engine, "dispose");
     const disposeOutputSpy = vi.spyOn(core.output, "dispose");
     const disposeNotificationsSpy = vi.spyOn(core.notifications, "dispose");
+    const disposeSessionSpy = vi.spyOn(core.session, "dispose");
     const disposeSettingsSpy = vi.spyOn(core.settings, "dispose");
     core.dispose();
 
     expect(disposeEngineSpy).toHaveBeenCalled();
     expect(disposeOutputSpy).toHaveBeenCalled();
     expect(disposeNotificationsSpy).toHaveBeenCalled();
+    expect(disposeSessionSpy).toHaveBeenCalled();
     expect(disposeSettingsSpy).toHaveBeenCalled();
   });
 
@@ -819,15 +821,69 @@ describe("EditorCore", () => {
 
       // Prime the model with some code so the state is consistent
       core.commands.updateBuffer("hi");
+      core.session.flushUrlPersistence();
       expect(urlPersistence.load()?.engine).toBe("mock");
 
       // Reset the project
       core.commands.resetProjectState();
       expect(urlPersistence.load()).toBeNull();
 
-      // Type code again. This must write the engine to URL.
+      // Type code again. This must write the engine to URL when flushed.
       core.commands.updateBuffer("world");
+      core.session.flushUrlPersistence();
       expect(urlPersistence.load()?.engine).toBe("mock");
+    });
+
+    it("coalesces rapid updateBuffer bursts into one URL save and commits immediately on flushUrlPersistence", () => {
+      vi.useFakeTimers();
+      try {
+        const urlPersistence = createSpyUrlPersistence();
+        const saveSpy = vi.spyOn(urlPersistence, "save");
+        const core = createEditorCore({
+          fileIo: createMockFileIoDeps(),
+          persistence: createMockPersistence(),
+          urlPersistence,
+        });
+
+        core.commands.updateBuffer("a");
+        core.commands.updateBuffer("ab");
+        core.commands.updateBuffer("abc");
+
+        expect(saveSpy).not.toHaveBeenCalled();
+
+        core.session.flushUrlPersistence();
+        expect(saveSpy).toHaveBeenCalledTimes(1);
+        expect(urlPersistence.load()?.code).toBe("abc");
+
+        core.commands.updateBuffer("abcd");
+        core.commands.updateBuffer("abcde");
+        vi.advanceTimersByTime(500);
+        expect(saveSpy).toHaveBeenCalledTimes(2);
+        expect(urlPersistence.load()?.code).toBe("abcde");
+
+        core.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("openShare flushes pending buffer updates to URL and opens the share overlay", () => {
+      const urlPersistence = createSpyUrlPersistence();
+      const core = createEditorCore({
+        fileIo: createMockFileIoDeps(),
+        persistence: createMockPersistence(),
+        urlPersistence,
+      });
+
+      core.commands.updateBuffer("const sharedViaCommand = 1;");
+      expect(urlPersistence.load()).toBeNull();
+      expect(core.overlays.isOpen("share")).toBe(false);
+
+      core.commands.openShare();
+
+      expect(urlPersistence.load()?.code).toBe("const sharedViaCommand = 1;");
+      expect(core.overlays.isOpen("share")).toBe(true);
+      core.dispose();
     });
   });
 
@@ -853,8 +909,9 @@ describe("EditorCore", () => {
       });
 
       // Step 1: Load editor with initial code. Default engine is "quickjs";
-      // the first non-empty buffer update seeds it to the URL.
+      // the first non-empty buffer update seeds it to the URL once flushed.
       core.commands.updateBuffer("initial code");
+      core.session.flushUrlPersistence();
 
       expect(urlPersistence.load()?.engine).toBe("quickjs");
       expect(core.session.isUrlShareable()).toBe(true);
@@ -865,17 +922,20 @@ describe("EditorCore", () => {
         massiveCode += `${Math.random().toString(36)}-`;
       }
       core.commands.updateBuffer(massiveCode);
+      core.session.flushUrlPersistence();
 
       expect(urlPersistence.load()).toBeNull();
       expect(core.session.isUrlShareable()).toBe(false);
 
       // Step 3: Clear the buffer.
       core.commands.updateBuffer("");
+      core.session.flushUrlPersistence();
 
       expect(urlPersistence.load()).toBeNull();
 
       // Step 4: Type new code that fits within the limit.
       core.commands.updateBuffer("short code");
+      core.session.flushUrlPersistence();
 
       expect(urlPersistence.load()?.engine).toBe("quickjs");
       expect(core.session.isUrlShareable()).toBe(true);

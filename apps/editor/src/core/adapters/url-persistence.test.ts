@@ -162,5 +162,111 @@ describe("createBrowserUrlPersistenceAdapter", () => {
       expect(window.location.search).toBe("");
       expect(window.location.pathname).toBe("/");
     });
+
+    it("skips replaceState when address bar already matches base URL", () => {
+      window.history.replaceState(null, "", "http://localhost:3000/");
+      const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      adapter.clear();
+
+      expect(replaceStateSpy).not.toHaveBeenCalled();
+    });
+
+    it("swallows SecurityError from replaceState when clearing", () => {
+      window.history.replaceState(
+        null,
+        "",
+        "http://localhost:3000/?code=123&name=foo"
+      );
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+        throw new DOMException(
+          "Attempt to use history.replaceState() more than 100 times per 30 seconds",
+          "SecurityError"
+        );
+      });
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      expect(() => adapter.clear()).not.toThrow();
+    });
+  });
+
+  describe("history throttling and redundancy guards", () => {
+    it("skips replaceState when save target URL already matches window.location.href", () => {
+      const state = {
+        code: 'console.log("same")',
+        engine: "quickjs",
+        language: "javascript",
+        name: "same_project",
+      };
+      const built = buildCurrentUrl(state, "http://localhost:3000/");
+      window.history.replaceState(null, "", built.url);
+      const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      const result = adapter.save(state);
+
+      expect(result).toEqual({ isPersisted: true, isShareable: true });
+      expect(replaceStateSpy).not.toHaveBeenCalled();
+    });
+
+    it("swallows SecurityError during shareable save and returns isPersisted: false with isShareable: true", () => {
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+        throw new DOMException("Rate limited", "SecurityError");
+      });
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      const result = adapter.save({
+        code: 'console.log("throttled")',
+        engine: "quickjs",
+        language: "javascript",
+        name: "throttled",
+      });
+
+      expect(result).toEqual({ isPersisted: false, isShareable: true });
+    });
+
+    it("swallows SecurityError during over-limit save and returns isPersisted: false with isShareable: false", () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      window.history.replaceState(
+        null,
+        "",
+        "http://localhost:3000/?code=previous"
+      );
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+        throw new DOMException("Rate limited", "SecurityError");
+      });
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      let massiveCode = "";
+      for (let i = 0; i < 2000; i += 1) {
+        massiveCode += `${Math.random().toString(36)}-`;
+      }
+
+      const result = adapter.save({
+        code: massiveCode,
+        engine: "quickjs",
+        language: "javascript",
+        name: "overflow",
+      });
+
+      expect(result).toEqual({ isPersisted: false, isShareable: false });
+    });
+
+    it("rethrows non-SecurityError exceptions from replaceState", () => {
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+        throw new TypeError("Unexpected failure");
+      });
+      const adapter = createBrowserUrlPersistenceAdapter();
+
+      expect(() =>
+        adapter.save({
+          code: 'console.log("fail")',
+          engine: "quickjs",
+          language: "javascript",
+          name: "fail",
+        })
+      ).toThrow(TypeError);
+    });
   });
 });

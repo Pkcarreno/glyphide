@@ -31,6 +31,35 @@ function resolveNameParam(rawName: string): string {
   return decodePayload(rawName) ?? rawName;
 }
 
+function isSecurityError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    error.name === "SecurityError"
+  );
+}
+
+/**
+ * Updates the browser address bar without adding a history entry.
+ * Skips redundant writes and ignores rate-limit errors from WebKit.
+ */
+function replaceHistoryUrl(targetUrl: string): boolean {
+  if (window.location.href === targetUrl) {
+    return true;
+  }
+
+  try {
+    window.history.replaceState(null, "", targetUrl);
+    return true;
+  } catch (error) {
+    if (!isSecurityError(error)) {
+      throw error;
+    }
+    return false;
+  }
+}
+
 /**
  * Browser URL-backed implementation of {@link UrlPersistencePort}.
  * Encapsulates canonical URL serialization, fflate compression, version migration,
@@ -43,7 +72,7 @@ export function createBrowserUrlPersistenceAdapter(): UrlPersistencePort {
 
   return {
     clear(): void {
-      window.history.replaceState(null, "", getBaseUrl());
+      replaceHistoryUrl(getBaseUrl());
     },
 
     load(): CanonicalState | null {
@@ -54,7 +83,7 @@ export function createBrowserUrlPersistenceAdapter(): UrlPersistencePort {
         if (migration.ok) {
           if (migration.version !== "v3") {
             const built = buildCurrentUrl(migration.state, getBaseUrl());
-            window.history.replaceState(null, "", built.url);
+            replaceHistoryUrl(built.url);
           }
           return migration.state;
         }
@@ -91,12 +120,12 @@ export function createBrowserUrlPersistenceAdapter(): UrlPersistencePort {
 
         if (built.warning !== null) {
           console.warn(built.warning);
-          window.history.replaceState(null, "", baseUrl);
-          return { isShareable: false };
+          const isPersisted = replaceHistoryUrl(baseUrl);
+          return { isPersisted, isShareable: false };
         }
 
-        window.history.replaceState(null, "", built.url);
-        return { isShareable: true };
+        const isPersisted = replaceHistoryUrl(built.url);
+        return { isPersisted, isShareable: true };
       } finally {
         endSave();
       }

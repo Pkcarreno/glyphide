@@ -81,6 +81,8 @@ describe("createEditorCommands", () => {
       code: vi.fn(() => "console.log('hi');"),
       cursorPosition: vi.fn(),
       displayName: vi.fn(() => "Test Project"),
+      dispose: vi.fn(),
+      flushUrlPersistence: vi.fn(),
       grantTrust: vi.fn(),
       isShowingDefaultCode: vi.fn(() => false),
       isTrustRequired: vi.fn(() => false),
@@ -239,6 +241,20 @@ describe("createEditorCommands", () => {
 
       expect(mockSession.grantTrust).toHaveBeenCalled();
       expect(mockOverlays.close).toHaveBeenCalledWith("trust-required");
+    });
+  });
+
+  describe("openShare", () => {
+    it("flushes pending URL persistence before opening the share overlay", () => {
+      const commands = createEditorCommands(deps);
+
+      commands.openShare();
+
+      expect(mockSession.flushUrlPersistence).toHaveBeenCalledOnce();
+      expect(mockOverlays.open).toHaveBeenCalledWith("share");
+      expect(
+        vi.mocked(mockSession.flushUrlPersistence).mock.invocationCallOrder[0]
+      ).toBeLessThan(vi.mocked(mockOverlays.open).mock.invocationCallOrder[0]);
     });
   });
 

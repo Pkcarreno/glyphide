@@ -7,99 +7,99 @@
       "samples": [0, 0, 0, 0, 0]
     },
     "floodLoafCount": {
-      "iqr": 0,
+      "iqr": 1,
       "median": 3,
       "p95": 3,
-      "samples": [3, 3, 3, 3, 2]
+      "samples": [2, 3, 3, 2, 3]
     },
     "lcpMs": {
-      "iqr": 4,
-      "median": 644,
-      "p95": 651.2,
-      "samples": [648, 644, 652, 644, 644]
+      "iqr": 24,
+      "median": 664,
+      "p95": 718.4,
+      "samples": [656, 664, 728, 680, 656]
     },
     "micropythonColdInitMs": {
-      "iqr": 1.7,
+      "iqr": 2.3,
       "median": 53,
-      "p95": 55.78,
-      "samples": [50.7, 53, 52.8, 54.5, 56.1]
+      "p95": 54.8,
+      "samples": [55, 48.6, 54, 51.7, 53]
     },
     "micropythonResetMs": {
-      "iqr": 0.8,
-      "median": 19.4,
-      "p95": 20.64,
-      "samples": [20.8, 19.4, 20, 18.3, 19.2]
+      "iqr": 1,
+      "median": 18.9,
+      "p95": 21.56,
+      "samples": [18.7, 22, 18.9, 19.8, 18.8]
     },
     "micropythonRunMs": {
-      "iqr": 0.8,
-      "median": 3.7,
-      "p95": 9.96,
-      "samples": [11.5, 3.8, 3, 2.7, 3.7]
+      "iqr": 5.1,
+      "median": 12.6,
+      "p95": 16.9,
+      "samples": [10.6, 2.6, 12.6, 15.7, 17.2]
     },
     "outputFlushMaxMs": {
-      "iqr": 0.2,
-      "median": 0.6,
-      "p95": 0.78,
-      "samples": [0.5, 0.6, 0.7, 0.8, 0.1]
+      "iqr": 0.5,
+      "median": 0.8,
+      "p95": 4.14,
+      "samples": [0.8, 4.9, 1.1, 0.3, 0.6]
     },
     "quickjsColdInitMs": {
-      "iqr": 6.6,
-      "median": 259,
-      "p95": 265.56,
-      "samples": [265.9, 264.2, 256.9, 259, 257.6]
+      "iqr": 4,
+      "median": 268,
+      "p95": 277.12,
+      "samples": [268, 266.4, 278.8, 262.6, 270.4]
     },
     "quickjsInterruptRecoverMs": {
-      "iqr": 4.8,
-      "median": 66.3,
-      "p95": 72.22,
-      "samples": [62.9, 69.1, 73, 64.3, 66.3]
+      "iqr": 5.3,
+      "median": 67.2,
+      "p95": 82.4,
+      "samples": [85.6, 69.6, 67.2, 64.3, 63.1]
     },
     "quickjsLoadFactoryMs": {
-      "iqr": 1.5,
-      "median": 492,
-      "p95": 494.86,
-      "samples": [492, 493.1, 495.3, 487.1, 491.6]
+      "iqr": 17.7,
+      "median": 503.7,
+      "p95": 564.38,
+      "samples": [498.5, 499.8, 576.1, 517.5, 503.7]
     },
     "quickjsResetMs": {
-      "iqr": 1.7,
-      "median": 20.2,
-      "p95": 21.5,
-      "samples": [21.5, 21.5, 19.8, 20.2, 19.8]
+      "iqr": 1.2,
+      "median": 19.7,
+      "p95": 21.06,
+      "samples": [21.2, 20.5, 17.5, 19.7, 19.3]
     },
     "quickjsRunMs": {
-      "iqr": 1.2,
-      "median": 10.1,
-      "p95": 10.56,
-      "samples": [10.1, 6.4, 10.4, 10.6, 9.2]
+      "iqr": 0.7,
+      "median": 6.5,
+      "p95": 27.28,
+      "samples": [32.4, 5.9, 6.8, 6.5, 6.1]
     },
     "typingLoafCount": {
-      "iqr": 2,
-      "median": 7,
-      "p95": 8.8,
-      "samples": [9, 5, 8, 7, 6]
+      "iqr": 3,
+      "median": 5,
+      "p95": 6.8,
+      "samples": [5, 3, 6, 7, 3]
     },
     "typingMaxEventMs": {
       "iqr": 0,
-      "median": 72,
-      "p95": 72,
-      "samples": [72, 72, 72, 72, 72]
+      "median": 56,
+      "p95": 62.4,
+      "samples": [56, 56, 56, 64, 56]
     },
     "urlSaveMedianMs": {
-      "iqr": 0.2,
-      "median": 6.4,
-      "p95": 6.6,
-      "samples": [6.6, 6.4, 6.6, 6.4, 6.4]
+      "iqr": 0,
+      "median": 0,
+      "p95": 0,
+      "samples": [0, 0, 0, 0, 0]
     },
     "warmLoadMs": {
-      "iqr": 9.85,
-      "median": 649.08,
-      "p95": 660.75,
-      "samples": [653.91, 644.06, 649.08, 662.46, 643.39]
+      "iqr": 4.57,
+      "median": 663.45,
+      "p95": 687.89,
+      "samples": [659.87, 651.67, 663.45, 693.75, 664.44]
     }
   },
   "bundleBytes": {
-    "Editor Initial JS Shell": 115749,
-    "Editor Initial CSS": 9015,
+    "Editor Initial JS Shell": 116176,
+    "Editor Initial CSS": 9033,
     "QuickJS WASM Assets": 1212839,
     "MicroPython WASM Asset": 169788,
     "Engine Workers JS": 29445
@@ -114,14 +114,14 @@
     "cycles": 10,
     "domNodesDelta": 0,
     "eventListenersDelta": 0,
-    "jsHeapDeltaBytes": 635836
+    "jsHeapDeltaBytes": 643972
   },
   "meta": {
     "browser": "chromium-160.0.8195.19",
     "cpuThrottlingRate": 4,
-    "gitSha": "be2a9cf",
+    "gitSha": "4f6c834",
     "runs": 5,
-    "timestamp": "2026-12-16T00:11:36.515Z"
+    "timestamp": "2026-12-16T01:39:00.689Z"
   },
   "schemaVersion": "1.0.0"
 }
