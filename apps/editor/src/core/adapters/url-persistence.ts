@@ -2,6 +2,7 @@ import { buildCurrentUrl } from "@glyphide/url-migration/build-url";
 import { decodePayload } from "@glyphide/url-migration/codec";
 import { migrateUrl } from "@glyphide/url-migration/migrate";
 import type { CanonicalState } from "@glyphide/url-migration/types";
+import { startPerfSpan } from "../../helpers/perf-marks.ts";
 import type {
   UrlPersistencePort,
   UrlPersistenceResult,
@@ -83,17 +84,22 @@ export function createBrowserUrlPersistenceAdapter(): UrlPersistencePort {
     },
 
     save(state: CanonicalState): UrlPersistenceResult {
-      const baseUrl = getBaseUrl();
-      const built = buildCurrentUrl(state, baseUrl);
+      const endSave = startPerfSpan("glyphide:url:save");
+      try {
+        const baseUrl = getBaseUrl();
+        const built = buildCurrentUrl(state, baseUrl);
 
-      if (built.warning !== null) {
-        console.warn(built.warning);
-        window.history.replaceState(null, "", baseUrl);
-        return { isShareable: false };
+        if (built.warning !== null) {
+          console.warn(built.warning);
+          window.history.replaceState(null, "", baseUrl);
+          return { isShareable: false };
+        }
+
+        window.history.replaceState(null, "", built.url);
+        return { isShareable: true };
+      } finally {
+        endSave();
       }
-
-      window.history.replaceState(null, "", built.url);
-      return { isShareable: true };
     },
   };
 }

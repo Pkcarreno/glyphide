@@ -23,3 +23,12 @@ SolidJS Single Page Application (SPA) providing the user interface for the Glyph
   - Sans-serif (`IBM Plex Sans`) is strictly for UI elements (status bar, menus, tabs).
   - Monospace (`IBM Plex Mono`) is strictly for code buffers, terminal output, and exact-alignment inputs.
   - Base UI text is 14px (`0.875rem`); metadata and keyboard shortcuts are 12px (`0.75rem`).
+
+## Performance & Evaluation Protocol
+
+`apps/editor/e2e/baseline.json` holds the versioned performance reference for Glyphide.
+
+- Run `pnpm eval:perf` and `pnpm eval:diff` before and after any performance or runtime change.
+- Run `pnpm eval:size` after any dependency, bundler, or worker change to check Brotli budgets in `apps/editor/.size-limit.json`.
+- Accept a performance edit only when runtime errors stay at zero, bundle budgets pass, and target medians improve beyond variance without regressions in other metrics.
+- Run `pnpm --filter @glyphide/editor run eval:perf:baseline` to update `apps/editor/e2e/baseline.json` only after accepted improvements.

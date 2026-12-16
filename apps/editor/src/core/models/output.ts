@@ -1,5 +1,6 @@
 import type { Accessor } from "solid-js";
 import { createSignal } from "solid-js";
+import { startPerfSpan } from "../../helpers/perf-marks.ts";
 
 /**
  * A single output entry emitted by the execution engine.
@@ -100,17 +101,22 @@ export function createOutputModel(
       return;
     }
 
-    const toAdd = pendingEntries;
-    pendingEntries = [];
+    const endFlush = startPerfSpan("glyphide:output:flush");
+    try {
+      const toAdd = pendingEntries;
+      pendingEntries = [];
 
-    const combined = [...committedEntries, ...toAdd];
-    const excessCount = Math.max(0, combined.length - maxEntries);
-    const nextEntries =
-      excessCount > 0 ? combined.slice(excessCount) : combined;
+      const combined = [...committedEntries, ...toAdd];
+      const excessCount = Math.max(0, combined.length - maxEntries);
+      const nextEntries =
+        excessCount > 0 ? combined.slice(excessCount) : combined;
 
-    committedEntries = nextEntries;
-    setEntries(nextEntries);
-    recordBufferDropped(excessCount);
+      committedEntries = nextEntries;
+      setEntries(nextEntries);
+      recordBufferDropped(excessCount);
+    } finally {
+      endFlush();
+    }
   }
 
   function reportWorkerDropped(count: number): void {

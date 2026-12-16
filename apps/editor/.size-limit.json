@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Editor Initial JS Shell",
+    "path": "dist/assets/index-*.js",
+    "limit": "125 kB"
+  },
+  {
+    "name": "Editor Initial CSS",
+    "path": "dist/assets/index-*.css",
+    "limit": "10 kB"
+  },
+  {
+    "name": "QuickJS WASM Assets",
+    "path": "dist/assets/emscripten-module-*.wasm",
+    "limit": "1303 kB"
+  },
+  {
+    "name": "MicroPython WASM Asset",
+    "path": "dist/assets/micropython-*.wasm",
+    "limit": "183 kB"
+  },
+  {
+    "name": "Engine Workers JS",
+    "path": [
+      "dist/assets/quickjs-worker-*.js",
+      "dist/assets/micropython-worker-*.js"
+    ],
+    "limit": "32 kB"
+  }
+]

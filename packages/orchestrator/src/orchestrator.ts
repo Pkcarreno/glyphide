@@ -24,6 +24,47 @@ import type { EngineTransportFactory, RpcTransport } from "./transport.ts";
 import { toRpcTransport } from "./transport.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+let perfMarkSequence = 0;
+
+const noopPerfSpan = (): void => {
+  // No-op when User Timing API is unavailable.
+};
+
+function startPerfSpan(name: string): () => void {
+  const perf = globalThis.performance;
+  if (
+    typeof perf === "undefined" ||
+    typeof perf.mark !== "function" ||
+    typeof perf.measure !== "function"
+  ) {
+    return noopPerfSpan;
+  }
+
+  perfMarkSequence += 1;
+  const startMark = `${name}:start:${perfMarkSequence}`;
+  let isEnded = false;
+
+  try {
+    perf.mark(startMark);
+  } catch {
+    return noopPerfSpan;
+  }
+
+  return () => {
+    if (isEnded) {
+      return;
+    }
+    isEnded = true;
+    try {
+      perf.measure(name, startMark);
+      if (typeof perf.clearMarks === "function") {
+        perf.clearMarks(startMark);
+      }
+    } catch {
+      // Ignore errors if timing buffers were cleared during recovery.
+    }
+  };
+}
 
 /**
  * Extracts a human-readable message from an unknown catch value.
@@ -294,39 +335,44 @@ export class EngineOrchestrator<
       return;
     }
 
-    // Terminate transport to force stop synchronous WASM execution
-    this.#transport.terminate?.();
-    this.#bus?.terminate();
-    this.#transport = null;
-    this.#bus = null;
+    const endInterrupt = startPerfSpan("glyphide:engine:interrupt-recover");
+    try {
+      // Terminate transport to force stop synchronous WASM execution
+      this.#transport.terminate?.();
+      this.#bus?.terminate();
+      this.#transport = null;
+      this.#bus = null;
 
-    // Clear pending promises (which rejects them with "Worker terminated")
-    this.#registry.clear();
+      // Clear pending promises (which rejects them with "Worker terminated")
+      this.#registry.clear();
 
-    // Notify listeners that execution was forcefully interrupted
-    this.#config.events?.onOutput?.({
-      data: "Execution interrupted",
-      type: "system",
-    } as InferEnginePayload<TFactory>);
+      // Notify listeners that execution was forcefully interrupted
+      this.#config.events?.onOutput?.({
+        data: "Execution interrupted",
+        type: "system",
+      } as InferEnginePayload<TFactory>);
 
-    this.#recoveryPromise = (async () => {
-      // Respawn transport and reinitialize
-      if (this.#config.useWorker) {
-        this.#spawnTransport();
-      }
+      this.#recoveryPromise = (async () => {
+        // Respawn transport and reinitialize
+        if (this.#config.useWorker) {
+          this.#spawnTransport();
+        }
 
-      try {
-        await this.#sendRequest({
-          method: EngineMethod.Init,
-          params: this.#lastInitParams,
-        });
-      } catch {
-        // Silently ignore init errors on respawn to keep orchestrator alive
-      }
-    })();
+        try {
+          await this.#sendRequest({
+            method: EngineMethod.Init,
+            params: this.#lastInitParams,
+          });
+        } catch {
+          // Silently ignore init errors on respawn to keep orchestrator alive
+        }
+      })();
 
-    await this.#recoveryPromise;
-    this.#recoveryPromise = null;
+      await this.#recoveryPromise;
+      this.#recoveryPromise = null;
+    } finally {
+      endInterrupt();
+    }
   }
 
   /**
