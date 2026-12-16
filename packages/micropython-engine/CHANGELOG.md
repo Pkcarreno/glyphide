@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.2.4...@glyphide/micropython-engine-v0.3.0) (2026-12-16)
+
+
+### Features
+
+* **orchestrator:** typed JSON-RPC contracts, single-pass Message Bus, and cooperative Abort ([#319](https://github.com/Pkcarreno/glyphide/issues/319)) ([5b13e6f](https://github.com/Pkcarreno/glyphide/commit/5b13e6f854e409de676aed94e03b71ad084c7aee))
+
+
+### Bug Fixes
+
+* **deps:** bump the all group with 14 updates ([#318](https://github.com/Pkcarreno/glyphide/issues/318)) ([241402e](https://github.com/Pkcarreno/glyphide/commit/241402e092b6174402a52461bd8c0dd385f3993a))
+* **deps:** bump the all group with 7 updates ([#314](https://github.com/Pkcarreno/glyphide/issues/314)) ([836752c](https://github.com/Pkcarreno/glyphide/commit/836752c6b6b7218f794cee9b3af93a461e8f5945))
+
+
+### Performance Improvements
+
+* **quickjs-engine:** deduplicate QuickJS WASM variants and cut cold load latency ([#330](https://github.com/Pkcarreno/glyphide/issues/330)) ([4535732](https://github.com/Pkcarreno/glyphide/commit/4535732e54101c7d7421dfdde19eeff4c367b929))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.2.0
+  * devDependencies
+    * @glyphide/orchestrator bumped to 1.1.0
+  * peerDependencies
+    * @glyphide/orchestrator bumped to 1.1.0
+
 ## [0.2.4](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.2.3...@glyphide/micropython-engine-v0.2.4) (2026-12-01)
 
 
