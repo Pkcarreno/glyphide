@@ -10,7 +10,8 @@ export default defineConfig({
       external: [
         "@glyphide/rpc-protocol",
         "@glyphide/orchestrator",
-        "quickjs-emscripten",
+        "quickjs-emscripten-core",
+        "@jitl/quickjs-wasmfile-release-sync",
       ],
     },
     target: "esnext",

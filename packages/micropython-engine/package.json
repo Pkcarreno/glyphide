@@ -16,6 +16,10 @@
     "./worker": {
       "types": "./dist/worker/micropython-worker.d.mts",
       "default": "./dist/worker/micropython-worker.mjs"
+    },
+    "./worker-factory": {
+      "types": "./dist/src/worker-factory.d.mts",
+      "default": "./dist/src/worker-factory.mjs"
     }
   },
   "files": [

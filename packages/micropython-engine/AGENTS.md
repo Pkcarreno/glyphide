@@ -5,7 +5,8 @@ Execution engine utilizing MicroPython compiled to WebAssembly for sandboxed Pyt
 ## Architecture
 
 - **Adapter / Worker Separation**:
-  - `./adapter`: Host-side orchestrator adapter managing worker instantiation, lifecycle, and execution options.
+  - `./worker-factory`: Host-side factory creating the Web Worker without pulling MicroPython WASM runtime loaders into the main-thread bundle.
+  - `./adapter`: Worker-side engine adapter managing MicroPython runtime lifecycle, execution options, and WASM initialization.
   - `./worker`: Web Worker entry point running the MicroPython WASM runtime.
 - **I/O Streaming**:
   - Captures Python standard streams (`stdout`, `stderr`) and converts them into typed engine output events.

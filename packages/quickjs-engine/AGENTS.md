@@ -1,12 +1,13 @@
 # @glyphide/quickjs-engine
 
-Execution engine utilizing QuickJS compiled to WebAssembly (`quickjs-emscripten`) for sandboxed JavaScript evaluation.
+Execution engine using QuickJS compiled to WebAssembly (`quickjs-emscripten-core` with the `@jitl/quickjs-wasmfile-release-sync` runtime variant) for sandboxed JavaScript evaluation.
 
 ## Architecture
 
 - **Adapter / Worker Separation**:
-  - `./adapter`: Host-side orchestrator adapter managing worker instantiation and options.
-  - `./worker`: Web Worker entry point executing QuickJS WASM in an isolated thread.
+  - `./worker-factory`: Host-side factory creating the Web Worker without pulling QuickJS WASM runtime loaders into the main-thread bundle.
+  - `./adapter`: Worker-side engine adapter managing QuickJS runtime lifecycle, execution options, and background WASM preloading.
+  - `./worker`: Web Worker entry point preloading QuickJS WASM and executing inside an isolated thread.
 - **Structured Console AST**:
   - Intercepts engine `console.*` calls and parses arguments into structured `ConsoleToken[]` AST tokens instead of serializing to flat strings.
 - **Sandboxing & Lifecycle**:

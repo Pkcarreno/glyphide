@@ -16,6 +16,10 @@
     "./worker": {
       "types": "./dist/worker/quickjs-worker.d.mts",
       "default": "./dist/worker/quickjs-worker.mjs"
+    },
+    "./worker-factory": {
+      "types": "./dist/src/worker-factory.d.mts",
+      "default": "./dist/src/worker-factory.mjs"
     }
   },
   "files": [
@@ -31,7 +35,8 @@
   },
   "dependencies": {
     "@glyphide/rpc-protocol": "workspace:*",
-    "quickjs-emscripten": "^0.32.0"
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
+    "quickjs-emscripten-core": "^0.32.0"
   },
   "devDependencies": {
     "@glyphide/orchestrator": "workspace:*",

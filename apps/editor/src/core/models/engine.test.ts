@@ -358,6 +358,65 @@ describe("EngineModel (Declarative Async Lifecycle)", () => {
     model.dispose();
   });
 
+  it("cancels pending initialization before calling loadFactory when disposed synchronously", async () => {
+    const factorySpy = vi.spyOn(registry, "loadFactory");
+    const model = createEngineModel({
+      output,
+      registry,
+      session,
+      settings,
+    });
+
+    model.dispose();
+    await sleep(80);
+
+    expect(factorySpy).not.toHaveBeenCalled();
+  });
+
+  it("cancels pending initialization before calling loadFactory when superseded before paint", async () => {
+    const factorySpy = vi.spyOn(registry, "loadFactory");
+    const model = createEngineModel({
+      output,
+      registry,
+      session,
+      settings,
+    });
+
+    model.selectEngineEntry({
+      engineId: "mock",
+      label: "",
+      language: "plaintext",
+    });
+
+    const activeEngine = await resolve(() => model.engine());
+    expect(activeEngine?.engineId).toBe("mock");
+    expect(factorySpy).toHaveBeenCalledTimes(1);
+    expect(factorySpy).toHaveBeenCalledWith("mock");
+
+    model.dispose();
+  });
+
+  it("initializes cleanly when document visibilityState is hidden", async () => {
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    try {
+      const model = createEngineModel({
+        output,
+        registry,
+        session,
+        settings,
+      });
+
+      const activeEngine = await resolve(() => model.engine());
+      expect(activeEngine?.engineId).toBe("quickjs");
+
+      model.dispose();
+    } finally {
+      visibilitySpy.mockRestore();
+    }
+  });
+
   it("executes code using mock engine and captures output", async () => {
     const model = createEngineModel({
       output,

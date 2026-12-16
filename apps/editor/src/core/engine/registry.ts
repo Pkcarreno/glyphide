@@ -1,5 +1,6 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
+import { createQuickJSWorker } from "@glyphide/quickjs-engine/worker-factory";
 import type { EngineInitParams } from "@glyphide/rpc-protocol/types";
 import { PYTHON_DEFAULT_BUFFER_CODE } from "../data/python-default-buffer-code.ts";
 import { QUICKJS_DEFAULT_BUFFER_CODE } from "../data/quickjs-default-buffer-code.ts";
@@ -114,7 +115,7 @@ export function createEngineRegistry(): EngineRegistry {
       label: "MicroPython Engine",
       loadFactory: async () => {
         const { createMicropythonWorker } = await import(
-          "@glyphide/micropython-engine/adapter"
+          "@glyphide/micropython-engine/worker-factory"
         );
         return createMicropythonWorker;
       },
@@ -159,12 +160,7 @@ export function createEngineRegistry(): EngineRegistry {
       fileExtensions: [".js"],
       id: "quickjs",
       label: "QuickJS Engine",
-      loadFactory: async () => {
-        const { createQuickJSWorker } = await import(
-          "@glyphide/quickjs-engine/adapter"
-        );
-        return createQuickJSWorker;
-      },
+      loadFactory: () => Promise.resolve(createQuickJSWorker),
       outputFormatter: {
         format(entry) {
           if (entry.type === "system") {

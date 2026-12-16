@@ -15,6 +15,13 @@ const pkg = require("./package.json");
  */
 const SOLID_JS_IMPORT_REGEX =
   /import\s*\{(?<imports>[^}]+)\}\s*from\s*['"]solid-js['"]/u;
+// Match lazy engine worker and runtime chunks emitted by QuickJS and MicroPython.
+const LAZY_ENGINE_CHUNK_REGEX =
+  /(?:^|\/)(?:quickjs|micropython|emscripten-module|ffi-|module-|worker-factory)/u;
+const CODEMIRROR_CORE_REGEX =
+  /node_modules[\\/](?:codemirror|@codemirror[\\/](?:view|state|language|commands|autocomplete|search|lint)|@lezer[\\/](?:common|highlight)|style-mod|w3c-keyname|crelt)[\\/]/u;
+const MICROPYTHON_NODE_IMPORT_REGEX =
+  /await\s+import\(["'](?:node:module|path|url|fs)["']\)/gu;
 
 function lucideSolidCompatPlugin(): Plugin {
   return {
@@ -60,9 +67,50 @@ function splitProps(props, descriptors) {
   };
 }
 
+// Stub unreachable Node-guarded dynamic imports in micropython.mjs so browser
+// worker bundling omits external shims and a shared runtime round-trip chunk.
+function micropythonBrowserCompatPlugin(): Plugin {
+  return {
+    enforce: "pre",
+    name: "micropython-browser-compat",
+    transform(code, id) {
+      if (
+        id.includes("micropython-webassembly-pyscript") &&
+        id.endsWith("micropython.mjs")
+      ) {
+        return {
+          code: code.replace(
+            MICROPYTHON_NODE_IMPORT_REGEX,
+            "await Promise.resolve({})"
+          ),
+          map: null,
+        };
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: process.env.VITE_BASE_URL ?? "/",
   build: {
+    modulePreload: {
+      resolveDependencies: (_filename, deps, { hostType }) =>
+        hostType === "html"
+          ? deps.filter((dep) => !LAZY_ENGINE_CHUNK_REGEX.test(dep))
+          : deps,
+    },
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "codemirror-core",
+              test: CODEMIRROR_CORE_REGEX,
+            },
+          ],
+        },
+      },
+    },
     target: "esnext",
   },
   define: {
@@ -98,6 +146,19 @@ export default defineConfig({
       registerType: "prompt",
       strategies: "generateSW",
       workbox: {
+        globIgnores: [
+          "**/node_modules/**/*",
+          "sw.js",
+          "workbox-*.js",
+          // Exclude lazy worker bundles and upstream quickjs-emscripten-core dynamic chunks from precaching.
+          "assets/quickjs-worker-*.js",
+          "assets/micropython-worker-*.js",
+          "assets/worker-factory-*.js",
+          "assets/emscripten-module*.js",
+          "assets/ffi-*.js",
+          "assets/module-*.js",
+        ],
+        globPatterns: ["**/*.{js,css,html}"],
         runtimeCaching: [
           {
             handler: "CacheFirst",
@@ -135,5 +196,6 @@ export default defineConfig({
   },
   worker: {
     format: "es",
+    plugins: () => [micropythonBrowserCompatPlugin()],
   },
 });
