@@ -1,0 +1,127 @@
+{
+  "browserMetrics": {
+    "cls": {
+      "iqr": 0,
+      "median": 0,
+      "p95": 0,
+      "samples": [0, 0, 0, 0, 0]
+    },
+    "floodLoafCount": {
+      "iqr": 0,
+      "median": 3,
+      "p95": 3,
+      "samples": [3, 3, 3, 3, 2]
+    },
+    "lcpMs": {
+      "iqr": 4,
+      "median": 644,
+      "p95": 651.2,
+      "samples": [648, 644, 652, 644, 644]
+    },
+    "micropythonColdInitMs": {
+      "iqr": 1.7,
+      "median": 53,
+      "p95": 55.78,
+      "samples": [50.7, 53, 52.8, 54.5, 56.1]
+    },
+    "micropythonResetMs": {
+      "iqr": 0.8,
+      "median": 19.4,
+      "p95": 20.64,
+      "samples": [20.8, 19.4, 20, 18.3, 19.2]
+    },
+    "micropythonRunMs": {
+      "iqr": 0.8,
+      "median": 3.7,
+      "p95": 9.96,
+      "samples": [11.5, 3.8, 3, 2.7, 3.7]
+    },
+    "outputFlushMaxMs": {
+      "iqr": 0.2,
+      "median": 0.6,
+      "p95": 0.78,
+      "samples": [0.5, 0.6, 0.7, 0.8, 0.1]
+    },
+    "quickjsColdInitMs": {
+      "iqr": 6.6,
+      "median": 259,
+      "p95": 265.56,
+      "samples": [265.9, 264.2, 256.9, 259, 257.6]
+    },
+    "quickjsInterruptRecoverMs": {
+      "iqr": 4.8,
+      "median": 66.3,
+      "p95": 72.22,
+      "samples": [62.9, 69.1, 73, 64.3, 66.3]
+    },
+    "quickjsLoadFactoryMs": {
+      "iqr": 1.5,
+      "median": 492,
+      "p95": 494.86,
+      "samples": [492, 493.1, 495.3, 487.1, 491.6]
+    },
+    "quickjsResetMs": {
+      "iqr": 1.7,
+      "median": 20.2,
+      "p95": 21.5,
+      "samples": [21.5, 21.5, 19.8, 20.2, 19.8]
+    },
+    "quickjsRunMs": {
+      "iqr": 1.2,
+      "median": 10.1,
+      "p95": 10.56,
+      "samples": [10.1, 6.4, 10.4, 10.6, 9.2]
+    },
+    "typingLoafCount": {
+      "iqr": 2,
+      "median": 7,
+      "p95": 8.8,
+      "samples": [9, 5, 8, 7, 6]
+    },
+    "typingMaxEventMs": {
+      "iqr": 0,
+      "median": 72,
+      "p95": 72,
+      "samples": [72, 72, 72, 72, 72]
+    },
+    "urlSaveMedianMs": {
+      "iqr": 0.2,
+      "median": 6.4,
+      "p95": 6.6,
+      "samples": [6.6, 6.4, 6.6, 6.4, 6.4]
+    },
+    "warmLoadMs": {
+      "iqr": 9.85,
+      "median": 649.08,
+      "p95": 660.75,
+      "samples": [653.91, 644.06, 649.08, 662.46, 643.39]
+    }
+  },
+  "bundleBytes": {
+    "Editor Initial JS Shell": 115749,
+    "Editor Initial CSS": 9015,
+    "QuickJS WASM Assets": 1212839,
+    "MicroPython WASM Asset": 169788,
+    "Engine Workers JS": 29445
+  },
+  "gates": {
+    "consoleErrors": 0,
+    "failedRequests": 0,
+    "httpErrors": 0,
+    "pageErrors": 0
+  },
+  "memorySoak": {
+    "cycles": 10,
+    "domNodesDelta": 0,
+    "eventListenersDelta": 0,
+    "jsHeapDeltaBytes": 635836
+  },
+  "meta": {
+    "browser": "chromium-160.0.8195.19",
+    "cpuThrottlingRate": 4,
+    "gitSha": "be2a9cf",
+    "runs": 5,
+    "timestamp": "2026-12-16T00:11:36.515Z"
+  },
+  "schemaVersion": "1.0.0"
+}

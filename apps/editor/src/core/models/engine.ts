@@ -18,6 +18,7 @@ import {
   refresh,
   resolve,
 } from "solid-js";
+import { startPerfSpan } from "../../helpers/perf-marks.ts";
 import type {
   EngineEntry,
   EngineId,
@@ -163,7 +164,13 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
     ): Promise<InitializedEngine | null> {
       let localOrchestrator: EngineOrchestrator | null = null;
       try {
-        const factory = await deps.registry.loadFactory(selectedEngineId);
+        const endLoadFactory = startPerfSpan("glyphide:engine:load-factory");
+        let factory: Awaited<ReturnType<EngineRegistry["loadFactory"]>>;
+        try {
+          factory = await deps.registry.loadFactory(selectedEngineId);
+        } finally {
+          endLoadFactory();
+        }
         if (isCancelled()) {
           return null;
         }
@@ -174,7 +181,13 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         });
         registerOrchestrator(localOrchestrator);
 
-        const result = await localOrchestrator.init(params);
+        const endInit = startPerfSpan("glyphide:engine:init");
+        let result: Awaited<ReturnType<EngineOrchestrator["init"]>>;
+        try {
+          result = await localOrchestrator.init(params);
+        } finally {
+          endInit();
+        }
         if (isCancelled()) {
           localOrchestrator.terminate();
           registerOrchestrator(null);
@@ -373,12 +386,22 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         return;
       }
 
-      yield activeEngine.orchestrator.reset({ signal });
+      const endReset = startPerfSpan("glyphide:engine:reset");
+      try {
+        yield activeEngine.orchestrator.reset({ signal });
+      } finally {
+        endReset();
+      }
       if (signal.aborted) {
         return;
       }
 
-      yield activeEngine.orchestrator.run(code, { signal });
+      const endRun = startPerfSpan("glyphide:engine:run");
+      try {
+        yield activeEngine.orchestrator.run(code, { signal });
+      } finally {
+        endRun();
+      }
     }
 
     const executeCode = action(function* () {

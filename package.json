@@ -19,6 +19,9 @@
     "clean": "turbo run clean",
     "commitlint": "commitlint",
     "dev": "turbo run dev",
+    "eval:diff": "pnpm --filter @glyphide/editor run eval:diff",
+    "eval:perf": "pnpm --filter @glyphide/editor run eval:perf",
+    "eval:size": "pnpm --filter @glyphide/editor run eval:size",
     "preinstall": "npx only-allow pnpm",
     "knip": "turbo run //#root:knip --",
     "lint": "turbo run //#root:lint --log-prefix=none --",
@@ -30,6 +33,7 @@
     "root:lint": "ultracite check",
     "root:lint:fix": "ultracite fix",
     "test": "turbo run test",
+    "test:e2e": "pnpm --filter @glyphide/editor run test:e2e",
     "test:security": "turbo run test:security",
     "typecheck": "turbo run typecheck"
   },

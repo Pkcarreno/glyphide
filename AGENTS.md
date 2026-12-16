@@ -16,6 +16,7 @@
 Run all tasks through `pnpm` scripts from `package.json`. Do not invoke raw CLI binaries directly:
 
 - **Validation**: `pnpm lint`, `pnpm lint:fix`, `pnpm typecheck`, `pnpm test`
+- **Evaluation (local, on demand)**: `pnpm test:e2e`, `pnpm eval:size`, `pnpm eval:perf`, `pnpm eval:diff`
 - **Build & Dev**: `pnpm build`, `pnpm dev`, `pnpm preview`
 - **Quality**: `pnpm knip`
 - Always verify changes with `pnpm typecheck`, `pnpm test`, and `pnpm lint` before marking any code task as done.

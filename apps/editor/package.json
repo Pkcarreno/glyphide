@@ -7,10 +7,16 @@
     "build": "vite build",
     "clean": "rm -rf .turbo node_modules dist",
     "dev": "vite",
+    "eval:diff": "node e2e/eval-diff.ts",
+    "eval:perf": "node e2e/eval-perf.ts",
+    "eval:perf:baseline": "node e2e/eval-perf.ts --update-baseline",
+    "eval:size": "size-limit",
+    "eval:size:json": "size-limit --json",
     "preview": "vite preview",
     "pwa-assets-generate": "pwa-assets-generator --config pwa-assets.config.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
@@ -37,11 +43,15 @@
   },
   "devDependencies": {
     "@glyphide/mock-engine": "workspace:*",
+    "@playwright/test": "^1.66.0",
+    "@size-limit/file": "^14.3.0",
     "@solidjs/testing-library": "^1.0.0-rc.2",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
     "@vite-pwa/assets-generator": "^2.0.0",
     "happy-dom": "^21.0.4",
+    "size-limit": "^14.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

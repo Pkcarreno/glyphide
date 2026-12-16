@@ -30,3 +30,9 @@ sdd/
 openspec/
 .codegraph/
 .scratch/
+
+# evaluation and browser tests
+apps/editor/playwright-report/
+apps/editor/test-results/
+apps/editor/e2e/.eval-candidate.json
+apps/editor/e2e/.playwright-results.json
