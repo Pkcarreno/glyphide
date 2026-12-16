@@ -4,10 +4,10 @@ import { decodePayload, encodePayload } from "./codec.ts";
 const URL_UNSAFE_CHARS = /[+/=]/u;
 const MULTI_BYTE_TOKENS = ["é", "日本語", "🚀"];
 
-function createLargeIncompressibleUtf8Payload(length: number): string {
+function createLargeIncompressibleUtf8Payload(segmentCount: number): string {
   let state = 1_234_567;
-  const segments: string[] = new Array<string>(length);
-  for (let index = 0; index < length; index += 1) {
+  const segments: string[] = new Array<string>(segmentCount);
+  for (let index = 0; index < segmentCount; index += 1) {
     state = (state * 48_271) % 2_147_483_647;
     if (index % 97 === 0) {
       segments[index] = MULTI_BYTE_TOKENS[state % MULTI_BYTE_TOKENS.length];

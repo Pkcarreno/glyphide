@@ -1,16 +1,13 @@
 import { deflateSync, inflateSync } from "fflate";
 
-const BINARY_CHUNK_SIZE = 8192;
+const BYTE_CHUNK_SIZE = 8192;
 
-/**
- * Converts compressed bytes to a binary string in fixed chunks.
- * Fixed chunks keep spread arguments below engine call-stack limits for large payloads.
- */
 function convertBytesToBinaryString(bytes: Uint8Array): string {
+  // Chunk bytes so spreading into String.fromCharCode stays under JS engine argument limits.
   const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += BINARY_CHUNK_SIZE) {
+  for (let offset = 0; offset < bytes.length; offset += BYTE_CHUNK_SIZE) {
     chunks.push(
-      String.fromCharCode(...bytes.subarray(offset, offset + BINARY_CHUNK_SIZE))
+      String.fromCharCode(...bytes.subarray(offset, offset + BYTE_CHUNK_SIZE))
     );
   }
   return chunks.join("");
