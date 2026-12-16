@@ -88,9 +88,10 @@ export function Tooltip<T extends ValidComponent = "div">(
         {props.children}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner>
+        {/* Keep tooltips non-interactive so clicks reach controls underneath. */}
+        <Popover.Positioner class="pointer-events-none">
           <Popover.Popup
-            class="text-surface w-max max-w-64 px-2 py-1 text-xs"
+            class="text-surface pointer-events-none w-max max-w-64 px-2 py-1 text-xs"
             role="tooltip"
           >
             <div class="flex items-baseline justify-between gap-4">

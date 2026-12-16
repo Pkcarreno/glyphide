@@ -1,10 +1,18 @@
 import { language as cmLanguage } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
-import { EditorState } from "@codemirror/state";
-import { render, screen, waitFor } from "@solidjs/testing-library";
+import { EditorState, Text } from "@codemirror/state";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { EditorView } from "codemirror";
 import { createSignal, flush } from "solid-js";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { CodeField } from "./CodeField.tsx";
 import * as languageModule from "./language.ts";
 
@@ -114,6 +122,10 @@ describe("CodeField", () => {
     mockLoader.mockImplementation((requestedLanguage?: string) =>
       actualLoader(requestedLanguage)
     );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("renders without crashing", () => {
@@ -253,6 +265,84 @@ describe("CodeField", () => {
     });
 
     expect(onValueChange).toHaveBeenCalledWith("hello world");
+  });
+
+  it("stringifies doc only once on controlled round-trip without re-dispatching to CodeMirror", () => {
+    const [value, setValue] = createSignal("hello");
+    const { container } = render(() => (
+      <CodeField onValueChange={setValue} value={value()} />
+    ));
+    const view = getEditorView(container);
+    const toStringSpy = vi.spyOn(Text.prototype, "toString");
+    const dispatchSpy = vi.spyOn(view, "dispatch");
+
+    view.dispatch({
+      changes: { from: 5, insert: "!" },
+      userEvent: "input",
+    });
+    flush();
+
+    expect(value()).toBe("hello!");
+    expect(toStringSpy).toHaveBeenCalledTimes(1);
+    expect(dispatchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates CodeMirror content on programmatic value change after a user edit without calling onValueChange", async () => {
+    const [value, setValue] = createSignal("initial");
+    const onValueChange = vi.fn((next: string) => setValue(next));
+    const { container } = render(() => (
+      <CodeField onValueChange={onValueChange} value={value()} />
+    ));
+    const view = getEditorView(container);
+
+    view.dispatch({
+      changes: { from: 7, insert: " edited" },
+      userEvent: "input",
+    });
+    flush();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(view.state.doc.toString()).toBe("initial edited");
+
+    setValue("reset content");
+    flush();
+
+    await waitFor(() => {
+      expect(view.state.doc.toString()).toBe("reset content");
+    });
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncs programmatic value change accurately after an uncontrolled user edit", async () => {
+    const [value, setValue] = createSignal("initial");
+    const { container } = render(() => <CodeField value={value()} />);
+    const view = getEditorView(container);
+
+    view.dispatch({
+      changes: { from: 7, insert: " local" },
+      userEvent: "input",
+    });
+    flush();
+    expect(view.state.doc.toString()).toBe("initial local");
+
+    setValue("programmatic override");
+    flush();
+
+    await waitFor(() => {
+      expect(view.state.doc.toString()).toBe("programmatic override");
+    });
+  });
+
+  it("invokes onBlur when CodeMirror content loses focus", () => {
+    const onBlur = vi.fn();
+    const { container } = render(() => (
+      <CodeField onBlur={onBlur} value="hello" />
+    ));
+
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    expect(content).not.toBeNull();
+    fireEvent.blur(content);
+
+    expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
   it("ignores stale language import that resolves after a newer language selection", async () => {

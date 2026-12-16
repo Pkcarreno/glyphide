@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { EditorView } from "codemirror";
 import { createSignal, flush } from "solid-js";
 import {
@@ -14,6 +14,7 @@ import { EditorPane } from "./EditorPane.tsx";
 
 const updateBufferMock = vi.fn();
 const setCursorPositionMock = vi.fn();
+const flushUrlPersistenceMock = vi.fn();
 const [mockIsTrustRequired, setMockIsTrustRequired] = createSignal(false);
 const [mockResolvedTheme, setMockResolvedTheme] = createSignal<
   "light" | "dark"
@@ -25,6 +26,7 @@ vi.mock("../../core/context", () => ({
     engine: { activeLanguage: () => "javascript" },
     session: {
       code: () => "",
+      flushUrlPersistence: flushUrlPersistenceMock,
       isTrustRequired: () => mockIsTrustRequired(),
       setCursorPosition: setCursorPositionMock,
     },
@@ -62,6 +64,7 @@ beforeAll(() => {
 
 describe("EditorPane", () => {
   beforeEach(() => {
+    flushUrlPersistenceMock.mockClear();
     setMockIsTrustRequired(false);
     setMockResolvedTheme("light");
   });
@@ -117,5 +120,15 @@ describe("EditorPane", () => {
     setMockResolvedTheme("light");
     flush();
     expect(view?.state.facet(EditorView.darkTheme)).toBe(false);
+  });
+
+  it("flushes pending URL persistence when the editor loses focus", () => {
+    const { container } = render(() => <EditorPane />);
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    expect(content).not.toBeNull();
+
+    fireEvent.blur(content);
+
+    expect(flushUrlPersistenceMock).toHaveBeenCalledTimes(1);
   });
 });

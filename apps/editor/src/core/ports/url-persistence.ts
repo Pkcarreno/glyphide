@@ -5,6 +5,8 @@ import type { CanonicalState } from "@glyphide/url-migration/types";
  * @public
  */
 export interface UrlPersistenceResult {
+  /** Whether the address bar update succeeded (`false` when throttled by the browser). */
+  isPersisted?: boolean;
   /** Whether the project state fits within browser URL length limits. */
   isShareable: boolean;
 }

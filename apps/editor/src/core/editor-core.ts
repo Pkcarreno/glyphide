@@ -95,6 +95,7 @@ export function createEditorCore(deps: EditorCoreDeps): EditorCore {
       engine.dispose();
       output.dispose();
       notifications.dispose();
+      session.dispose();
       settings.dispose();
       disposeRoot();
     }

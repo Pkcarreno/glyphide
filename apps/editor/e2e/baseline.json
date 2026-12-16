@@ -13,93 +13,93 @@
       "samples": [2, 3, 2, 2, 2]
     },
     "lcpMs": {
-      "iqr": 28,
-      "median": 644,
-      "p95": 665.6,
-      "samples": [644, 668, 656, 628, 600]
+      "iqr": 8,
+      "median": 596,
+      "p95": 600,
+      "samples": [592, 588, 596, 600, 600]
     },
     "micropythonColdInitMs": {
-      "iqr": 15.7,
-      "median": 67.9,
-      "p95": 74.34,
-      "samples": [74.7, 72.9, 67.9, 57.2, 56]
+      "iqr": 1,
+      "median": 55.6,
+      "p95": 60.26,
+      "samples": [53.8, 55.6, 55.1, 56.1, 61.3]
     },
     "micropythonResetMs": {
-      "iqr": 4,
-      "median": 18.4,
-      "p95": 21.36,
-      "samples": [21.2, 21.4, 18.4, 16.5, 17.2]
+      "iqr": 0.7,
+      "median": 17.3,
+      "p95": 17.5,
+      "samples": [17.5, 16.4, 17.5, 17.3, 16.8]
     },
     "micropythonRunMs": {
-      "iqr": 4.9,
-      "median": 3.2,
-      "p95": 12.94,
-      "samples": [14.2, 7.9, 3.2, 2.9, 3]
+      "iqr": 0.8,
+      "median": 2.3,
+      "p95": 3.38,
+      "samples": [2.9, 1.2, 2.3, 2.1, 3.5]
     },
     "outputFlushMaxMs": {
-      "iqr": 0.3,
-      "median": 0.6,
-      "p95": 2.54,
-      "samples": [3, 0.7, 0.6, 0.4, 0.1]
+      "iqr": 0.1,
+      "median": 0.7,
+      "p95": 0.8,
+      "samples": [0.7, 0.4, 0.7, 0.8, 0.8]
     },
     "quickjsColdInitMs": {
-      "iqr": 16.8,
-      "median": 257.8,
-      "p95": 265.32,
-      "samples": [257.8, 265.5, 264.6, 247.8, 229.9]
+      "iqr": 2.9,
+      "median": 229.8,
+      "p95": 232.82,
+      "samples": [229.6, 222.4, 232.9, 232.5, 229.8]
     },
     "quickjsInterruptRecoverMs": {
-      "iqr": 1.5,
-      "median": 72.4,
-      "p95": 73.78,
-      "samples": [73.9, 73.3, 71.8, 59.9, 72.4]
+      "iqr": 0.5,
+      "median": 61.4,
+      "p95": 64.22,
+      "samples": [60.1, 61, 61.4, 64.9, 61.5]
     },
     "quickjsLoadFactoryMs": {
-      "iqr": 0.7,
-      "median": 0,
-      "p95": 0.78,
-      "samples": [0.7, 0, 0, 0, 0.8]
+      "iqr": 0.1,
+      "median": 0.1,
+      "p95": 0.26,
+      "samples": [0, 0.1, 0.3, 0, 0.1]
     },
     "quickjsResetMs": {
-      "iqr": 3.8,
-      "median": 20.1,
-      "p95": 22.5,
-      "samples": [22.5, 22.5, 20.1, 18.2, 18.7]
+      "iqr": 1.7,
+      "median": 19.4,
+      "p95": 21.12,
+      "samples": [18.7, 18.5, 21.3, 20.4, 19.4]
     },
     "quickjsRunMs": {
-      "iqr": 0.5,
-      "median": 5.8,
-      "p95": 16.38,
-      "samples": [5.8, 18.9, 6.3, 5.8, 5.2]
+      "iqr": 2,
+      "median": 7.2,
+      "p95": 9.66,
+      "samples": [9.8, 9.1, 7.1, 5.1, 7.2]
     },
     "typingLoafCount": {
-      "iqr": 1,
-      "median": 8,
-      "p95": 11.4,
-      "samples": [12, 9, 8, 8, 5]
+      "iqr": 2,
+      "median": 4,
+      "p95": 6,
+      "samples": [3, 4, 4, 6, 6]
     },
     "typingMaxEventMs": {
       "iqr": 0,
-      "median": 72,
-      "p95": 72,
-      "samples": [72, 72, 72, 72, 64]
+      "median": 56,
+      "p95": 62.4,
+      "samples": [64, 56, 56, 56, 48]
     },
     "urlSaveMedianMs": {
-      "iqr": 0.9,
-      "median": 6.8,
-      "p95": 6.96,
-      "samples": [7, 6.8, 6.8, 5.8, 5.9]
+      "iqr": 0,
+      "median": 0,
+      "p95": 0,
+      "samples": [0, 0, 0, 0, 0]
     },
     "warmLoadMs": {
-      "iqr": 33.54,
-      "median": 667.49,
-      "p95": 707.3,
-      "samples": [667.49, 714.27, 679.42, 645.88, 600.65]
+      "iqr": 31.98,
+      "median": 610.27,
+      "p95": 642.74,
+      "samples": [643.61, 607.27, 610.27, 639.25, 602.5]
     }
   },
   "bundleBytes": {
-    "Editor Initial JS Shell": 101122,
-    "Editor Initial CSS": 9015,
+    "Editor Initial JS Shell": 101447,
+    "Editor Initial CSS": 9033,
     "QuickJS WASM Assets": 199016,
     "MicroPython WASM Asset": 169788,
     "Engine Workers JS": 29381
@@ -114,14 +114,14 @@
     "cycles": 10,
     "domNodesDelta": 0,
     "eventListenersDelta": 0,
-    "jsHeapDeltaBytes": 638940
+    "jsHeapDeltaBytes": 677312
   },
   "meta": {
     "browser": "chromium-160.0.8195.19",
     "cpuThrottlingRate": 4,
-    "gitSha": "7c5679a",
+    "gitSha": "c115e22",
     "runs": 5,
-    "timestamp": "2026-12-16T15:04:11.639Z"
+    "timestamp": "2026-12-16T15:43:04.357Z"
   },
   "schemaVersion": "1.0.0"
 }

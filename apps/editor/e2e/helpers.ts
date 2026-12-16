@@ -106,10 +106,12 @@ export function attachStrictErrorGuards(page: Page): ErrorGuardHandle {
 
 export async function disableAutoRun(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    localStorage.setItem(
-      "glyphide:settings",
-      JSON.stringify({ isAutoRunEnabled: false })
-    );
+    if (window.location.origin !== "null") {
+      localStorage.setItem(
+        "glyphide:settings",
+        JSON.stringify({ isAutoRunEnabled: false })
+      );
+    }
   });
 }
 
@@ -274,14 +276,6 @@ export async function clickRunAndWait(page: Page): Promise<void> {
 }
 
 export async function clickClearOutput(page: Page): Promise<void> {
-  // Dismiss header button focus/hover tooltips before clicking Clear underneath.
-  await page.mouse.move(0, 0);
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) {
-      active.blur();
-    }
-  });
   await page.getByRole("button", { name: "Clear" }).click();
 }
 

@@ -47,7 +47,7 @@ function Header(props: VoidProps<HeaderProps>) {
   }
 
   function handleShareClick() {
-    core.overlays.open("share");
+    core.commands.openShare();
   }
 
   const [isUpdating, setIsUpdating] = createSignal(false);

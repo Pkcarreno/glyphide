@@ -475,6 +475,31 @@ describe("Dropdown", () => {
       expect(shortcut.classList.contains("ml-auto")).toBe(true);
       expect(shortcut.classList.contains("text-on-surface-variant")).toBe(true);
     });
+
+    it("keeps pointer-events-auto on menu content so items stay clickable", async () => {
+      const handleSelect = vi.fn();
+
+      render(() => (
+        <Dropdown.Root>
+          <Dropdown.Trigger>Menu</Dropdown.Trigger>
+          <Dropdown.Portal>
+            <Dropdown.Content>
+              <Dropdown.Item onSelect={handleSelect}>Action</Dropdown.Item>
+            </Dropdown.Content>
+          </Dropdown.Portal>
+        </Dropdown.Root>
+      ));
+
+      fireEvent.click(screen.getByText("Menu"));
+      await Promise.resolve();
+
+      const menu = screen.getByRole("menu");
+      expect(menu.classList.contains("pointer-events-auto")).toBe(true);
+      expect(menu.classList.contains("pointer-events-none")).toBe(false);
+
+      fireEvent.click(screen.getByText("Action"));
+      expect(handleSelect).toHaveBeenCalledOnce();
+    });
   });
 
   describe("Controlled Mode", () => {

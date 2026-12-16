@@ -36,11 +36,12 @@ describe("codec property fuzzing", () => {
     );
   });
 
-  it.fails("encodes large incompressible payloads without stack overflow (known bug in codec.ts:28)", () => {
+  it("encodes large incompressible payloads without stack overflow", () => {
     fc.assert(
       fc.property(fc.integer({ max: 10_000, min: 1 }), (seed) => {
         const largeInput = createIncompressibleText(seed, 200_000);
         const encoded = encodePayload(largeInput);
+        expect(encoded).not.toMatch(URL_UNSAFE_CHARS);
         expect(decodePayload(encoded)).toBe(largeInput);
       }),
       { numRuns: 3 }

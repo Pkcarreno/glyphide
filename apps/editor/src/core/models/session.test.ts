@@ -1,11 +1,14 @@
 import type { CanonicalState } from "@glyphide/url-migration/types";
 import { flush } from "solid-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineRegistry } from "../engine/registry.ts";
 import { createEngineRegistry } from "../engine/registry.ts";
 import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 import type { WorkspaceSession, WorkspaceSessionDeps } from "./session.ts";
-import { createWorkspaceSession as baseCreateWorkspaceSession } from "./session.ts";
+import {
+  createWorkspaceSession as baseCreateWorkspaceSession,
+  URL_PERSISTENCE_DEBOUNCE_MS,
+} from "./session.ts";
 
 function createWorkspaceSession(deps: WorkspaceSessionDeps): WorkspaceSession {
   const session = baseCreateWorkspaceSession(deps);
@@ -52,6 +55,10 @@ describe("WorkspaceSession", () => {
   beforeEach(() => {
     engineRegistry = createEngineRegistry();
     isDefaultCodeEnabled = () => true;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("initialization", () => {
@@ -138,7 +145,8 @@ describe("WorkspaceSession", () => {
   });
 
   describe("code updates", () => {
-    it("updates code, clears pristine flag, and persists code and engine to URL", () => {
+    it("updates code and clears pristine flag immediately while deferring URL persistence until debounce expires", () => {
+      vi.useFakeTimers();
       const urlPersistence = createMockUrlPersistence(null);
       const session = createWorkspaceSession({
         engineRegistry,
@@ -150,6 +158,13 @@ describe("WorkspaceSession", () => {
 
       expect(session.code()).toBe("const x = 42;");
       expect(session.isShowingDefaultCode()).toBe(false);
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS - 1);
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
       expect(urlPersistence.save).toHaveBeenCalledWith({
         code: "const x = 42;",
         engine: "quickjs",
@@ -158,7 +173,8 @@ describe("WorkspaceSession", () => {
       });
     });
 
-    it("clears URL when code is cleared to empty", () => {
+    it("coalesces rapid setCode bursts into a single URL persistence call with the final buffer", () => {
+      vi.useFakeTimers();
       const urlPersistence = createMockUrlPersistence(null);
       const session = createWorkspaceSession({
         engineRegistry,
@@ -166,14 +182,126 @@ describe("WorkspaceSession", () => {
         urlPersistence,
       });
 
-      session.setCode("");
+      session.setCode("const a = 1;");
+      vi.advanceTimersByTime(100);
+      session.setCode("const a = 12;");
+      vi.advanceTimersByTime(100);
+      session.setCode("const a = 123;");
 
-      expect(session.code()).toBe("");
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenCalledWith({
+        code: "const a = 123;",
+        engine: "quickjs",
+        language: "javascript",
+        name: "",
+      });
+    });
+
+    it("flushUrlPersistence commits pending changes immediately and prevents duplicate timer write", () => {
+      vi.useFakeTimers();
+      const urlPersistence = createMockUrlPersistence(null);
+      const session = createWorkspaceSession({
+        engineRegistry,
+        isDefaultCodeEnabled,
+        urlPersistence,
+      });
+
+      session.flushUrlPersistence();
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+      expect(urlPersistence.clear).not.toHaveBeenCalled();
+
+      session.setCode("const flushed = true;");
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+
+      session.flushUrlPersistence();
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenCalledWith({
+        code: "const flushed = true;",
+        engine: "quickjs",
+        language: "javascript",
+        name: "",
+      });
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+    });
+
+    it("flushUrlPersistence reads latest synchronous state when called in the same tick before Solid flush", () => {
+      const urlPersistence = createMockUrlPersistence(null);
+      const session = baseCreateWorkspaceSession({
+        engineRegistry,
+        isDefaultCodeEnabled,
+        urlPersistence,
+      });
+
+      session.setCode("const immediate = 1;");
+      session.flushUrlPersistence();
+
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenCalledWith({
+        code: "const immediate = 1;",
+        engine: "quickjs",
+        language: "javascript",
+        name: "",
+      });
+      session.dispose();
+    });
+
+    it("reschedules URL persistence when save returns isPersisted: false and succeeds on retry", () => {
+      vi.useFakeTimers();
+      const urlPersistence = createMockUrlPersistence(null);
+      vi.mocked(urlPersistence.save)
+        .mockReturnValueOnce({ isPersisted: false, isShareable: true })
+        .mockReturnValueOnce({ isPersisted: true, isShareable: true });
+
+      const session = createWorkspaceSession({
+        engineRegistry,
+        isDefaultCodeEnabled,
+        urlPersistence,
+      });
+
+      session.setCode("const retryMe = 1;");
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(2);
+      expect(urlPersistence.save).toHaveBeenLastCalledWith({
+        code: "const retryMe = 1;",
+        engine: "quickjs",
+        language: "javascript",
+        name: "",
+      });
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(2);
+      session.dispose();
+    });
+
+    it("clears URL when code is cleared to empty or whitespace after debounce", () => {
+      vi.useFakeTimers();
+      const urlPersistence = createMockUrlPersistence(null);
+      const session = createWorkspaceSession({
+        engineRegistry,
+        isDefaultCodeEnabled,
+        urlPersistence,
+      });
+
+      session.setCode("   \n\t  ");
+
+      expect(session.code()).toBe("   \n\t  ");
       expect(session.isShowingDefaultCode()).toBe(false);
-      expect(urlPersistence.clear).toHaveBeenCalled();
+      expect(urlPersistence.clear).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.clear).toHaveBeenCalledTimes(1);
     });
 
     it("arms pristine flag and clears URL when setCode is called with source default", () => {
+      vi.useFakeTimers();
       const urlPersistence = createMockUrlPersistence(null);
       const session = createWorkspaceSession({
         engineRegistry,
@@ -184,7 +312,71 @@ describe("WorkspaceSession", () => {
       session.setCode("print('hello')", { source: "default" });
 
       expect(session.isShowingDefaultCode()).toBe(true);
-      expect(urlPersistence.clear).toHaveBeenCalled();
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.clear).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels pending debounced URL persistence on reset, loadFile, setProjectName, selectEngine, and dispose", () => {
+      vi.useFakeTimers();
+      const urlPersistence = createMockUrlPersistence(null);
+      const session = createWorkspaceSession({
+        engineRegistry,
+        isDefaultCodeEnabled,
+        urlPersistence,
+      });
+
+      session.setCode("stale edit 1");
+      session.reset();
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).not.toHaveBeenCalled();
+      expect(urlPersistence.clear).toHaveBeenCalledTimes(1);
+
+      vi.mocked(urlPersistence.save).mockClear();
+      session.setCode("stale edit 2");
+      session.loadFile({
+        content: "print('file')",
+        engineId: "micropython",
+        language: "python",
+        name: "script.py",
+      });
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenLastCalledWith({
+        code: "print('file')",
+        engine: "micropython",
+        language: "python",
+        name: "script",
+      });
+
+      vi.mocked(urlPersistence.save).mockClear();
+      session.setCode("renamed code");
+      session.setProjectName("renamed");
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenLastCalledWith({
+        code: "renamed code",
+        engine: "micropython",
+        language: "python",
+        name: "renamed",
+      });
+
+      vi.mocked(urlPersistence.save).mockClear();
+      session.setCode("switched engine code");
+      session.selectEngine("quickjs", "javascript");
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).toHaveBeenCalledTimes(1);
+      expect(urlPersistence.save).toHaveBeenLastCalledWith({
+        code: "switched engine code",
+        engine: "quickjs",
+        language: "javascript",
+        name: "renamed",
+      });
+
+      vi.mocked(urlPersistence.save).mockClear();
+      session.setCode("disposed edit");
+      session.dispose();
+      vi.advanceTimersByTime(URL_PERSISTENCE_DEBOUNCE_MS);
+      expect(urlPersistence.save).not.toHaveBeenCalled();
     });
   });
 
