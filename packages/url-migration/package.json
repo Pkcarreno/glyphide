@@ -61,10 +61,10 @@
   },
   "dependencies": {
     "fflate": "^0.8.4",
-    "js-base64": "^3.9.10"
+    "js-base64": "^3.9.11"
   },
   "devDependencies": {
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "tsdown": "^0.23.11",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
