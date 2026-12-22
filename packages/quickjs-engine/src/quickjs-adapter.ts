@@ -1,5 +1,12 @@
-import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+  MAX_OUTPUT_MEMORY_BYTES,
+  RpcErrorCode,
+} from "@glyphide/rpc-protocol/constants";
 import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
+import type { OutputPrimitiveValue } from "@glyphide/rpc-protocol/output-batch";
+import { OutputBatchWriter } from "@glyphide/rpc-protocol/output-batch";
 import type {
   EngineInitParams,
   EngineRunParams,
@@ -20,18 +27,85 @@ import type {
 } from "quickjs-emscripten-core";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
-import { OutputRateLimiter } from "./output-rate-limiter.ts";
-import type {
-  ConsoleToken,
-  QuickJSEngineConfig,
-  QuickJSOutputPayload,
-} from "./types.ts";
+import type { QuickJSEngineConfig } from "./types.ts";
 import { defaultCapabilities } from "./types.ts";
 
-type NotificationHandler = (method: string, params?: object) => void;
+const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
+const BATCH_FLUSH_INTERVAL_MS = 16;
+const BATCH_CLOCK_CHECK_STRIDE = 32;
+
+type NotificationHandler = (
+  method: string,
+  params?: object,
+  transfer?: Transferable[]
+) => void;
 type ResponseSender = (
   response: JsonRpcOkResponse | JsonRpcFailResponse
 ) => void;
+
+function getMonotonicTimeMs(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function decodePrimitiveArgs(
+  ctx: QuickJSContext,
+  tags: string,
+  valueHandles: QuickJSHandle[]
+): OutputPrimitiveValue[] | null {
+  const values: OutputPrimitiveValue[] = [];
+  let argIndex = 0;
+
+  for (const tag of tags) {
+    switch (tag) {
+      case "n":
+        values.push(null);
+        break;
+      case "u":
+        values.push(undefined);
+        break;
+      case "f":
+        values.push(false);
+        break;
+      case "t":
+        values.push(true);
+        break;
+      case "d": {
+        const handle = valueHandles[argIndex];
+        if (!handle) {
+          return null;
+        }
+        values.push(ctx.getNumber(handle));
+        argIndex += 1;
+        break;
+      }
+      case "s": {
+        const handle = valueHandles[argIndex];
+        if (!handle) {
+          return null;
+        }
+        values.push(ctx.getString(handle));
+        argIndex += 1;
+        break;
+      }
+      case "b": {
+        const handle = valueHandles[argIndex];
+        if (!handle) {
+          return null;
+        }
+        values.push(BigInt(ctx.getString(handle)));
+        argIndex += 1;
+        break;
+      }
+      default:
+        return null;
+    }
+  }
+
+  return values;
+}
 
 let quickjsModulePromise: Promise<QuickJSWASMModule> | null = null;
 
@@ -96,11 +170,14 @@ export class QuickJSEngineAdapter {
   #context: QuickJSContext | null = null;
   #sendResponse: ResponseSender;
   #onNotification: NotificationHandler;
-  readonly #rateLimiter: OutputRateLimiter;
+  readonly #outputBatchWriter = new OutputBatchWriter();
+  #batchStartTimeMs: number | null = null;
+  #emitsSinceClockCheck = 0;
 
   constructor(config: QuickJSEngineConfig = {}) {
     this.#config = {
-      maxOutputRate: config.maxOutputRate ?? 5000,
+      maxOutputMemory:
+        config.maxOutputMemory ?? DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
       memoryLimit: config.memoryLimit ?? 1024 * 1024 * 100, // 100MB default
       timeout: config.timeout ?? 30_000,
     };
@@ -110,15 +187,6 @@ export class QuickJSEngineAdapter {
     this.#onNotification = () => {
       /* noop */
     };
-    this.#rateLimiter = new OutputRateLimiter({
-      maxMessagesPerWindow: this.#config.maxOutputRate,
-      onSuppressedFlush: (suppressedCount) => {
-        this.#onNotification(EngineMethod.Output, {
-          data: `${suppressedCount} messages omitted due to high frequency.`,
-          type: "system",
-        } satisfies QuickJSOutputPayload);
-      },
-    });
   }
 
   /**
@@ -136,11 +204,52 @@ export class QuickJSEngineAdapter {
    * Disposes the engine and frees WebAssembly memory.
    */
   dispose(): void {
-    this.#rateLimiter.resetLimits();
+    this.#resetOutputBatch();
     this.#context?.dispose();
     this.#context = null;
     this.#runtime?.dispose();
     this.#runtime = null;
+  }
+
+  #maybeFlushOutputBatch(): void {
+    if (this.#outputBatchWriter.byteLength >= BATCH_FLUSH_BYTE_THRESHOLD) {
+      this.#flushOutputBatch();
+      return;
+    }
+
+    if (this.#batchStartTimeMs === null) {
+      this.#batchStartTimeMs = getMonotonicTimeMs();
+      this.#emitsSinceClockCheck = 0;
+      return;
+    }
+
+    this.#emitsSinceClockCheck += 1;
+    if (this.#emitsSinceClockCheck < BATCH_CLOCK_CHECK_STRIDE) {
+      return;
+    }
+
+    this.#emitsSinceClockCheck = 0;
+    if (
+      getMonotonicTimeMs() - this.#batchStartTimeMs >=
+      BATCH_FLUSH_INTERVAL_MS
+    ) {
+      this.#flushOutputBatch();
+    }
+  }
+
+  #flushOutputBatch(): void {
+    const batch = this.#outputBatchWriter.flush();
+    this.#batchStartTimeMs = null;
+    this.#emitsSinceClockCheck = 0;
+    if (batch !== null) {
+      this.#onNotification(EngineMethod.OutputBatch, batch, [batch.buffer]);
+    }
+  }
+
+  #resetOutputBatch(): void {
+    this.#outputBatchWriter.reset();
+    this.#batchStartTimeMs = null;
+    this.#emitsSinceClockCheck = 0;
   }
 
   /**
@@ -169,27 +278,41 @@ export class QuickJSEngineAdapter {
 
   async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
+      const nextConfig: Required<QuickJSEngineConfig> = { ...this.#config };
       if (params) {
-        this.#config = {
-          ...this.#config,
-          ...(params as Partial<QuickJSEngineConfig>),
-        };
+        if (params.timeout !== undefined) {
+          nextConfig.timeout = params.timeout;
+        }
+        if (params.maxOutputMemory !== undefined) {
+          nextConfig.maxOutputMemory = params.maxOutputMemory;
+        }
+        if (params.memoryLimit !== undefined) {
+          nextConfig.memoryLimit = params.memoryLimit;
+        }
       }
 
-      if (this.#config.timeout <= 0 || !Number.isFinite(this.#config.timeout)) {
+      if (
+        typeof nextConfig.timeout !== "number" ||
+        !Number.isFinite(nextConfig.timeout) ||
+        nextConfig.timeout <= 0
+      ) {
         throw new Error("Invalid timeout");
       }
 
       if (
-        this.#config.maxOutputRate <= 0 ||
-        !Number.isFinite(this.#config.maxOutputRate)
+        typeof nextConfig.maxOutputMemory !== "number" ||
+        !Number.isFinite(nextConfig.maxOutputMemory) ||
+        nextConfig.maxOutputMemory <= 0 ||
+        nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
       ) {
-        throw new Error("Invalid maxOutputRate");
+        throw new Error("Invalid maxOutputMemory");
       }
 
       if (
-        this.#config.memoryLimit < 0 ||
-        this.#config.memoryLimit > 1024 * 1024 * 1024
+        typeof nextConfig.memoryLimit !== "number" ||
+        !Number.isFinite(nextConfig.memoryLimit) ||
+        nextConfig.memoryLimit < 0 ||
+        nextConfig.memoryLimit > 1024 * 1024 * 1024
       ) {
         // Max 1GB
         throw new Error("Invalid memory limit");
@@ -197,13 +320,13 @@ export class QuickJSEngineAdapter {
 
       const qjs = await loadQuickJSModule();
       this.dispose();
+      this.#config = nextConfig;
 
       this.#runtime = qjs.newRuntime();
       if (this.#config.memoryLimit > 0) {
         this.#runtime.setMemoryLimit(this.#config.memoryLimit);
       }
 
-      this.#rateLimiter.updateMaxMessagesPerWindow(this.#config.maxOutputRate);
       this.#context = this.#runtime.newContext();
       this.#injectSecurityPrelude();
       this.#injectConsole();
@@ -213,7 +336,7 @@ export class QuickJSEngineAdapter {
         id,
         jsonrpc: "2.0",
         result: {
-          maxOutputRate: this.#config.maxOutputRate,
+          maxOutputMemory: this.#config.maxOutputMemory,
           timeout: this.#config.timeout,
           ...defaultCapabilities,
         },
@@ -263,6 +386,7 @@ export class QuickJSEngineAdapter {
             ? `${(errorVal as Record<string, unknown>).name || "Error"}: ${(errorVal as Record<string, unknown>).message || JSON.stringify(errorVal)}`
             : String(errorVal);
 
+        this.#flushOutputBatch();
         this.#sendResponse({
           error: { code: RpcErrorCode.InternalError, message: errorMsg },
           id,
@@ -277,12 +401,14 @@ export class QuickJSEngineAdapter {
       // QuickJS handles async jobs separately. We execute any pending promises.
       this.#runtime.executePendingJobs();
 
+      this.#flushOutputBatch();
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: { executed: true, value: valueMsg },
       });
     } catch (error) {
+      this.#flushOutputBatch();
       this.#sendResponse({
         error: {
           code: RpcErrorCode.InternalError,
@@ -293,7 +419,6 @@ export class QuickJSEngineAdapter {
       });
     } finally {
       this.#runtime.removeInterruptHandler();
-      this.#rateLimiter.flushSuppressedNotice();
     }
   }
 
@@ -319,7 +444,7 @@ export class QuickJSEngineAdapter {
     }
 
     try {
-      this.#rateLimiter.resetLimits();
+      this.#resetOutputBatch();
       this.#context?.dispose();
       this.#context = this.#runtime.newContext();
       this.#injectSecurityPrelude();
@@ -427,35 +552,42 @@ export class QuickJSEngineAdapter {
     }
     const ctx = this.#context;
 
-    // Bind host callback that receives (method, jsonTokens)
-    const emitHandle = ctx.newFunction(
-      "__glyphide_emit__",
-      (methodHandle, jsonHandle) => {
-        if (!this.#rateLimiter.shouldAllowMessage()) {
+    // Avoid ctx.typeof on the primitive fast path because quickjs-emscripten
+    // does not report BigInt types accurately through typeof.
+    const emitPrimitivesHandle = ctx.newFunction(
+      "__glyphide_emit_primitives__",
+      (methodHandle, tagsHandle, ...valueHandles) => {
+        const method = ctx.getString(methodHandle);
+        const tags = ctx.getString(tagsHandle);
+        const values = decodePrimitiveArgs(ctx, tags, valueHandles);
+        if (values === null) {
           return;
         }
-
-        const method = ctx.getString(methodHandle);
-        const json = ctx.getString(jsonHandle);
-
-        let tokens: ConsoleToken[];
-        try {
-          tokens = JSON.parse(json) as ConsoleToken[];
-        } catch {
-          tokens = [{ type: "string", value: json }];
-        }
-
-        this.#onNotification(EngineMethod.Output, {
-          data: tokens,
-          type: method as Exclude<QuickJSOutputPayload["type"], "system">,
-        } satisfies QuickJSOutputPayload);
+        this.#outputBatchWriter.appendPrimitiveTokens(method, values);
+        this.#maybeFlushOutputBatch();
       }
     );
 
-    ctx.setProp(ctx.global, "__glyphide_emit__", emitHandle);
-    emitHandle.dispose();
+    const emitJsonHandle = ctx.newFunction(
+      "__glyphide_emit_json__",
+      (methodHandle, jsonHandle) => {
+        const method = ctx.getString(methodHandle);
+        const json = ctx.getString(jsonHandle);
+        this.#outputBatchWriter.appendRawJsonTokens(method, json);
+        this.#maybeFlushOutputBatch();
+      }
+    );
 
-    // Evaluate the AST builder which sets up globalThis.console
+    ctx.setProp(
+      ctx.global,
+      "__glyphide_emit_primitives__",
+      emitPrimitivesHandle
+    );
+    ctx.setProp(ctx.global, "__glyphide_emit_json__", emitJsonHandle);
+    emitPrimitivesHandle.dispose();
+    emitJsonHandle.dispose();
+
+    // consoleAstSource captures and deletes both global emit bindings immediately.
     const result = ctx.evalCode(consoleAstSource);
     if (result.error) {
       result.error.dispose();
@@ -514,6 +646,7 @@ export class QuickJSEngineAdapter {
               errHandle.dispose();
             }
             this.#runtime?.executePendingJobs();
+            this.#flushOutputBatch();
             return innerPromise.handle;
           });
 
@@ -523,6 +656,7 @@ export class QuickJSEngineAdapter {
             innerPromise.resolve(textHandle);
             textHandle.dispose();
             this.#runtime?.executePendingJobs();
+            this.#flushOutputBatch();
             return innerPromise.handle;
           });
 
@@ -534,6 +668,7 @@ export class QuickJSEngineAdapter {
           jsonFn.dispose();
           textFn.dispose();
           this.#runtime.executePendingJobs();
+          this.#flushOutputBatch();
         })
         .catch((err) => {
           if (!(this.#context && this.#runtime)) {
@@ -543,6 +678,7 @@ export class QuickJSEngineAdapter {
           promise.reject(errHandle);
           errHandle.dispose();
           this.#runtime.executePendingJobs();
+          this.#flushOutputBatch();
         });
 
       return promise.handle;

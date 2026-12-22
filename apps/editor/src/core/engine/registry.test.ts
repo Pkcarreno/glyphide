@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import { describe, expect, it } from "vitest";
 import { PYTHON_DEFAULT_BUFFER_CODE } from "../data/python-default-buffer-code.ts";
 import { QUICKJS_DEFAULT_BUFFER_CODE } from "../data/quickjs-default-buffer-code.ts";
@@ -266,32 +267,47 @@ describe("Engine output formatters", () => {
   });
 
   describe("Engine parameter descriptors and default init params", () => {
-    it("configures default maxOutputRate of 5000 for quickjs and micropython", () => {
+    it("configures default maxOutputMemory of 64 MB and omits maxOutputRate for quickjs and micropython", () => {
       const quickjsDef = registry.getDefinition("quickjs");
       const micropythonDef = registry.getDefinition("micropython");
 
-      expect(quickjsDef.defaultInitParams.maxOutputRate).toBe(5000);
-      expect(micropythonDef.defaultInitParams.maxOutputRate).toBe(5000);
+      expect(quickjsDef.defaultInitParams.maxOutputMemory).toBe(
+        DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+      );
+      expect(micropythonDef.defaultInitParams.maxOutputMemory).toBe(
+        DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+      );
+      expect("maxOutputRate" in quickjsDef.defaultInitParams).toBe(false);
+      expect("maxOutputRate" in micropythonDef.defaultInitParams).toBe(false);
     });
 
-    it("includes maxOutputRate parameter descriptor for quickjs and micropython", () => {
+    it("includes maxOutputMemory parameter descriptor with MB conversion for quickjs and micropython", () => {
       const quickjsDef = registry.getDefinition("quickjs");
       const micropythonDef = registry.getDefinition("micropython");
 
       const qjsParam = quickjsDef.paramDescriptors.find(
-        (p) => p.key === "maxOutputRate"
+        (p) => p.key === "maxOutputMemory"
       );
       const mpParam = micropythonDef.paramDescriptors.find(
-        (p) => p.key === "maxOutputRate"
+        (p) => p.key === "maxOutputMemory"
       );
 
-      expect(qjsParam).toBeDefined();
-      expect(qjsParam?.inputType).toBe("compact-number");
-      expect(qjsParam?.isEditable).toBe(true);
+      for (const param of [qjsParam, mpParam]) {
+        expect(param).toBeDefined();
+        expect(param?.label).toBe("Max Output Memory (MB)");
+        expect(param?.inputType).toBe("compact-number");
+        expect(param?.isEditable).toBe(true);
+        expect(param?.inputProps).toEqual({ max: 512, min: 16, step: 16 });
+        expect(param?.toView?.(64 * 1024 * 1024)).toBe(64);
+        expect(param?.toModel?.(128)).toBe(128 * 1024 * 1024);
+      }
 
-      expect(mpParam).toBeDefined();
-      expect(mpParam?.inputType).toBe("compact-number");
-      expect(mpParam?.isEditable).toBe(true);
+      expect(
+        quickjsDef.paramDescriptors.some((p) => p.key === "maxOutputRate")
+      ).toBe(false);
+      expect(
+        micropythonDef.paramDescriptors.some((p) => p.key === "maxOutputRate")
+      ).toBe(false);
     });
   });
 });

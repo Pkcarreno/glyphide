@@ -1,4 +1,10 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  MAX_OUTPUT_MEMORY_BYTES,
+} from "@glyphide/rpc-protocol/constants";
+import { decodeOutputBatch } from "@glyphide/rpc-protocol/output-batch";
+import type { EngineOutputBatchPayload } from "@glyphide/rpc-protocol/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createQuickJSWorker } from "./setup/quickjs-worker-factory.ts";
 
@@ -20,9 +26,27 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       const config = await orchestrator.init();
 
       expect(config).toHaveProperty("timeout", 30_000);
+      expect(config).toHaveProperty(
+        "maxOutputMemory",
+        DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+      );
       expect(config).toHaveProperty("isStateful", true);
       expect(config).toHaveProperty("isInterruptible", true);
       expect(config.outputTypes).toContain("log");
+    });
+
+    it("echoes custom valid maxOutputMemory and rejects invalid values", async () => {
+      const customConfig = await orchestrator.init({
+        maxOutputMemory: 32 * 1024 * 1024,
+      });
+      expect(customConfig.maxOutputMemory).toBe(32 * 1024 * 1024);
+
+      await expect(orchestrator.init({ maxOutputMemory: 0 })).rejects.toThrow(
+        "Invalid maxOutputMemory"
+      );
+      await expect(
+        orchestrator.init({ maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES + 1 })
+      ).rejects.toThrow("Invalid maxOutputMemory");
     });
   });
 
@@ -169,6 +193,142 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
           type: "object",
         },
       ]);
+    });
+
+    it("retains 100% of a 6,000-log burst via onOutputBatch and onOutput fallback", async () => {
+      const batches: EngineOutputBatchPayload[] = [];
+      const batchOrchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutputBatch: (batch) => batches.push(batch),
+        },
+      });
+      try {
+        await batchOrchestrator.init();
+        await batchOrchestrator.run(`
+          for (let i = 0; i < 6000; i++) {
+            console.log("batch-" + i);
+          }
+        `);
+
+        const decoded = batches.flatMap((batch) => decodeOutputBatch(batch));
+        expect(decoded).toHaveLength(6000);
+        expect(decoded[0].data).toEqual([{ type: "string", value: "batch-0" }]);
+        expect(decoded[5999].data).toEqual([
+          { type: "string", value: "batch-5999" },
+        ]);
+      } finally {
+        batchOrchestrator.terminate();
+      }
+
+      const fallbackOutputs: Array<{ data: unknown; type: string }> = [];
+      const fallbackOrchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            fallbackOutputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+      try {
+        await fallbackOrchestrator.init();
+        await fallbackOrchestrator.run(`
+          for (let i = 0; i < 6000; i++) {
+            console.log("fallback-" + i);
+          }
+        `);
+
+        expect(fallbackOutputs).toHaveLength(6000);
+        expect(fallbackOutputs[0].data).toEqual([
+          { type: "string", value: "fallback-0" },
+        ]);
+        expect(fallbackOutputs[5999].data).toEqual([
+          { type: "string", value: "fallback-5999" },
+        ]);
+      } finally {
+        fallbackOrchestrator.terminate();
+      }
+    });
+
+    it("delivers flushed logs before run() rejects on runtime error", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+
+      orchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+      await expect(
+        orchestrator.run(`
+          console.log("before-error");
+          throw new Error("boom");
+        `)
+      ).rejects.toThrow("Error: boom");
+
+      expect(outputs).toEqual([
+        { data: [{ type: "string", value: "before-error" }], type: "log" },
+      ]);
+    });
+
+    it("preserves primitive fidelity and enforces truncation caps end-to-end", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+
+      orchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+      await orchestrator.run(`
+        console.log("label", 42, true, null, undefined, 99n);
+        let deep = {};
+        for (let i = 0; i < 12; i++) deep = { next: deep };
+        console.log(deep);
+        const wide = {};
+        for (let i = 0; i < 1010; i++) wide["p" + i] = i;
+        console.log(wide);
+        console.log("z".repeat(70000));
+      `);
+
+      expect(outputs).toHaveLength(4);
+      expect(outputs[0].data).toEqual([
+        { type: "string", value: "label" },
+        { type: "number", value: 42 },
+        { type: "boolean", value: true },
+        { type: "null" },
+        { type: "undefined" },
+        { type: "bigint", value: "99" },
+      ]);
+
+      let [cursor] = outputs[1].data as Record<string, unknown>[];
+      let depth = 0;
+      while (cursor.type === "object") {
+        const properties = cursor.properties as Record<string, unknown>;
+        depth += 1;
+        cursor = properties.next as Record<string, unknown>;
+      }
+      expect(depth).toBe(8);
+      expect(cursor).toEqual({
+        type: "string",
+        value: "[Truncated: max depth]",
+      });
+
+      const [wideToken] = outputs[2].data as Record<string, unknown>[];
+      const wideProps = wideToken.properties as Record<string, unknown>;
+      expect(Object.keys(wideProps)).toHaveLength(1001);
+      expect(wideProps["[Truncated]"]).toEqual({
+        type: "string",
+        value: "[Truncated: 10 more properties]",
+      });
+
+      const [strToken] = outputs[3].data as { value: string }[];
+      expect(strToken.value.endsWith("… [Truncated]")).toBe(true);
     });
   });
 

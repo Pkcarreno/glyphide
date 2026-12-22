@@ -17,6 +17,6 @@ export default defineConfig({
     target: "esnext",
   },
   test: {
-    include: ["src/**/*.spec.ts"],
+    include: ["src/**/*.spec.ts", "worker/**/*.spec.ts"],
   },
 });

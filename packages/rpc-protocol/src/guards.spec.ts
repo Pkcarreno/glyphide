@@ -3,7 +3,11 @@
  */
 
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { EngineMethod } from "./constants.ts";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+  MAX_OUTPUT_MEMORY_BYTES,
+} from "./constants.ts";
 import {
   isEngineCapabilities,
   isEngineOutputBatchPayload,
@@ -836,13 +840,19 @@ describe("JSON-RPC Type Guards", () => {
     });
 
     it("exports EngineMethod.OutputBatch, maxOutputMemory, and notification contract types", () => {
+      type HasMaxOutputRate = "maxOutputRate" extends keyof EngineInitParams
+        ? true
+        : false;
       expect(EngineMethod.OutputBatch).toBe("ENGINE.OUTPUT_BATCH");
+      expect(DEFAULT_MAX_OUTPUT_MEMORY_BYTES).toBe(64 * 1024 * 1024);
+      expect(MAX_OUTPUT_MEMORY_BYTES).toBe(1024 * 1024 * 1024);
       expectTypeOf<EngineInitParams["maxOutputMemory"]>().toEqualTypeOf<
         number | undefined
       >();
-      expectTypeOf<EngineInitParams["maxOutputRate"]>().toEqualTypeOf<
+      expectTypeOf<EngineInitResult["maxOutputMemory"]>().toEqualTypeOf<
         number | undefined
       >();
+      expectTypeOf<HasMaxOutputRate>().toEqualTypeOf<false>();
       expectTypeOf<
         EngineToHostNotifications[typeof EngineMethod.OutputBatch]
       >().toEqualTypeOf<EngineOutputBatchPayload>();

@@ -2,12 +2,28 @@
  * Unit tests for QuickJSEngineAdapter.
  */
 
-import { EngineMethod } from "@glyphide/rpc-protocol/constants";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+  MAX_OUTPUT_MEMORY_BYTES,
+} from "@glyphide/rpc-protocol/constants";
+import { isEngineOutputBatchPayload } from "@glyphide/rpc-protocol/guards";
+import {
+  decodeOutputBatch,
+  OutputEncoding,
+  readOutputBatchRecords,
+} from "@glyphide/rpc-protocol/output-batch";
+import type { EngineOutputBatchPayload } from "@glyphide/rpc-protocol/types";
 import type {
   EmscriptenModuleLoader,
   QuickJSEmscriptenModule,
 } from "quickjs-emscripten-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_COLLECTION_ENTRIES,
+  MAX_STRING_LENGTH,
+  STRING_TRUNCATION_SUFFIX,
+} from "./console-ast-builder.ts";
 import {
   preloadQuickJSModule,
   QuickJSEngineAdapter,
@@ -23,8 +39,38 @@ interface CapturedResponse {
 }
 
 interface CapturedNotification {
+  encoding?: OutputEncoding;
   method: string;
   params?: { type?: string; data?: unknown };
+  transfer?: Transferable[];
+}
+
+function captureDecodedNotification(
+  notifications: CapturedNotification[],
+  method: string,
+  params?: object,
+  transfer?: Transferable[]
+): void {
+  if (
+    method === EngineMethod.OutputBatch &&
+    isEngineOutputBatchPayload(params)
+  ) {
+    const decoded = decodeOutputBatch(params);
+    for (const record of decoded) {
+      notifications.push({
+        encoding: record.encoding,
+        method,
+        params: { data: record.data, type: record.type },
+        transfer,
+      });
+    }
+    return;
+  }
+  notifications.push({
+    method,
+    params: params as CapturedNotification["params"],
+    transfer,
+  });
 }
 
 const TIME_LOG_REGEX = /^foo: \d+ ms$/u;
@@ -88,6 +134,7 @@ describe("QuickJSEngineAdapter", () => {
           "assert",
           "trace",
         ],
+        maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
         supportedLanguages: ["javascript"],
         timeout: 30_000,
       });
@@ -174,8 +221,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { content?: string } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -188,7 +235,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 50));
 
       expect(notifications).toHaveLength(1);
-      expect(notifications[0].method).toBe(EngineMethod.Output);
+      expect(notifications[0].method).toBe(EngineMethod.OutputBatch);
       expect(notifications[0].params?.type).toBe("log");
       expect(notifications[0].params?.data).toEqual([
         { type: "string", value: "hello" },
@@ -203,8 +250,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -231,8 +278,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -269,8 +316,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -331,8 +378,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -360,8 +407,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -387,8 +434,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -414,8 +461,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { data?: unknown } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -508,8 +555,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { content?: string } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -522,7 +569,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 50));
 
       expect(notifications).toHaveLength(1);
-      expect(notifications[0].method).toBe(EngineMethod.Output);
+      expect(notifications[0].method).toBe(EngineMethod.OutputBatch);
       expect(notifications[0].params?.type).toBe("debug");
       expect(notifications[0].params?.data).toEqual([
         { type: "string", value: "debug message" },
@@ -536,8 +583,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({ method: m, params: p as { content?: string } })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -550,7 +597,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 50));
 
       expect(notifications).toHaveLength(1);
-      expect(notifications[0].method).toBe(EngineMethod.Output);
+      expect(notifications[0].method).toBe(EngineMethod.OutputBatch);
       expect(notifications[0].params?.type).toBe("table");
       expect(notifications[0].params?.data).toEqual([
         {
@@ -708,11 +755,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { content?: string },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       // Reset the context
@@ -734,7 +778,7 @@ describe("QuickJSEngineAdapter", () => {
 
       expect(
         notifications.some((n) => {
-          if (n.method !== EngineMethod.Output) {
+          if (n.method !== EngineMethod.OutputBatch) {
             return false;
           }
           if (!Array.isArray(n.params?.data)) {
@@ -908,11 +952,8 @@ describe("QuickJSEngineAdapter", () => {
             id: r.id,
             result: r.result as object,
           }),
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -934,7 +975,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 200));
 
       const logNotification = notifications.find(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "log"
+        (n) => n.method === EngineMethod.OutputBatch && n.params?.type === "log"
       );
       expect(logNotification).toBeDefined();
       expect(logNotification?.params?.data).toEqual([
@@ -956,11 +997,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -975,7 +1013,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 200));
 
       const logNotification = notifications.find(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "log"
+        (n) => n.method === EngineMethod.OutputBatch && n.params?.type === "log"
       );
       expect(logNotification).toBeDefined();
       expect(logNotification?.params?.data).toEqual([
@@ -996,11 +1034,8 @@ describe("QuickJSEngineAdapter", () => {
             id: r.id,
             result: r.result as object,
           }),
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1020,7 +1055,8 @@ describe("QuickJSEngineAdapter", () => {
 
       // The .catch handler should have emitted an error log
       const errorNotification = notifications.find(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "error"
+        (n) =>
+          n.method === EngineMethod.OutputBatch && n.params?.type === "error"
       );
       expect(errorNotification).toBeDefined();
     });
@@ -1039,11 +1075,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1063,7 +1096,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 200));
 
       const logs = notifications.filter(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "log"
+        (n) => n.method === EngineMethod.OutputBatch && n.params?.type === "log"
       );
 
       expect(logs).toHaveLength(2);
@@ -1103,11 +1136,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1120,7 +1150,7 @@ describe("QuickJSEngineAdapter", () => {
       await new Promise((r) => setTimeout(r, 50));
 
       expect(notifications).toHaveLength(1);
-      expect(notifications[0].method).toBe(EngineMethod.Output);
+      expect(notifications[0].method).toBe(EngineMethod.OutputBatch);
       expect(notifications[0].params?.type).toBe("group");
       expect(notifications[0].params?.data).toEqual([
         { type: "string", value: "Outer" },
@@ -1134,11 +1164,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1161,11 +1188,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1190,11 +1214,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1217,11 +1238,8 @@ describe("QuickJSEngineAdapter", () => {
         () => {
           /* noop */
         },
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1268,11 +1286,8 @@ describe("QuickJSEngineAdapter", () => {
       const notifications: CapturedNotification[] = [];
       adapter.setup(
         () => undefined,
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1294,11 +1309,8 @@ describe("QuickJSEngineAdapter", () => {
       const notifications: CapturedNotification[] = [];
       adapter.setup(
         () => undefined,
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1316,11 +1328,8 @@ describe("QuickJSEngineAdapter", () => {
       const notifications: CapturedNotification[] = [];
       adapter.setup(
         () => undefined,
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1355,11 +1364,8 @@ describe("QuickJSEngineAdapter", () => {
       const notifications: CapturedNotification[] = [];
       adapter.setup(
         () => undefined,
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1399,11 +1405,8 @@ describe("QuickJSEngineAdapter", () => {
       const notifications: CapturedNotification[] = [];
       adapter.setup(
         () => undefined,
-        (m, p) =>
-          notifications.push({
-            method: m,
-            params: p as { type?: string; data?: unknown },
-          })
+        (m, p, transfer) =>
+          captureDecodedNotification(notifications, m, p, transfer)
       );
 
       adapter.handleMessage({
@@ -1501,58 +1504,658 @@ describe("QuickJSEngineAdapter", () => {
       expect(responses[0].id).not.toBeUndefined();
     });
 
-    it("suppresses console.log flood exceeding rate limit and flushes system warning", async () => {
-      const notifications: CapturedNotification[] = [];
+    it("validates maxOutputMemory during INIT and echoes confirmed value without poisoning prior config", async () => {
+      const responses: CapturedResponse[] = [];
       adapter.setup(
-        () => undefined,
-        (method, params) =>
-          notifications.push({
-            method,
-            params: params as CapturedNotification["params"],
-          })
+        (r) => responses.push({ error: r.error, id: r.id, result: r.result }),
+        () => undefined
+      );
+
+      adapter.handleMessage({
+        id: "init-valid",
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { maxOutputMemory: 16 * 1024 * 1024 },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(responses[0].error).toBeUndefined();
+      expect(responses[0].result).toMatchObject({
+        maxOutputMemory: 16 * 1024 * 1024,
+      });
+
+      const invalidValues: unknown[] = [
+        0,
+        -1,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        MAX_OUTPUT_MEMORY_BYTES + 1,
+        "16mb",
+        null,
+      ];
+
+      for (const [index, badValue] of invalidValues.entries()) {
+        adapter.handleMessage({
+          id: `init-bad-${index}`,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+          params: { maxOutputMemory: badValue as number },
+        });
+      }
+      await new Promise((r) => setTimeout(r, 50));
+
+      for (let index = 0; index < invalidValues.length; index += 1) {
+        const res = responses.find((entry) => entry.id === `init-bad-${index}`);
+        expect(res?.error?.message).toContain("Invalid maxOutputMemory");
+      }
+
+      // Passing undefined preserves the previous valid maxOutputMemory.
+      adapter.handleMessage({
+        id: "init-keep",
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { maxOutputMemory: undefined },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      const keepResponse = responses.find((entry) => entry.id === "init-keep");
+      expect(keepResponse?.error).toBeUndefined();
+      expect(keepResponse?.result).toMatchObject({
+        maxOutputMemory: 16 * 1024 * 1024,
+      });
+
+      // Exact upper bound (1 GB) is accepted.
+      adapter.handleMessage({
+        id: "init-max",
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      const maxResponse = responses.find((entry) => entry.id === "init-max");
+      expect(maxResponse?.error).toBeUndefined();
+      expect(maxResponse?.result).toMatchObject({
+        maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES,
+      });
+    });
+
+    it("retains 100% of a 6,000-log burst across transferable ENGINE.OUTPUT_BATCH frames", async () => {
+      const rawBatches: Array<{
+        method: string;
+        payload: EngineOutputBatchPayload;
+        transfer?: Transferable[];
+      }> = [];
+      const eventOrder: string[] = [];
+
+      adapter.setup(
+        (response) => {
+          eventOrder.push(`response:${String(response.id)}`);
+        },
+        (method, params, transfer) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            rawBatches.push({ method, payload: params, transfer });
+            eventOrder.push("batch");
+          }
+        }
       );
 
       adapter.handleMessage({
         id: 1,
         jsonrpc: "2.0",
         method: EngineMethod.Init,
-        params: { maxOutputRate: 500 },
       });
-
       await new Promise((r) => setTimeout(r, 50));
 
-      // Emit 800 logs rapidly
+      eventOrder.length = 0;
       adapter.handleMessage({
         id: 2,
         jsonrpc: "2.0",
         method: EngineMethod.Run,
         params: {
           code: `
-            for (let i = 0; i < 800; i++) {
-              console.log("flood-" + i);
+            for (let i = 0; i < 6000; i++) {
+              console.log("burst-" + i);
+            }
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 200));
+
+      expect(rawBatches.length).toBeGreaterThan(1);
+      for (const batch of rawBatches) {
+        expect(batch.method).toBe(EngineMethod.OutputBatch);
+        expect(batch.transfer).toEqual([batch.payload.buffer]);
+      }
+
+      const decodedRecords = rawBatches.flatMap((batch) =>
+        decodeOutputBatch(batch.payload)
+      );
+      expect(decodedRecords).toHaveLength(6000);
+      expect(decodedRecords[0].data).toEqual([
+        { type: "string", value: "burst-0" },
+      ]);
+      expect(decodedRecords[5999].data).toEqual([
+        { type: "string", value: "burst-5999" },
+      ]);
+      expect(eventOrder.at(-1)).toBe("response:2");
+    });
+
+    it("flushes inline when buffered bytes reach 64 KB", async () => {
+      const batches: EngineOutputBatchPayload[] = [];
+      const events: string[] = [];
+
+      adapter.setup(
+        () => events.push("response"),
+        (method, params) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            batches.push(params);
+            events.push("batch");
+          }
+        }
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      events.length = 0;
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            const chunk = "x".repeat(40000);
+            console.log(chunk);
+            console.log(chunk);
+            console.log("tail");
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(batches.length).toBeGreaterThanOrEqual(2);
+      expect(batches[0].byteLength).toBeGreaterThanOrEqual(64 * 1024);
+      expect(events.at(-1)).toBe("response");
+    });
+
+    it("amortizes performance.now() checks every 32 emits and flushes after 16 ms", async () => {
+      const currentTimeMs = 100;
+      const perfSpy = vi
+        .spyOn(performance, "now")
+        .mockImplementation(() => currentTimeMs);
+
+      const batches: EngineOutputBatchPayload[] = [];
+      adapter.setup(
+        () => undefined,
+        (method, params) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            batches.push(params);
+          }
+        }
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      perfSpy.mockClear();
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            for (let i = 0; i < 65; i++) {
+              console.log(i);
             }
           `,
         },
       });
 
-      await new Promise((r) => setTimeout(r, 100));
+      // Emit 1 sets batch start time, emit 33 and emit 65 read clock => 3 calls total.
+      expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(batches).toHaveLength(1);
+      expect(batches[0].count).toBe(65);
 
-      const logNotifications = notifications.filter(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "log"
-      );
-      const systemNotifications = notifications.filter(
-        (n) => n.method === EngineMethod.Output && n.params?.type === "system"
+      // Now verify an elapsed >= 16 ms interval triggers an inline flush on the 33rd emit.
+      batches.length = 0;
+      let calls = 0;
+      perfSpy.mockImplementation(() => {
+        calls += 1;
+        return calls >= 2 ? 120 : 100;
+      });
+      adapter.handleMessage({
+        id: 3,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            for (let i = 0; i < 34; i++) {
+              console.log(i);
+            }
+          `,
+        },
+      });
+
+      expect(batches).toHaveLength(2);
+      expect(batches[0].count).toBe(33);
+      expect(batches[1].count).toBe(1);
+
+      perfSpy.mockRestore();
+    });
+
+    it("flushes buffered records strictly before sending RUN error responses", async () => {
+      const eventOrder: string[] = [];
+      const notifications: CapturedNotification[] = [];
+
+      adapter.setup(
+        (response) => {
+          eventOrder.push(
+            `response:${response.error ? "error" : "ok"}:${String(response.id)}`
+          );
+        },
+        (method, params, transfer) => {
+          eventOrder.push("batch");
+          captureDecodedNotification(notifications, method, params, transfer);
+        }
       );
 
-      // Max 500 logs allowed in window as configured
-      expect(logNotifications.length).toBe(500);
-      // Suppressed notice emitted on execution completion
-      expect(systemNotifications.length).toBeGreaterThanOrEqual(1);
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      eventOrder.length = 0;
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.log("before throw");
+            throw new Error("boom");
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(eventOrder).toEqual(["batch", "response:error:2"]);
+      expect(notifications[0].params?.data).toEqual([
+        { type: "string", value: "before throw" },
+      ]);
+
+      eventOrder.length = 0;
+      notifications.length = 0;
+      adapter.handleMessage({
+        id: 3,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { timeout: 60 },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      eventOrder.length = 0;
+      adapter.handleMessage({
+        id: 4,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.log("before timeout");
+            while (true) {}
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 120));
+
+      expect(eventOrder).toEqual(["batch", "response:error:4"]);
+      expect(notifications[0].params?.data).toEqual([
+        { type: "string", value: "before timeout" },
+      ]);
+    });
+
+    it("encodes all-primitive calls as BinaryPrimitiveTokens and collections as RawQuickJsJsonTokens with zero worker JSON.parse calls", async () => {
+      const rawBatches: EngineOutputBatchPayload[] = [];
+      const jsonParseSpy = vi.spyOn(JSON, "parse");
+
+      adapter.setup(
+        () => undefined,
+        (method, params) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            rawBatches.push(params);
+          }
+        }
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      jsonParseSpy.mockClear();
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.log("inner value", 40, -0, 3.5, NaN, Infinity, -Infinity, true, false, null, undefined, 123n, "");
+            console.groupEnd();
+            console.log({ a: 1, toString: "safe" });
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(jsonParseSpy).not.toHaveBeenCalled();
+      jsonParseSpy.mockRestore();
+
+      expect(rawBatches).toHaveLength(1);
+      const rawRecords = readOutputBatchRecords(rawBatches[0]);
+      expect(rawRecords).toHaveLength(3);
+      expect(rawRecords[0].encoding).toBe(OutputEncoding.BinaryPrimitiveTokens);
+      expect(rawRecords[1].encoding).toBe(OutputEncoding.BinaryPrimitiveTokens);
+      expect(rawRecords[2].encoding).toBe(OutputEncoding.RawQuickJsJsonTokens);
+
+      const decoded = decodeOutputBatch(rawBatches[0]);
+      const primitiveTokens = decoded[0].data as Array<{
+        type: string;
+        value?: unknown;
+      }>;
+      expect(primitiveTokens[0]).toEqual({
+        type: "string",
+        value: "inner value",
+      });
+      expect(primitiveTokens[1]).toEqual({ type: "number", value: 40 });
+      expect(Object.is(primitiveTokens[2].value, -0)).toBe(true);
+      expect(primitiveTokens[3]).toEqual({ type: "number", value: 3.5 });
+      expect(Number.isNaN(primitiveTokens[4].value)).toBe(true);
+      expect(primitiveTokens[5]).toEqual({
+        type: "number",
+        value: Number.POSITIVE_INFINITY,
+      });
+      expect(primitiveTokens[6]).toEqual({
+        type: "number",
+        value: Number.NEGATIVE_INFINITY,
+      });
+      expect(primitiveTokens[7]).toEqual({ type: "boolean", value: true });
+      expect(primitiveTokens[8]).toEqual({ type: "boolean", value: false });
+      expect(primitiveTokens[9]).toEqual({ type: "null" });
+      expect(primitiveTokens[10]).toEqual({ type: "undefined" });
+      expect(primitiveTokens[11]).toEqual({ type: "bigint", value: "123" });
+      expect(primitiveTokens[12]).toEqual({ type: "string", value: "" });
+      expect(decoded[1].type).toBe("groupEnd");
+      expect(decoded[1].data).toEqual([]);
+      expect(decoded[2].data).toEqual([
+        {
+          properties: {
+            a: { type: "number", value: 1 },
+            toString: { type: "string", value: "safe" },
+          },
+          type: "object",
+        },
+      ]);
+    });
+
+    it("enforces per-log depth, collection entry, string, and oversized bigint truncation caps", async () => {
+      const notifications: CapturedNotification[] = [];
+      adapter.setup(
+        () => undefined,
+        (method, params, transfer) =>
+          captureDecodedNotification(notifications, method, params, transfer)
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            let deep = { leaf: 1 };
+            for (let i = 0; i < 100; i++) {
+              deep = { next: deep };
+            }
+            console.log(deep);
+
+            const bigArr = [];
+            for (let i = 0; i < 1050; i++) bigArr.push(i);
+            console.log(bigArr);
+
+            const bigObj = {};
+            for (let i = 0; i < 1020; i++) bigObj["k" + i] = i;
+            console.log(bigObj);
+
+            const bigMap = new Map();
+            for (let i = 0; i < 1010; i++) bigMap.set(i, i);
+            console.log(bigMap);
+
+            const bigSet = new Set();
+            for (let i = 0; i < 1015; i++) bigSet.add(i);
+            console.log(bigSet);
+
+            const longStr = "a".repeat(70000);
+            console.log(longStr);
+            console.log({ text: longStr });
+            console.log(10n ** 70000n);
+          `,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 150));
+
+      expect(notifications).toHaveLength(8);
+
+      const getFirstToken = <T>(index: number): T => {
+        const tokens = notifications[index].params?.data;
+        if (!Array.isArray(tokens) || tokens.length === 0) {
+          throw new Error(`Expected non-empty token list at index ${index}`);
+        }
+        return tokens[0] as T;
+      };
+
+      // Depth cap (8) stops before stack overflow.
+      let cursor = getFirstToken<{
+        properties?: Record<string, unknown>;
+        type: string;
+        value?: string;
+      }>(0);
+      let depthReached = 0;
+      while (cursor.type === "object" && cursor.properties?.next) {
+        depthReached += 1;
+        cursor = cursor.properties.next as typeof cursor;
+      }
+      expect(depthReached).toBe(8);
+      expect(cursor).toEqual({
+        type: "string",
+        value: "[Truncated: max depth]",
+      });
+
+      // Array cap (1,000 items + summary marker).
+      const arrayToken = getFirstToken<{
+        elements: ConsoleToken[];
+        length: number;
+        type: "array";
+      }>(1);
+      expect(arrayToken.length).toBe(1050);
+      expect(arrayToken.elements).toHaveLength(MAX_COLLECTION_ENTRIES + 1);
+      expect(arrayToken.elements.at(-1)).toEqual({
+        type: "string",
+        value: "[Truncated: 50 more items]",
+      });
+
+      // Object cap (1,000 properties + [Truncated] marker).
+      const objectToken = getFirstToken<{
+        properties: Record<string, ConsoleToken>;
+        type: "object";
+      }>(2);
+      expect(Object.keys(objectToken.properties)).toHaveLength(
+        MAX_COLLECTION_ENTRIES + 1
+      );
+      expect(objectToken.properties["[Truncated]"]).toEqual({
+        type: "string",
+        value: "[Truncated: 20 more properties]",
+      });
+
+      // Map cap (1,000 entries + summary marker).
+      const mapToken = getFirstToken<{
+        entries: [ConsoleToken, ConsoleToken][];
+        size: number;
+        type: "map";
+      }>(3);
+      expect(mapToken.size).toBe(1010);
+      expect(mapToken.entries).toHaveLength(MAX_COLLECTION_ENTRIES + 1);
+      expect(mapToken.entries.at(-1)).toEqual([
+        { type: "string", value: "[Truncated]" },
+        { type: "string", value: "[Truncated: 10 more entries]" },
+      ]);
+
+      // Set cap (1,000 items + summary marker).
+      const setToken = getFirstToken<{
+        elements: ConsoleToken[];
+        size: number;
+        type: "set";
+      }>(4);
+      expect(setToken.size).toBe(1015);
+      expect(setToken.elements).toHaveLength(MAX_COLLECTION_ENTRIES + 1);
+      expect(setToken.elements.at(-1)).toEqual({
+        type: "string",
+        value: "[Truncated: 15 more items]",
+      });
+
+      // Primitive fast-path string cap.
+      const primString = getFirstToken<{ type: "string"; value: string }>(5);
+      expect(primString.type).toBe("string");
+      expect(primString.value).toHaveLength(
+        MAX_STRING_LENGTH + STRING_TRUNCATION_SUFFIX.length
+      );
+      expect(primString.value.endsWith(STRING_TRUNCATION_SUFFIX)).toBe(true);
+
+      // Nested object string cap.
+      const nestedString = getFirstToken<{
+        properties: { text: { type: "string"; value: string } };
+      }>(6);
+      expect(nestedString.properties.text.value).toHaveLength(
+        MAX_STRING_LENGTH + STRING_TRUNCATION_SUFFIX.length
+      );
       expect(
-        systemNotifications.some((n) =>
-          String(n.params?.data).includes("messages omitted")
-        )
+        nestedString.properties.text.value.endsWith(STRING_TRUNCATION_SUFFIX)
       ).toBe(true);
+
+      // Oversized BigInt falls back to truncated string token without crashing decoder.
+      const bigIntToken = getFirstToken<{ type: "string"; value: string }>(7);
+      expect(bigIntToken.type).toBe("string");
+      expect(bigIntToken.value).toHaveLength(
+        MAX_STRING_LENGTH + STRING_TRUNCATION_SUFFIX.length
+      );
+      expect(bigIntToken.value.endsWith(STRING_TRUNCATION_SUFFIX)).toBe(true);
+    });
+
+    it("does not leak internal emit bindings to guest code", async () => {
+      const notifications: CapturedNotification[] = [];
+      adapter.setup(
+        () => undefined,
+        (method, params, transfer) =>
+          captureDecodedNotification(notifications, method, params, transfer)
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: "console.log(typeof globalThis.__glyphide_emit_primitives__, typeof globalThis.__glyphide_emit_json__);",
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(notifications[0].params?.data).toEqual([
+        { type: "string", value: "undefined" },
+        { type: "string", value: "undefined" },
+      ]);
+    });
+
+    it("does not split surrogate pairs when truncating long strings and emits no extra batch on reset or dispose", async () => {
+      const notifications: CapturedNotification[] = [];
+      adapter.setup(
+        () => undefined,
+        (method, params, transfer) =>
+          captureDecodedNotification(notifications, method, params, transfer)
+      );
+
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `console.log("a".repeat(${MAX_STRING_LENGTH - 1}) + "\\u{1F600}tail");`,
+        },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+
+      const tokens = notifications[0].params?.data;
+      if (!Array.isArray(tokens) || tokens.length === 0) {
+        throw new Error("Expected truncated string token");
+      }
+      const [truncated] = tokens as { type: "string"; value: string }[];
+      expect(truncated.value).toHaveLength(
+        MAX_STRING_LENGTH - 1 + STRING_TRUNCATION_SUFFIX.length
+      );
+      expect(truncated.value.endsWith(STRING_TRUNCATION_SUFFIX)).toBe(true);
+
+      notifications.length = 0;
+      adapter.handleMessage({
+        id: 3,
+        jsonrpc: "2.0",
+        method: EngineMethod.Reset,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      adapter.dispose();
+
+      expect(notifications).toHaveLength(0);
     });
   });
 

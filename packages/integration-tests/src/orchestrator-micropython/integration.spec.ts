@@ -1,4 +1,10 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  MAX_OUTPUT_MEMORY_BYTES,
+} from "@glyphide/rpc-protocol/constants";
+import { decodeOutputBatch } from "@glyphide/rpc-protocol/output-batch";
+import type { EngineOutputBatchPayload } from "@glyphide/rpc-protocol/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMicropythonWorker } from "./setup/micropython-worker-factory.ts";
 
@@ -21,8 +27,26 @@ describe("Orchestrator + Micropython Engine Integration", () => {
       const config = await orchestrator.init();
 
       expect(config).toHaveProperty("timeout", 30_000);
+      expect(config).toHaveProperty(
+        "maxOutputMemory",
+        DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+      );
       expect(config).toHaveProperty("id", "micropython");
       expect(config).toHaveProperty("isStateful", true);
+    });
+
+    it("echoes custom valid maxOutputMemory and rejects invalid values", async () => {
+      const customConfig = await orchestrator.init({
+        maxOutputMemory: 32 * 1024 * 1024,
+      });
+      expect(customConfig.maxOutputMemory).toBe(32 * 1024 * 1024);
+
+      await expect(orchestrator.init({ maxOutputMemory: 0 })).rejects.toThrow(
+        "Invalid maxOutputMemory"
+      );
+      await expect(
+        orchestrator.init({ maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES + 1 })
+      ).rejects.toThrow("Invalid maxOutputMemory");
     });
   });
 
@@ -170,6 +194,80 @@ describe("Orchestrator + Micropython Engine Integration", () => {
       expect(
         outputs.some(
           (o) => typeof o.data === "string" && o.data.includes("[1, 2, 3, 4]")
+        )
+      ).toBe(true);
+    });
+
+    it("retains 100% of a 6,000-line burst via onOutputBatch and onOutput fallback", async () => {
+      const batches: EngineOutputBatchPayload[] = [];
+      const batchOrchestrator = new EngineOrchestrator({
+        createWorker: createMicropythonWorker,
+        events: {
+          onOutputBatch: (batch) => batches.push(batch),
+        },
+      });
+      try {
+        await batchOrchestrator.init();
+        await batchOrchestrator.run(`
+for i in range(6000):
+    print("mp-" + str(i))
+`);
+
+        const decoded = batches.flatMap((batch) => decodeOutputBatch(batch));
+        expect(decoded).toHaveLength(6000);
+        expect(String(decoded[0].data)).toContain("mp-0");
+        expect(String(decoded[5999].data)).toContain("mp-5999");
+      } finally {
+        batchOrchestrator.terminate();
+      }
+
+      const fallbackOutputs: Array<{ data: unknown; type: string }> = [];
+      const fallbackOrchestrator = new EngineOrchestrator({
+        createWorker: createMicropythonWorker,
+        events: {
+          onOutput: (payload) =>
+            fallbackOutputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+      try {
+        await fallbackOrchestrator.init();
+        await fallbackOrchestrator.run(`
+for i in range(6000):
+    print("mpf-" + str(i))
+`);
+
+        expect(fallbackOutputs).toHaveLength(6000);
+        expect(String(fallbackOutputs[0].data)).toContain("mpf-0");
+        expect(String(fallbackOutputs[5999].data)).toContain("mpf-5999");
+      } finally {
+        fallbackOrchestrator.terminate();
+      }
+    });
+
+    it("delivers flushed logs before run() rejects on Python exception", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+
+      orchestrator = new EngineOrchestrator({
+        createWorker: createMicropythonWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+      await expect(
+        orchestrator.run(`
+print("before-error")
+raise ValueError("mp-boom")
+`)
+      ).rejects.toThrow("ValueError: mp-boom");
+
+      expect(
+        outputs.some(
+          (entry) =>
+            entry.type === "stdout" &&
+            String(entry.data).includes("before-error")
         )
       ).toBe(true);
     });
