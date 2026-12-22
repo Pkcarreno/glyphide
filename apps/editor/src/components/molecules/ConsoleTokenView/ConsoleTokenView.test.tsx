@@ -1,4 +1,8 @@
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
+import {
+  decodeOutputBatch,
+  OutputBatchWriter,
+} from "@glyphide/rpc-protocol/output-batch";
 import { fireEvent, render } from "@solidjs/testing-library";
 import { createSignal, flush, Show } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -691,5 +695,58 @@ describe("ConsoleTokenView", () => {
     expect(container.textContent).toContain("first: 2");
     expect(container.textContent).toContain('second: "added"');
     expect(container.textContent).toContain('"k2" => 20');
+  });
+});
+
+describe("ConsoleTokenView binary primitive round-trip fidelity", () => {
+  it("renders identical text and classes for decoded BinaryPrimitiveTokens and direct ConsoleToken[]", () => {
+    const writer = new OutputBatchWriter();
+    writer.appendPrimitiveTokens("log", [
+      "inner value",
+      40,
+      true,
+      false,
+      null,
+      undefined,
+      123n,
+      -0,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]);
+    const payload = writer.flush();
+    if (!payload) {
+      throw new Error("Expected encoded batch payload");
+    }
+
+    const decodedTokens = decodeOutputBatch(payload)[0].data as ConsoleToken[];
+    const directTokens: ConsoleToken[] = [
+      { type: "string", value: "inner value" },
+      { type: "number", value: 40 },
+      { type: "boolean", value: true },
+      { type: "boolean", value: false },
+      { type: "null" },
+      { type: "undefined" },
+      { type: "bigint", value: "123" },
+      { type: "number", value: -0 },
+      { type: "number", value: Number.NaN },
+      { type: "number", value: Number.POSITIVE_INFINITY },
+    ];
+
+    const decodedView = render(() => (
+      <ConsoleTokenView tokens={decodedTokens} />
+    ));
+    const directView = render(() => <ConsoleTokenView tokens={directTokens} />);
+
+    expect(decodedView.container.innerHTML).toBe(
+      directView.container.innerHTML
+    );
+    expect(decodedView.container.textContent).toContain('"inner value"');
+    expect(decodedView.container.textContent).toContain("123n");
+    expect(
+      decodedView.container.querySelector(".text-on-surface")
+    ).toBeTruthy();
+    expect(decodedView.container.querySelector(".text-log-warn")).toBeTruthy();
+    expect(decodedView.container.querySelector(".text-primary")).toBeTruthy();
+    expect(decodedView.container.querySelector(".italic")).toBeTruthy();
   });
 });

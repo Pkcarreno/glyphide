@@ -1,33 +1,79 @@
+/** Maximum object, array, Map, or Set nesting depth serialized per console log. */
+export const MAX_TOKENIZE_DEPTH = 8;
+
+/** Maximum entries serialized per array, object, Map, or Set in a console log. */
+export const MAX_COLLECTION_ENTRIES = 1000;
+
+/** Maximum string length in UTF-16 code units before truncation. */
+export const MAX_STRING_LENGTH = 65_536;
+
+/** Suffix appended to strings that exceed `MAX_STRING_LENGTH`. */
+export const STRING_TRUNCATION_SUFFIX = "… [Truncated]";
+
+/** Maximum primitive arguments dispatched on the stack-safe binary fast path. */
+export const MAX_FAST_PRIMITIVE_ARGS = 256;
+
 /**
  * JavaScript source injected into the QuickJS runtime to serialize
- * console arguments into a structured AST (ConsoleToken[]).
+ * console arguments into compact primitive calls or bounded AST JSON.
  *
  * Runs inside the sandboxed WASM context, not in Node/browser.
- * The global `__glyphide_emit__` callback is bound by the adapter
- * before this code executes.
+ * The adapter binds `__glyphide_emit_primitives__` and `__glyphide_emit_json__`
+ * before it runs this script. The script stores both globals and deletes them immediately.
  */
 export const consoleAstSource = `
 (function() {
   "use strict";
 
-  function tokenize(value, seen) {
+  var MAX_TOKENIZE_DEPTH = ${MAX_TOKENIZE_DEPTH};
+  var MAX_COLLECTION_ENTRIES = ${MAX_COLLECTION_ENTRIES};
+  var MAX_STRING_LENGTH = ${MAX_STRING_LENGTH};
+  var STRING_TRUNCATION_SUFFIX = ${JSON.stringify(STRING_TRUNCATION_SUFFIX)};
+  var MAX_FAST_PRIMITIVE_ARGS = ${MAX_FAST_PRIMITIVE_ARGS};
+
+  var emitPrimitives = globalThis.__glyphide_emit_primitives__;
+  var emitJson = globalThis.__glyphide_emit_json__;
+  delete globalThis.__glyphide_emit_primitives__;
+  delete globalThis.__glyphide_emit_json__;
+
+  function truncateString(value) {
+    if (value.length <= MAX_STRING_LENGTH) return value;
+    var end = MAX_STRING_LENGTH;
+    var code = value.charCodeAt(end - 1);
+    // Avoid leaving an unpaired high surrogate at the truncation boundary.
+    if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
+    return value.slice(0, end) + STRING_TRUNCATION_SUFFIX;
+  }
+
+  function tokenize(value, seen, depth) {
     if (value === null) return { type: "null" };
     if (value === undefined) return { type: "undefined" };
 
     var t = typeof value;
 
-    if (t === "string") return { type: "string", value: value };
+    if (t === "string") return { type: "string", value: truncateString(value) };
     if (t === "number") return { type: "number", value: value };
     if (t === "boolean") return { type: "boolean", value: value };
-    if (t === "bigint") return { type: "bigint", value: String(value) };
+    if (t === "bigint") {
+      var bigintText = String(value);
+      if (bigintText.length > MAX_STRING_LENGTH) {
+        return { type: "string", value: truncateString(bigintText) };
+      }
+      return { type: "bigint", value: bigintText };
+    }
     if (t === "function") {
       var src = "";
       try { src = String(value); } catch(e) {}
-      return { type: "function", name: value.name || "", source: src };
+      return {
+        type: "function",
+        name: truncateString(value.name || ""),
+        source: truncateString(src)
+      };
     }
-    if (t === "symbol") return { type: "symbol", description: String(value) };
+    if (t === "symbol") {
+      return { type: "symbol", description: truncateString(String(value)) };
+    }
 
-    // Object or array — check for circular references
     if (seen.has(value)) return { type: "circular" };
     seen.add(value);
 
@@ -39,66 +85,109 @@ export const consoleAstSource = `
     }
     if (classTag === "[object RegExp]") {
       seen.delete(value);
-      return { type: "regexp", source: value.source, flags: value.flags };
+      return { type: "regexp", source: truncateString(value.source), flags: value.flags };
     }
     if (classTag === "[object Error]") {
       seen.delete(value);
-      return { type: "error", name: value.name, message: value.message, stack: value.stack };
+      return {
+        type: "error",
+        name: truncateString(String(value.name || "")),
+        message: truncateString(String(value.message || "")),
+        stack: typeof value.stack === "string" ? truncateString(value.stack) : value.stack
+      };
     }
     if (classTag === "[object Promise]") {
       seen.delete(value);
       return { type: "promise" };
     }
+
+    if (depth >= MAX_TOKENIZE_DEPTH) {
+      seen.delete(value);
+      return { type: "string", value: "[Truncated: max depth]" };
+    }
+
     if (classTag === "[object Map]") {
       var entries = [];
-      value.forEach(function(v, k) {
-        entries.push([tokenize(k, seen), tokenize(v, seen)]);
-      });
+      var mapIterator = value.entries();
+      var mapStep;
+      var mapCount = 0;
+      while (!(mapStep = mapIterator.next()).done && mapCount < MAX_COLLECTION_ENTRIES) {
+        entries.push([
+          tokenize(mapStep.value[0], seen, depth + 1),
+          tokenize(mapStep.value[1], seen, depth + 1)
+        ]);
+        mapCount++;
+      }
+      if (value.size > MAX_COLLECTION_ENTRIES) {
+        entries.push([
+          { type: "string", value: "[Truncated]" },
+          { type: "string", value: "[Truncated: " + (value.size - MAX_COLLECTION_ENTRIES) + " more entries]" }
+        ]);
+      }
       seen.delete(value);
       return { type: "map", entries: entries, size: value.size };
     }
     if (classTag === "[object Set]") {
       var elements = [];
-      value.forEach(function(v) {
-        elements.push(tokenize(v, seen));
-      });
+      var setIterator = value.values();
+      var setStep;
+      var setCount = 0;
+      while (!(setStep = setIterator.next()).done && setCount < MAX_COLLECTION_ENTRIES) {
+        elements.push(tokenize(setStep.value, seen, depth + 1));
+        setCount++;
+      }
+      if (value.size > MAX_COLLECTION_ENTRIES) {
+        elements.push({
+          type: "string",
+          value: "[Truncated: " + (value.size - MAX_COLLECTION_ENTRIES) + " more items]"
+        });
+      }
       seen.delete(value);
       return { type: "set", elements: elements, size: value.size };
     }
 
     if (Array.isArray(value)) {
-      var elements = [];
-      for (var i = 0; i < value.length; i++) {
-        elements.push(tokenize(value[i], seen));
+      var arrayElements = [];
+      var arrayLimit = value.length < MAX_COLLECTION_ENTRIES ? value.length : MAX_COLLECTION_ENTRIES;
+      for (var i = 0; i < arrayLimit; i++) {
+        arrayElements.push(tokenize(value[i], seen, depth + 1));
+      }
+      if (value.length > MAX_COLLECTION_ENTRIES) {
+        arrayElements.push({
+          type: "string",
+          value: "[Truncated: " + (value.length - MAX_COLLECTION_ENTRIES) + " more items]"
+        });
       }
       seen.delete(value);
-      return { type: "array", elements: elements, length: value.length };
+      return { type: "array", elements: arrayElements, length: value.length };
     }
 
-    // Plain object — own properties only
-    var properties = {};
+    // Use a null-prototype map so frozen Object.prototype properties cannot throw.
+    var properties = Object.create(null);
     var keys = Object.keys(value);
-    for (var k = 0; k < keys.length; k++) {
+    var keyLimit = keys.length < MAX_COLLECTION_ENTRIES ? keys.length : MAX_COLLECTION_ENTRIES;
+    for (var k = 0; k < keyLimit; k++) {
       var key = keys[k];
       try {
-        properties[key] = tokenize(value[key], seen);
+        properties[key] = tokenize(value[key], seen, depth + 1);
       } catch (e) {
         properties[key] = { type: "string", value: "[Accessor Error]" };
       }
+    }
+    if (keys.length > MAX_COLLECTION_ENTRIES) {
+      properties["[Truncated]"] = {
+        type: "string",
+        value: "[Truncated: " + (keys.length - MAX_COLLECTION_ENTRIES) + " more properties]"
+      };
     }
     seen.delete(value);
     return { type: "object", properties: properties };
   }
 
-  /**
-   * WHATWG Console § 2.1 Formatter.
-   * Processes format specifiers (%s, %d, %i, %f, %o, %O) in the first
-   * argument when it is a string. Returns a new args array with
-   * specifiers consumed.
-   */
   function applyFormatting(args) {
-    if (args.length === 0) return args;
-    if (typeof args[0] !== "string") return args;
+    if (args.length <= 1 || typeof args[0] !== "string" || args[0].indexOf("%") === -1) {
+      return args;
+    }
 
     var template = args[0];
     var substitutions = args.slice(1);
@@ -129,8 +218,6 @@ export const consoleAstSource = `
           continue;
         }
         if (spec === "o" || spec === "O") {
-          // Optimally displayable / generic object formatting:
-          // flush any accumulated string, then push the sub as its own arg
           if (current.length > 0) {
             result.push(current);
             current = "";
@@ -141,7 +228,6 @@ export const consoleAstSource = `
           continue;
         }
         if (spec === "c") {
-          // Ignore CSS styling
           subIndex++;
           i += 2;
           continue;
@@ -160,7 +246,6 @@ export const consoleAstSource = `
       result.push(current);
     }
 
-    // Append remaining unconsumed substitutions
     while (subIndex < substitutions.length) {
       result.push(substitutions[subIndex]);
       subIndex++;
@@ -169,21 +254,87 @@ export const consoleAstSource = `
     return result;
   }
 
+  function emitFormatted(method, formatted) {
+    if (formatted.length <= MAX_FAST_PRIMITIVE_ARGS) {
+      var tags = "";
+      var values = [];
+      var isAllPrimitive = true;
+
+      for (var i = 0; i < formatted.length; i++) {
+        var item = formatted[i];
+        if (item === null) {
+          tags += "n";
+        } else if (item === undefined) {
+          tags += "u";
+        } else {
+          var itemType = typeof item;
+          if (itemType === "boolean") {
+            tags += item ? "t" : "f";
+          } else if (itemType === "number") {
+            tags += "d";
+            values.push(item);
+          } else if (itemType === "string") {
+            tags += "s";
+            values.push(truncateString(item));
+          } else if (itemType === "bigint") {
+            var bigintText = String(item);
+            if (bigintText.length > MAX_STRING_LENGTH) {
+              tags += "s";
+              values.push(truncateString(bigintText));
+            } else {
+              tags += "b";
+              values.push(bigintText);
+            }
+          } else {
+            isAllPrimitive = false;
+            break;
+          }
+        }
+      }
+
+      if (isAllPrimitive) {
+        switch (values.length) {
+          case 0:
+            emitPrimitives(method, tags);
+            return;
+          case 1:
+            emitPrimitives(method, tags, values[0]);
+            return;
+          case 2:
+            emitPrimitives(method, tags, values[0], values[1]);
+            return;
+          case 3:
+            emitPrimitives(method, tags, values[0], values[1], values[2]);
+            return;
+          case 4:
+            emitPrimitives(method, tags, values[0], values[1], values[2], values[3]);
+            return;
+          default:
+            emitPrimitives.apply(null, [method, tags].concat(values));
+            return;
+        }
+      }
+    }
+
+    var tokens = [];
+    var seen = new WeakSet();
+    for (var j = 0; j < formatted.length; j++) {
+      tokens.push(tokenize(formatted[j], seen, 0));
+    }
+    emitJson(method, JSON.stringify(tokens));
+  }
+
+  function emitArgs(method, args) {
+    emitFormatted(method, applyFormatting(args));
+  }
+
   function createLogger(method) {
     return function() {
       var args = [];
       for (var a = 0; a < arguments.length; a++) {
         args.push(arguments[a]);
       }
-
-      var formatted = applyFormatting(args);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) {
-        tokens.push(tokenize(formatted[i], seen));
-      }
-
-      __glyphide_emit__(method, JSON.stringify(tokens));
+      emitArgs(method, args);
     };
   }
 
@@ -200,12 +351,12 @@ export const consoleAstSource = `
     group: createLogger("group"),
     groupCollapsed: createLogger("groupCollapsed"),
     groupEnd: function() {
-      __glyphide_emit__("groupEnd", "[]");
+      emitFormatted("groupEnd", []);
     },
     time: function(label) {
       label = label === undefined ? "default" : String(label);
       if (timers.has(label)) {
-        createLogger("warn")("Timer '" + label + "' already exists");
+        emitArgs("warn", ["Timer '" + label + "' already exists"]);
         return;
       }
       timers.set(label, Date.now());
@@ -213,46 +364,34 @@ export const consoleAstSource = `
     timeLog: function(label) {
       label = label === undefined ? "default" : String(label);
       if (!timers.has(label)) {
-        createLogger("warn")("Timer '" + label + "' does not exist");
+        emitArgs("warn", ["Timer '" + label + "' does not exist"]);
         return;
       }
       var duration = Date.now() - timers.get(label);
       var args = [label + ": " + duration + " ms"];
       for (var a = 1; a < arguments.length; a++) args.push(arguments[a]);
-      var formatted = applyFormatting(args);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) tokens.push(tokenize(formatted[i], seen));
-      __glyphide_emit__("timeLog", JSON.stringify(tokens));
+      emitArgs("timeLog", args);
     },
     timeEnd: function(label) {
       label = label === undefined ? "default" : String(label);
       if (!timers.has(label)) {
-        createLogger("warn")("Timer '" + label + "' does not exist");
+        emitArgs("warn", ["Timer '" + label + "' does not exist"]);
         return;
       }
       var duration = Date.now() - timers.get(label);
       timers.delete(label);
-      var formatted = applyFormatting([label + ": " + duration + " ms"]);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) tokens.push(tokenize(formatted[i], seen));
-      __glyphide_emit__("timeEnd", JSON.stringify(tokens));
+      emitArgs("timeEnd", [label + ": " + duration + " ms"]);
     },
     count: function(label) {
       label = label === undefined ? "default" : String(label);
       var current = (counters.get(label) || 0) + 1;
       counters.set(label, current);
-      var formatted = applyFormatting([label + ": " + current]);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) tokens.push(tokenize(formatted[i], seen));
-      __glyphide_emit__("count", JSON.stringify(tokens));
+      emitArgs("count", [label + ": " + current]);
     },
     countReset: function(label) {
       label = label === undefined ? "default" : String(label);
       if (!counters.has(label)) {
-        createLogger("warn")("Count for '" + label + "' does not exist");
+        emitArgs("warn", ["Count for '" + label + "' does not exist"]);
         return;
       }
       counters.delete(label);
@@ -269,31 +408,23 @@ export const consoleAstSource = `
           for (var a = 2; a < arguments.length; a++) args.push(arguments[a]);
         }
       }
-      var formatted = applyFormatting(args);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) tokens.push(tokenize(formatted[i], seen));
-      __glyphide_emit__("assert", JSON.stringify(tokens));
+      emitArgs("assert", args);
     },
     trace: function() {
       var args = [];
       for (var a = 0; a < arguments.length; a++) args.push(arguments[a]);
       var err = new Error();
       if (args.length === 0) args.push("console.trace");
-      
+
       var stack = err.stack || "";
       var lines = stack.split("\\n");
       if (lines.length > 0 && lines[0].indexOf("at trace") !== -1) {
         lines.shift();
       }
       stack = lines.join("\\n").trimEnd();
-      
+
       console.groupCollapsed.apply(console, args);
-      var formatted = applyFormatting([stack]);
-      var tokens = [];
-      var seen = new WeakSet();
-      for (var i = 0; i < formatted.length; i++) tokens.push(tokenize(formatted[i], seen));
-      __glyphide_emit__("trace", JSON.stringify(tokens));
+      emitArgs("trace", [stack]);
       console.groupEnd();
     },
   };

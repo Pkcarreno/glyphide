@@ -1,8 +1,8 @@
 import type { EngineCapabilities } from "@glyphide/rpc-protocol/types";
 
 export interface MicropythonEngineConfig {
-  /** Maximum number of log messages allowed per second. Defaults to 5000. */
-  maxOutputRate?: number;
+  /** Maximum byte budget for retained console output. Defaults to 64 MB. */
+  maxOutputMemory?: number;
   /**
    * The maximum amount of memory the engine can use.
    */

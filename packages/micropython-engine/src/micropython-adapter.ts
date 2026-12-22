@@ -1,5 +1,11 @@
-import { EngineMethod, RpcErrorCode } from "@glyphide/rpc-protocol/constants";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+  MAX_OUTPUT_MEMORY_BYTES,
+  RpcErrorCode,
+} from "@glyphide/rpc-protocol/constants";
 import { isHostToEngineRequest } from "@glyphide/rpc-protocol/guards";
+import { OutputBatchWriter } from "@glyphide/rpc-protocol/output-batch";
 import type {
   EngineInitParams,
   EngineRunParams,
@@ -16,12 +22,12 @@ import {
   installHttpClient,
   restoreHostApis,
 } from "./http-client.ts";
-import { OutputRateLimiter } from "./output-rate-limiter.ts";
-import type {
-  MicropythonEngineConfig,
-  MicropythonOutputPayload,
-} from "./types.ts";
+import type { MicropythonEngineConfig } from "./types.ts";
 import { defaultCapabilities } from "./types.ts";
+
+const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
+const BATCH_FLUSH_INTERVAL_MS = 16;
+const BATCH_CLOCK_CHECK_STRIDE = 32;
 
 const resolvedWasmUrl =
   typeof process !== "undefined" &&
@@ -30,10 +36,21 @@ const resolvedWasmUrl =
     ? wasmUrl.replace("/@fs", "")
     : wasmUrl;
 
-type NotificationHandler = (method: string, params?: object) => void;
+type NotificationHandler = (
+  method: string,
+  params?: object,
+  transfer?: Transferable[]
+) => void;
 type ResponseSender = (
   response: JsonRpcOkResponse | JsonRpcFailResponse
 ) => void;
+
+function getMonotonicTimeMs(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
 
 /**
  * Micropython engine that responds to RPC protocol messages.
@@ -45,11 +62,14 @@ export class MicropythonEngineAdapter {
   #mp: MicroPythonInstance | null = null;
   #sendResponse: ResponseSender;
   #onNotification: NotificationHandler;
-  readonly #rateLimiter: OutputRateLimiter;
+  readonly #outputBatchWriter = new OutputBatchWriter();
+  #batchStartTimeMs: number | null = null;
+  #emitsSinceClockCheck = 0;
 
   constructor(config: MicropythonEngineConfig = {}) {
     this.#config = {
-      maxOutputRate: config.maxOutputRate ?? 5000,
+      maxOutputMemory:
+        config.maxOutputMemory ?? DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
       memoryLimit: config.memoryLimit ?? 1024 * 1024 * 50,
       timeout: config.timeout ?? 30_000,
     };
@@ -59,15 +79,6 @@ export class MicropythonEngineAdapter {
     this.#onNotification = () => {
       /* noop */
     };
-    this.#rateLimiter = new OutputRateLimiter({
-      maxMessagesPerWindow: this.#config.maxOutputRate,
-      onSuppressedFlush: (suppressedCount) => {
-        this.#onNotification(EngineMethod.Output, {
-          data: `${suppressedCount} messages omitted due to high frequency.`,
-          type: "system",
-        } satisfies MicropythonOutputPayload);
-      },
-    });
   }
 
   setup(
@@ -79,8 +90,49 @@ export class MicropythonEngineAdapter {
   }
 
   dispose(): void {
-    this.#rateLimiter.resetLimits();
+    this.#resetOutputBatch();
     this.#mp = null;
+  }
+
+  #maybeFlushOutputBatch(): void {
+    if (this.#outputBatchWriter.byteLength >= BATCH_FLUSH_BYTE_THRESHOLD) {
+      this.#flushOutputBatch();
+      return;
+    }
+
+    if (this.#batchStartTimeMs === null) {
+      this.#batchStartTimeMs = getMonotonicTimeMs();
+      this.#emitsSinceClockCheck = 0;
+      return;
+    }
+
+    this.#emitsSinceClockCheck += 1;
+    if (this.#emitsSinceClockCheck < BATCH_CLOCK_CHECK_STRIDE) {
+      return;
+    }
+
+    this.#emitsSinceClockCheck = 0;
+    if (
+      getMonotonicTimeMs() - this.#batchStartTimeMs >=
+      BATCH_FLUSH_INTERVAL_MS
+    ) {
+      this.#flushOutputBatch();
+    }
+  }
+
+  #flushOutputBatch(): void {
+    const batch = this.#outputBatchWriter.flush();
+    this.#batchStartTimeMs = null;
+    this.#emitsSinceClockCheck = 0;
+    if (batch !== null) {
+      this.#onNotification(EngineMethod.OutputBatch, batch, [batch.buffer]);
+    }
+  }
+
+  #resetOutputBatch(): void {
+    this.#outputBatchWriter.reset();
+    this.#batchStartTimeMs = null;
+    this.#emitsSinceClockCheck = 0;
   }
 
   handleMessage(message: JsonRpcMessage): void {
@@ -105,28 +157,36 @@ export class MicropythonEngineAdapter {
 
   async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
+      const nextConfig: Required<MicropythonEngineConfig> = { ...this.#config };
       if (params) {
-        this.#config = {
-          ...this.#config,
-          ...(params as Partial<MicropythonEngineConfig>),
-        };
+        if (params.timeout !== undefined) {
+          nextConfig.timeout = params.timeout;
+        }
+        if (params.maxOutputMemory !== undefined) {
+          nextConfig.maxOutputMemory = params.maxOutputMemory;
+        }
+        if (params.memoryLimit !== undefined) {
+          nextConfig.memoryLimit = params.memoryLimit;
+        }
       }
 
       if (
-        this.#config.maxOutputRate <= 0 ||
-        !Number.isFinite(this.#config.maxOutputRate)
+        typeof nextConfig.maxOutputMemory !== "number" ||
+        !Number.isFinite(nextConfig.maxOutputMemory) ||
+        nextConfig.maxOutputMemory <= 0 ||
+        nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
       ) {
-        throw new Error("Invalid maxOutputRate");
+        throw new Error("Invalid maxOutputMemory");
       }
 
-      this.#rateLimiter.updateMaxMessagesPerWindow(this.#config.maxOutputRate);
-      await this.#initializeEngine();
+      await this.#initializeEngine(nextConfig.memoryLimit);
+      this.#config = nextConfig;
 
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: {
-          maxOutputRate: this.#config.maxOutputRate,
+          maxOutputMemory: this.#config.maxOutputMemory,
           timeout: this.#config.timeout,
           ...defaultCapabilities,
         },
@@ -143,31 +203,22 @@ export class MicropythonEngineAdapter {
     }
   }
 
-  async #initializeEngine(): Promise<void> {
+  async #initializeEngine(
+    memoryLimit = this.#config.memoryLimit
+  ): Promise<void> {
     this.dispose();
     restoreHostApis();
     captureHostApis();
 
     this.#mp = await loadMicroPython({
-      heapsize:
-        this.#config.memoryLimit > 0 ? this.#config.memoryLimit : undefined,
+      heapsize: memoryLimit > 0 ? memoryLimit : undefined,
       stderr: (text: string) => {
-        if (!this.#rateLimiter.shouldAllowMessage()) {
-          return;
-        }
-        this.#onNotification(EngineMethod.Output, {
-          data: text,
-          type: "stderr",
-        } satisfies MicropythonOutputPayload);
+        this.#outputBatchWriter.appendPlainText("stderr", text);
+        this.#maybeFlushOutputBatch();
       },
       stdout: (text: string) => {
-        if (!this.#rateLimiter.shouldAllowMessage()) {
-          return;
-        }
-        this.#onNotification(EngineMethod.Output, {
-          data: text,
-          type: "stdout",
-        } satisfies MicropythonOutputPayload);
+        this.#outputBatchWriter.appendPlainText("stdout", text);
+        this.#maybeFlushOutputBatch();
       },
       url: resolvedWasmUrl,
     });
@@ -228,12 +279,14 @@ export class MicropythonEngineAdapter {
     try {
       this.#mp.runPython(code);
 
+      this.#flushOutputBatch();
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: { executed: true, value: "undefined" },
       });
     } catch (error) {
+      this.#flushOutputBatch();
       this.#sendResponse({
         error: {
           code: RpcErrorCode.InternalError,
@@ -242,8 +295,6 @@ export class MicropythonEngineAdapter {
         id,
         jsonrpc: "2.0",
       });
-    } finally {
-      this.#rateLimiter.flushSuppressedNotice();
     }
   }
 

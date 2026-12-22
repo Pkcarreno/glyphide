@@ -1,6 +1,7 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
 import { createQuickJSWorker } from "@glyphide/quickjs-engine/worker-factory";
+import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import type { EngineInitParams } from "@glyphide/rpc-protocol/types";
 import { PYTHON_DEFAULT_BUFFER_CODE } from "../data/python-default-buffer-code.ts";
 import { QUICKJS_DEFAULT_BUFFER_CODE } from "../data/quickjs-default-buffer-code.ts";
@@ -10,6 +11,8 @@ import {
   isConsoleTokenArray,
   typeToVariant,
 } from "./output-formatter.ts";
+
+const BYTES_PER_MEGABYTE = 1024 * 1024;
 
 /** Engine identifiers are now strings, validated at runtime. */
 export type EngineId = string;
@@ -109,7 +112,10 @@ export function createEngineRegistry(): EngineRegistry {
   const definitions: EngineDefinition[] = [
     {
       defaultBufferCode: PYTHON_DEFAULT_BUFFER_CODE,
-      defaultInitParams: { maxOutputRate: 5000, timeout: 30_000 },
+      defaultInitParams: {
+        maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+        timeout: 30_000,
+      },
       fileExtensions: [".py"],
       id: "micropython",
       label: "MicroPython Engine",
@@ -145,18 +151,23 @@ export function createEngineRegistry(): EngineRegistry {
           toView: (val) => Number(val) / 1000,
         },
         {
-          inputProps: { max: 50_000, min: 500, step: 500 },
+          inputProps: { max: 512, min: 16, step: 16 },
           inputType: "compact-number",
           isEditable: true,
-          key: "maxOutputRate",
-          label: "Max Logs / sec",
+          key: "maxOutputMemory",
+          label: "Max Output Memory (MB)",
+          toModel: (value) => Number(value) * BYTES_PER_MEGABYTE,
+          toView: (value) => Number(value) / BYTES_PER_MEGABYTE,
         },
       ],
       supportedLanguages: ["python"],
     },
     {
       defaultBufferCode: QUICKJS_DEFAULT_BUFFER_CODE,
-      defaultInitParams: { maxOutputRate: 5000, timeout: 30_000 },
+      defaultInitParams: {
+        maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+        timeout: 30_000,
+      },
       fileExtensions: [".js"],
       id: "quickjs",
       label: "QuickJS Engine",
@@ -186,11 +197,13 @@ export function createEngineRegistry(): EngineRegistry {
           toView: (val) => Number(val) / 1000,
         },
         {
-          inputProps: { max: 50_000, min: 500, step: 500 },
+          inputProps: { max: 512, min: 16, step: 16 },
           inputType: "compact-number",
           isEditable: true,
-          key: "maxOutputRate",
-          label: "Max Logs / sec",
+          key: "maxOutputMemory",
+          label: "Max Output Memory (MB)",
+          toModel: (value) => Number(value) * BYTES_PER_MEGABYTE,
+          toView: (value) => Number(value) / BYTES_PER_MEGABYTE,
         },
       ],
       supportedLanguages: ["javascript"],

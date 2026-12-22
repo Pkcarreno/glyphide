@@ -96,8 +96,6 @@ export interface EngineInitParams {
   language?: string;
   /** Maximum byte budget for retained console output. */
   maxOutputMemory?: number;
-  /** Maximum number of log messages allowed per second. */
-  maxOutputRate?: number;
   /** Maximum memory allowed for the engine runtime in bytes. */
   memoryLimit?: number;
   /** Maximum execution time in milliseconds before timeout. */
@@ -167,6 +165,8 @@ export interface EngineCapabilities {
  * Combines confirmed runtime config with engine capabilities.
  */
 export interface EngineInitResult extends EngineCapabilities {
+  /** Confirmed maximum byte budget for retained console output. */
+  maxOutputMemory?: number;
   /** Confirmed execution timeout in milliseconds. */
   timeout: number;
 }

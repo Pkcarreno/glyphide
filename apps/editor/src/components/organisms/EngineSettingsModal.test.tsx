@@ -517,3 +517,54 @@ describe("EngineSettingsStatus variants and transitions", () => {
     ).toBeTruthy();
   });
 });
+
+describe("EngineSettingsModal maxOutputMemory session parameter", () => {
+  beforeEach(() => {
+    setMockIsOpen(true);
+    setMockIsBlocked(false);
+    setMockIsRunning(false);
+    currentParamDescriptors = [
+      {
+        inputProps: { max: 512, min: 16, step: 16 },
+        inputType: "compact-number",
+        isEditable: true,
+        key: "maxOutputMemory",
+        label: "Max Output Memory (MB)",
+        toModel: (val: unknown) => Number(val) * 1024 * 1024,
+        toView: (val: unknown) => Number(val) / 1024 / 1024,
+      },
+    ];
+    engineResolver = () => ({
+      engineId: "quickjs",
+      initParams: { maxOutputMemory: 64 * 1024 * 1024, timeout: 30_000 },
+      language: "javascript",
+    });
+    currentEngineMemo = createEngineAccessor();
+    flush();
+  });
+
+  afterEach(cleanup);
+
+  it("displays MB value, increments by 16 MB, applies bytes, and writes nothing to localStorage", () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    render(() => <EngineSettingsModal />);
+
+    const input = screen.getByLabelText(
+      "Max Output Memory (MB)"
+    ) as HTMLInputElement;
+    expect(input.value).toBe("64");
+
+    fireEvent.click(screen.getByLabelText("Increase"));
+    expect(input.value).toBe("80");
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(updateEngineConfigMock).toHaveBeenCalledWith({
+      maxOutputMemory: 80 * 1024 * 1024,
+    });
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    setItemSpy.mockRestore();
+  });
+});

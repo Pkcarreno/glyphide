@@ -1,5 +1,18 @@
-import { EngineMethod } from "@glyphide/rpc-protocol/constants";
-import type { JsonRpcRequest } from "@glyphide/rpc-protocol/types";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+  MAX_OUTPUT_MEMORY_BYTES,
+} from "@glyphide/rpc-protocol/constants";
+import { isEngineOutputBatchPayload } from "@glyphide/rpc-protocol/guards";
+import {
+  decodeOutputBatch,
+  OutputEncoding,
+  readOutputBatchRecords,
+} from "@glyphide/rpc-protocol/output-batch";
+import type {
+  EngineOutputBatchPayload,
+  JsonRpcRequest,
+} from "@glyphide/rpc-protocol/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MicropythonEngineAdapter } from "./micropython-adapter.ts";
 
@@ -15,7 +28,7 @@ describe("MicropythonEngineAdapter", () => {
     adapter.setup(sendResponse, onNotification);
   });
 
-  it("should initialize successfully", async () => {
+  it("should initialize successfully and echo default maxOutputMemory", async () => {
     const request: JsonRpcRequest = {
       id: 1,
       jsonrpc: "2.0",
@@ -25,8 +38,6 @@ describe("MicropythonEngineAdapter", () => {
 
     adapter.handleMessage(request);
 
-    // We expect the init process to complete eventually.
-    // In a real test, we would await a promise that resolves when the response is sent.
     await new Promise((resolve) => setTimeout(resolve, 500));
 
     expect(sendResponse).toHaveBeenCalledWith(
@@ -34,9 +45,99 @@ describe("MicropythonEngineAdapter", () => {
         id: 1,
         result: expect.objectContaining({
           id: "micropython",
+          maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
         }),
       })
     );
+  });
+
+  it("validates maxOutputMemory during INIT without poisoning prior config", async () => {
+    adapter.handleMessage({
+      id: "init-valid",
+      jsonrpc: "2.0",
+      method: EngineMethod.Init,
+      params: { maxOutputMemory: 16 * 1024 * 1024 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(sendResponse).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "init-valid",
+        result: expect.objectContaining({
+          maxOutputMemory: 16 * 1024 * 1024,
+        }),
+      })
+    );
+
+    const invalidValues: unknown[] = [
+      0,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      MAX_OUTPUT_MEMORY_BYTES + 1,
+      "16mb",
+      null,
+    ];
+
+    for (const [index, badValue] of invalidValues.entries()) {
+      adapter.handleMessage({
+        id: `init-bad-${index}`,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { maxOutputMemory: badValue as number },
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    for (let index = 0; index < invalidValues.length; index += 1) {
+      const badCall = sendResponse.mock.calls.find(
+        ([res]) => (res as { id?: unknown }).id === `init-bad-${index}`
+      );
+      if (!badCall) {
+        throw new Error(`Expected response for init-bad-${index}`);
+      }
+      expect(
+        (badCall[0] as { error?: { message: string } }).error?.message
+      ).toContain("Invalid maxOutputMemory");
+    }
+
+    adapter.handleMessage({
+      id: "init-keep",
+      jsonrpc: "2.0",
+      method: EngineMethod.Init,
+      params: { maxOutputMemory: undefined },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const keepCall = sendResponse.mock.calls.find(
+      ([res]) => (res as { id?: unknown }).id === "init-keep"
+    );
+    if (!keepCall) {
+      throw new Error("Expected response for init-keep");
+    }
+    expect(
+      (keepCall[0] as { result?: { maxOutputMemory?: number } }).result
+        ?.maxOutputMemory
+    ).toBe(16 * 1024 * 1024);
+
+    adapter.handleMessage({
+      id: "init-max",
+      jsonrpc: "2.0",
+      method: EngineMethod.Init,
+      params: { maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const maxCall = sendResponse.mock.calls.find(
+      ([res]) => (res as { id?: unknown }).id === "init-max"
+    );
+    if (!maxCall) {
+      throw new Error("Expected response for init-max");
+    }
+    expect(
+      (maxCall[0] as { result?: { maxOutputMemory?: number } }).result
+        ?.maxOutputMemory
+    ).toBe(MAX_OUTPUT_MEMORY_BYTES);
   });
 
   it("should handle reset successfully after init", async () => {
@@ -124,47 +225,198 @@ describe("MicropythonEngineAdapter", () => {
     expect(lastCall.id).not.toBeUndefined();
   });
 
-  it("suppresses rapid stdout flood exceeding rate limit and flushes system warning", async () => {
+  it("retains 100% of a 6,000-line stdout burst across transferable PlainUtf8Text batches", async () => {
+    const eventOrder: string[] = [];
+    const rawBatches: Array<{
+      payload: EngineOutputBatchPayload;
+      transfer?: Transferable[];
+    }> = [];
+
+    adapter.setup(
+      (response) => {
+        eventOrder.push(`response:${String(response.id)}`);
+      },
+      (method, params, transfer) => {
+        if (
+          method === EngineMethod.OutputBatch &&
+          isEngineOutputBatchPayload(params)
+        ) {
+          rawBatches.push({ payload: params, transfer });
+          eventOrder.push("batch");
+        }
+      }
+    );
+
     adapter.handleMessage({
       id: 1,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
-      params: { maxOutputRate: 1000 },
+      params: {},
     });
-
     await new Promise((resolve) => setTimeout(resolve, 500));
 
+    eventOrder.length = 0;
     adapter.handleMessage({
       id: 2,
       jsonrpc: "2.0",
       method: EngineMethod.Run,
       params: {
         code: `
-for i in range(1500):
-    print("flood", i)
+for i in range(6000):
+    print("line-" + str(i))
 `,
       },
     });
 
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(rawBatches.length).toBeGreaterThan(1);
+    for (const batch of rawBatches) {
+      expect(batch.transfer).toEqual([batch.payload.buffer]);
+      for (const rawRecord of readOutputBatchRecords(batch.payload)) {
+        expect(rawRecord.encoding).toBe(OutputEncoding.PlainUtf8Text);
+      }
+    }
+
+    const decodedRecords = rawBatches.flatMap((batch) =>
+      decodeOutputBatch(batch.payload)
+    );
+    const stdoutText = decodedRecords
+      .filter((record) => record.type === "stdout")
+      .map((record) => String(record.data))
+      .join("\n");
+
+    expect(decodedRecords).toHaveLength(6000);
+    expect(stdoutText).toContain("line-0");
+    expect(stdoutText).toContain("line-5999");
+    expect(eventOrder.at(-1)).toBe("response:2");
+  });
+
+  it("flushes stdout and stderr inline at 64 KB and strictly before RUN error responses", async () => {
+    const eventOrder: string[] = [];
+    const rawBatches: EngineOutputBatchPayload[] = [];
+
+    adapter.setup(
+      (response) => {
+        eventOrder.push(
+          `response:${response.error ? "error" : "ok"}:${String(response.id)}`
+        );
+      },
+      (method, params) => {
+        if (
+          method === EngineMethod.OutputBatch &&
+          isEngineOutputBatchPayload(params)
+        ) {
+          rawBatches.push(params);
+          eventOrder.push("batch");
+        }
+      }
+    );
+
+    adapter.handleMessage({
+      id: 1,
+      jsonrpc: "2.0",
+      method: EngineMethod.Init,
+      params: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    eventOrder.length = 0;
+    adapter.handleMessage({
+      id: 2,
+      jsonrpc: "2.0",
+      method: EngineMethod.Run,
+      params: {
+        code: `
+import sys
+chunk = "x" * 40000
+print(chunk)
+print(chunk)
+sys.stderr.write("boom-stderr\\n")
+raise ValueError("fail-after-output")
+`,
+      },
+    });
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    const { calls } = onNotification.mock;
-    const stdoutCalls = calls.filter(
-      ([method, params]) =>
-        method === EngineMethod.Output &&
-        (params as { type: string }).type === "stdout"
-    );
-    const systemCalls = calls.filter(
-      ([method, params]) =>
-        method === EngineMethod.Output &&
-        (params as { type: string }).type === "system"
+    expect(rawBatches.length).toBeGreaterThanOrEqual(2);
+    expect(rawBatches[0].byteLength).toBeGreaterThanOrEqual(64 * 1024);
+    expect(eventOrder.at(-1)).toBe("response:error:2");
+
+    const decoded = rawBatches.flatMap((batch) => decodeOutputBatch(batch));
+    expect(
+      decoded.some(
+        (record) =>
+          record.type === "stderr" &&
+          String(record.data).includes("boom-stderr")
+      )
+    ).toBe(true);
+  });
+
+  it("amortizes performance.now() checks every 32 emits and flushes after 16 ms", async () => {
+    const perfSpy = vi.spyOn(performance, "now").mockReturnValue(100);
+    const batches: EngineOutputBatchPayload[] = [];
+
+    adapter.setup(
+      () => undefined,
+      (method, params) => {
+        if (
+          method === EngineMethod.OutputBatch &&
+          isEngineOutputBatchPayload(params)
+        ) {
+          batches.push(params);
+        }
+      }
     );
 
-    expect(stdoutCalls.length).toBe(1000);
-    expect(systemCalls.length).toBeGreaterThanOrEqual(1);
-    expect((systemCalls[0][1] as { data: string }).data).toContain(
-      "messages omitted"
-    );
+    adapter.handleMessage({
+      id: 1,
+      jsonrpc: "2.0",
+      method: EngineMethod.Init,
+      params: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    perfSpy.mockClear();
+    adapter.handleMessage({
+      id: 2,
+      jsonrpc: "2.0",
+      method: EngineMethod.Run,
+      params: {
+        code: `
+for i in range(65):
+    print(i)
+`,
+      },
+    });
+
+    expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(batches).toHaveLength(1);
+    expect(batches[0].count).toBe(65);
+
+    batches.length = 0;
+    let calls = 0;
+    perfSpy.mockImplementation(() => {
+      calls += 1;
+      return calls >= 2 ? 120 : 100;
+    });
+    adapter.handleMessage({
+      id: 3,
+      jsonrpc: "2.0",
+      method: EngineMethod.Run,
+      params: {
+        code: `
+for i in range(34):
+    print(i)
+`,
+      },
+    });
+
+    expect(batches).toHaveLength(2);
+    expect(batches[0].count).toBe(33);
+    expect(batches[1].count).toBe(1);
+
+    perfSpy.mockRestore();
   });
 
   it("executes python code containing comments and functions cleanly", async () => {
@@ -199,5 +451,15 @@ print(greet())
         result: { executed: true, value: "undefined" },
       })
     );
+
+    onNotification.mockClear();
+    adapter.handleMessage({
+      id: 12,
+      jsonrpc: "2.0",
+      method: EngineMethod.Reset,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    adapter.dispose();
+    expect(onNotification).not.toHaveBeenCalled();
   });
 });

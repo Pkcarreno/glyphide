@@ -21,6 +21,13 @@ export type EngineMethod = (typeof EngineMethod)[keyof typeof EngineMethod];
 export const DEFAULT_MAX_OUTPUT_MEMORY_BYTES = 64 * 1024 * 1024;
 
 /**
+ * Maximum allowed byte budget for retained engine console output (1 GB).
+ *
+ * @public
+ */
+export const MAX_OUTPUT_MEMORY_BYTES = 1024 * 1024 * 1024;
+
+/**
  * Standard JSON-RPC 2.0 Error Codes.
  * Refer to: https://www.jsonrpc.org/specification#error_object
  */
