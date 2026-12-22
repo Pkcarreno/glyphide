@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.2.0...@glyphide/rpc-protocol-v1.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump the all group across 1 directory with 12 updates ([#333](https://github.com/Pkcarreno/glyphide/issues/333)) ([b8ac538](https://github.com/Pkcarreno/glyphide/commit/b8ac5382e1ae41c73faa0b607b124f8893f7ebad))
+
 ## [1.2.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.1.4...@glyphide/rpc-protocol-v1.2.0) (2026-12-16)
 
 

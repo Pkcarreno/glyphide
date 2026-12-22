@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.1.0...@glyphide/orchestrator-v1.1.1) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.2.1
+
 ## [1.1.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.0.6...@glyphide/orchestrator-v1.1.0) (2026-12-16)
 
 
