@@ -1,6 +1,6 @@
 {
   "name": "@glyphide/url-migration",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Framework-agnostic library that detects, parses, and re-encodes legacy glyphide share URLs into the current format.",
   "license": "MIT",

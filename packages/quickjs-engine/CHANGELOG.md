@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/quickjs-engine-v0.3.0...@glyphide/quickjs-engine-v0.3.1) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.2.1
+  * devDependencies
+    * @glyphide/orchestrator bumped to 1.1.1
+  * peerDependencies
+    * @glyphide/orchestrator bumped to 1.1.1
+
 ## [0.3.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/quickjs-engine-v0.2.4...@glyphide/quickjs-engine-v0.3.0) (2026-12-16)
 
 
