@@ -6,11 +6,14 @@
 import { EngineMethod } from "@glyphide/rpc-protocol/constants";
 import {
   isEngineCapabilities,
+  isEngineOutputBatchPayload,
   isEngineOutputPayload,
 } from "@glyphide/rpc-protocol/guards";
+import { decodeOutputBatch } from "@glyphide/rpc-protocol/output-batch";
 import type {
   EngineInitParamsInput,
   EngineInitResult,
+  EngineOutputBatchPayload,
   EngineOutputPayload,
   HostToEngineRequests,
   JsonRpcNotification,
@@ -178,6 +181,11 @@ export interface OrchestratorEvents<
    */
   onInputRequest?: (prompt: string, reply: (value: string) => void) => void;
   onOutput?: (payload: TPayload) => void;
+  /**
+   * Receives raw ENGINE.OUTPUT_BATCH frames without decoding.
+   * When omitted, the orchestrator decodes batch records into `onOutput`.
+   */
+  onOutputBatch?: (batch: EngineOutputBatchPayload) => void;
 }
 
 /**
@@ -466,6 +474,11 @@ export class EngineOrchestrator<
   }
 
   #handleNotification(notification: JsonRpcNotification): void {
+    if (notification.method === EngineMethod.OutputBatch) {
+      this.#handleOutputBatchNotification(notification.params);
+      return;
+    }
+
     if (
       notification.method === EngineMethod.Output &&
       isEngineOutputPayload(notification.params)
@@ -473,6 +486,37 @@ export class EngineOrchestrator<
       this.#config.events?.onOutput?.(
         notification.params as InferEnginePayload<TFactory>
       );
+    }
+  }
+
+  #handleOutputBatchNotification(params: unknown): void {
+    if (!isEngineOutputBatchPayload(params)) {
+      return;
+    }
+
+    const onOutputBatch = this.#config.events?.onOutputBatch;
+    if (onOutputBatch) {
+      onOutputBatch(params);
+      return;
+    }
+
+    const onOutput = this.#config.events?.onOutput;
+    if (!onOutput) {
+      return;
+    }
+
+    let records: ReturnType<typeof decodeOutputBatch>;
+    try {
+      records = decodeOutputBatch(params);
+    } catch {
+      return;
+    }
+
+    for (const record of records) {
+      onOutput({
+        data: record.data,
+        type: record.type,
+      } as InferEnginePayload<TFactory>);
     }
   }
 

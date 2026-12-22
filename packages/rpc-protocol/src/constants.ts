@@ -6,11 +6,19 @@ export const EngineMethod = {
   InputRequest: "ENGINE.INPUT_REQUEST",
   Interrupt: "ENGINE.INTERRUPT",
   Output: "ENGINE.OUTPUT",
+  OutputBatch: "ENGINE.OUTPUT_BATCH",
   Reset: "ENGINE.RESET",
   Run: "RUN",
 } as const;
 
 export type EngineMethod = (typeof EngineMethod)[keyof typeof EngineMethod];
+
+/**
+ * Default byte budget for retained engine console output.
+ *
+ * @public
+ */
+export const DEFAULT_MAX_OUTPUT_MEMORY_BYTES = 64 * 1024 * 1024;
 
 /**
  * Standard JSON-RPC 2.0 Error Codes.

@@ -4,8 +4,10 @@
  */
 
 import { EngineMethod } from "./constants.ts";
+import { isValidOutputBatchHeader } from "./output-batch.ts";
 import type {
   EngineCapabilities,
+  EngineOutputBatchPayload,
   EngineOutputPayload,
   HostToEngineRequest,
   JsonRpcFailResponse,
@@ -211,6 +213,46 @@ export function isEngineOutputPayload(
     Object.hasOwn(value, "type") &&
     typeof value.type === "string"
   );
+}
+
+/**
+ * Validates whether a value is a valid payload for ENGINE.OUTPUT_BATCH.
+ * Checks own properties, ArrayBuffer bounds, and header bytes in O(1).
+ *
+ * @param value - Unknown candidate payload from an engine.
+ * @returns True if value carries a valid binary batch header matching metadata.
+ *
+ * @public
+ */
+export function isEngineOutputBatchPayload(
+  value: unknown
+): value is EngineOutputBatchPayload {
+  if (
+    !(
+      isRecord(value) &&
+      Object.hasOwn(value, "buffer") &&
+      Object.hasOwn(value, "byteLength") &&
+      Object.hasOwn(value, "count")
+    )
+  ) {
+    return false;
+  }
+
+  const { buffer, byteLength, count } = value;
+  if (
+    !(buffer instanceof ArrayBuffer) ||
+    typeof byteLength !== "number" ||
+    typeof count !== "number" ||
+    !Number.isInteger(byteLength) ||
+    !Number.isInteger(count) ||
+    byteLength < 0 ||
+    count < 0 ||
+    byteLength > buffer.byteLength
+  ) {
+    return false;
+  }
+
+  return isValidOutputBatchHeader(buffer, byteLength, count);
 }
 
 /**

@@ -156,6 +156,46 @@ describe("MessageBus", () => {
     emit(notification);
 
     expect(onNotification).toHaveBeenCalledWith(notification);
+
+    const batchNotification: JsonRpcNotification = {
+      jsonrpc: "2.0",
+      method: EngineMethod.OutputBatch,
+      params: { buffer: new ArrayBuffer(16), byteLength: 16, count: 0 },
+    };
+    emit(batchNotification);
+
+    expect(onNotification).toHaveBeenCalledWith(batchNotification);
+  });
+
+  it("rejects notifications with own or inherited id members on the notification fast path", () => {
+    const { emit, transport } = createFakeTransport();
+    const handlers = {
+      onFail: vi.fn(),
+      onNotification: vi.fn(),
+      onOk: vi.fn(),
+      onRequest: vi.fn(),
+    };
+    const _bus = new MessageBus(transport, handlers);
+
+    emit({
+      id: undefined,
+      jsonrpc: "2.0",
+      method: EngineMethod.OutputBatch,
+    });
+
+    const prototypeWithId = { id: 99 };
+    const inheritedIdNotification = Object.create(prototypeWithId) as Record<
+      string,
+      unknown
+    >;
+    inheritedIdNotification.jsonrpc = "2.0";
+    inheritedIdNotification.method = EngineMethod.Output;
+    emit(inheritedIdNotification);
+
+    expect(handlers.onNotification).not.toHaveBeenCalled();
+    expect(handlers.onRequest).not.toHaveBeenCalled();
+    expect(handlers.onOk).not.toHaveBeenCalled();
+    expect(handlers.onFail).not.toHaveBeenCalled();
   });
 
   it("filters out non-RPC messages at the transport seam", () => {

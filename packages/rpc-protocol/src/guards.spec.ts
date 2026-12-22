@@ -6,6 +6,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { EngineMethod } from "./constants.ts";
 import {
   isEngineCapabilities,
+  isEngineOutputBatchPayload,
   isEngineOutputPayload,
   isHostToEngineRequest,
   isJsonRpcFail,
@@ -15,10 +16,13 @@ import {
   isJsonRpcRequest,
   isJsonRpcResponse,
 } from "./guards.ts";
+import { encodeOutputBatch, OutputEncoding } from "./output-batch.ts";
 import type {
   EngineInitParams,
   EngineInitResult,
+  EngineOutputBatchPayload,
   EngineRunParams,
+  EngineToHostNotifications,
   HostToEngineRequest,
   HostToEngineRequests,
 } from "./types.ts";
@@ -691,6 +695,157 @@ describe("JSON-RPC Type Guards", () => {
 
       const inherited = Object.create({ type: "log" });
       expect(isEngineOutputPayload(inherited)).toBe(false);
+    });
+  });
+
+  describe("isEngineOutputBatchPayload", () => {
+    it("accepts valid non-empty, empty, and over-allocated batch payloads", () => {
+      const valid = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "hello",
+            timestampMs: 100,
+            type: "stdout",
+          },
+        ],
+        100
+      );
+      expect(isEngineOutputBatchPayload(valid)).toBe(true);
+
+      const empty = encodeOutputBatch([], 0);
+      expect(isEngineOutputBatchPayload(empty)).toBe(true);
+
+      const largerBuffer = new ArrayBuffer(valid.byteLength + 64);
+      new Uint8Array(largerBuffer).set(
+        new Uint8Array(valid.buffer, 0, valid.byteLength)
+      );
+      expect(
+        isEngineOutputBatchPayload({
+          buffer: largerBuffer,
+          byteLength: valid.byteLength,
+          count: valid.count,
+        })
+      ).toBe(true);
+    });
+
+    it("rejects non-objects, missing or inherited fields, and invalid buffer types", () => {
+      const valid = encodeOutputBatch([], 0);
+      expect(isEngineOutputBatchPayload(null)).toBe(false);
+      expect(isEngineOutputBatchPayload(undefined)).toBe(false);
+      expect(isEngineOutputBatchPayload([])).toBe(false);
+      expect(isEngineOutputBatchPayload(valid.buffer)).toBe(false);
+      expect(
+        isEngineOutputBatchPayload({
+          buffer: new Uint8Array(valid.buffer),
+          byteLength: valid.byteLength,
+          count: valid.count,
+        })
+      ).toBe(false);
+      expect(
+        isEngineOutputBatchPayload({
+          buffer: { byteLength: 16 },
+          byteLength: 16,
+          count: 0,
+        })
+      ).toBe(false);
+
+      const inherited = Object.create(valid);
+      expect(isEngineOutputBatchPayload(inherited)).toBe(false);
+    });
+
+    it("rejects detached buffers, out-of-range counts, and invalid headers", () => {
+      const valid = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "x",
+            timestampMs: 10,
+            type: "log",
+          },
+        ],
+        10
+      );
+
+      // Invalid byteLength / count values
+      expect(
+        isEngineOutputBatchPayload({
+          ...valid,
+          byteLength: valid.buffer.byteLength + 1,
+        })
+      ).toBe(false);
+      expect(isEngineOutputBatchPayload({ ...valid, byteLength: -1 })).toBe(
+        false
+      );
+      expect(isEngineOutputBatchPayload({ ...valid, byteLength: 16.5 })).toBe(
+        false
+      );
+      expect(
+        isEngineOutputBatchPayload({ ...valid, byteLength: Number.NaN })
+      ).toBe(false);
+      expect(
+        isEngineOutputBatchPayload({
+          ...valid,
+          byteLength: Number.POSITIVE_INFINITY,
+        })
+      ).toBe(false);
+      expect(isEngineOutputBatchPayload({ ...valid, count: -1 })).toBe(false);
+      expect(isEngineOutputBatchPayload({ ...valid, count: 1.5 })).toBe(false);
+      expect(isEngineOutputBatchPayload({ ...valid, count: 2 })).toBe(false);
+      expect(isEngineOutputBatchPayload({ ...valid, count: 1000 })).toBe(false);
+
+      // Corrupt magic, version, flags, and baseTimestampMs
+      for (const patch of [
+        (bytes: Uint8Array, _view: DataView) => {
+          bytes[0] = 0x00;
+        },
+        (bytes: Uint8Array, _view: DataView) => {
+          bytes[2] = 9;
+        },
+        (bytes: Uint8Array, _view: DataView) => {
+          bytes[3] = 1;
+        },
+        (_bytes: Uint8Array, view: DataView) => {
+          view.setFloat64(8, Number.POSITIVE_INFINITY, true);
+        },
+      ]) {
+        const copy = new Uint8Array(valid.buffer).slice();
+        patch(copy, new DataView(copy.buffer));
+        expect(
+          isEngineOutputBatchPayload({
+            buffer: copy.buffer,
+            byteLength: valid.byteLength,
+            count: valid.count,
+          })
+        ).toBe(false);
+      }
+
+      // Detached ArrayBuffer
+      const detachable = new ArrayBuffer(16);
+      new Uint8Array(detachable).set(
+        new Uint8Array(encodeOutputBatch([], 0).buffer)
+      );
+      detachable.transfer();
+      expect(
+        isEngineOutputBatchPayload({
+          buffer: detachable,
+          byteLength: 16,
+          count: 0,
+        })
+      ).toBe(false);
+    });
+
+    it("exports EngineMethod.OutputBatch, maxOutputMemory, and notification contract types", () => {
+      expect(EngineMethod.OutputBatch).toBe("ENGINE.OUTPUT_BATCH");
+      expectTypeOf<EngineInitParams["maxOutputMemory"]>().toEqualTypeOf<
+        number | undefined
+      >();
+      expectTypeOf<EngineInitParams["maxOutputRate"]>().toEqualTypeOf<
+        number | undefined
+      >();
+      expectTypeOf<
+        EngineToHostNotifications[typeof EngineMethod.OutputBatch]
+      >().toEqualTypeOf<EngineOutputBatchPayload>();
     });
   });
 

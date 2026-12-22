@@ -55,7 +55,7 @@ export interface RpcTransport {
   /**
    * Dispatches an outgoing message to the peer.
    */
-  postMessage: (message: unknown) => void;
+  postMessage: (message: unknown, transfer?: Transferable[]) => void;
 
   /**
    * Optional cleanup callback to terminate or dispose transport resources.

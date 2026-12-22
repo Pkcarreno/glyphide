@@ -24,6 +24,26 @@ describe("WorkerTransport", () => {
     transport.postMessage({ hello: "world" });
 
     expect(mockWorker.postMessage).toHaveBeenCalledWith({ hello: "world" });
+
+    transport.postMessage({ empty: true }, []);
+    expect(mockWorker.postMessage).toHaveBeenLastCalledWith({ empty: true });
+  });
+
+  it("forwards non-empty transfer lists to worker.postMessage", () => {
+    const mockWorker = {
+      onmessage: null as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      terminate: vi.fn(),
+    } as unknown as Worker;
+
+    const transport = createWorkerTransport(mockWorker);
+    const buffer = new ArrayBuffer(16);
+    const message = { buffer };
+    const transfer: Transferable[] = [buffer];
+
+    transport.postMessage(message, transfer);
+
+    expect(mockWorker.postMessage).toHaveBeenCalledWith(message, transfer);
   });
 
   it("routes incoming worker messages to subscribed listeners and supports cleanup", () => {
@@ -151,6 +171,53 @@ describe("DirectTransport", () => {
         params: { data: "test", type: "log" },
       },
     });
+  });
+
+  it("passes ArrayBuffer payloads directly in-process without detaching or cloning", async () => {
+    let capturedOnNotification!: (
+      method: string,
+      params?: unknown,
+      transfer?: Transferable[]
+    ) => void;
+    const adapter: DirectTransportAdapter = {
+      handleMessage: vi.fn(),
+      setup(_sendResponse, onNotification) {
+        capturedOnNotification = onNotification;
+      },
+    };
+
+    const transport = createDirectTransport(adapter);
+    const listener = vi.fn();
+    transport.on(listener);
+
+    const requestBuffer = new ArrayBuffer(16);
+    transport.postMessage(
+      { buffer: requestBuffer, id: 1, jsonrpc: "2.0", method: "test" },
+      [requestBuffer]
+    );
+    await Promise.resolve();
+
+    expect(requestBuffer.byteLength).toBe(16);
+    expect(adapter.handleMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ buffer: requestBuffer })
+    );
+    const receivedRequest = (adapter.handleMessage as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0] as { buffer: ArrayBuffer };
+    expect(receivedRequest.buffer).toBe(requestBuffer);
+
+    const batchBuffer = new ArrayBuffer(24);
+    capturedOnNotification(
+      "ENGINE.OUTPUT_BATCH",
+      { buffer: batchBuffer, byteLength: 24, count: 0 },
+      [batchBuffer]
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(batchBuffer.byteLength).toBe(24);
+    const receivedEvent = listener.mock.calls[0][0] as {
+      data: { params: { buffer: ArrayBuffer } };
+    };
+    expect(receivedEvent.data.params.buffer).toBe(batchBuffer);
   });
 
   it("routes adapter input requests to subscribed listeners", async () => {
