@@ -217,12 +217,12 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
     await clickRunAndWait(page);
 
     await expect(
-      getOutputSection(page).getByText('"flood-0"', { exact: true })
+      getOutputSection(page).getByText('"flood-1999"', { exact: true })
     ).toBeVisible();
 
     await clickClearOutput(page);
     await expect(
-      getOutputSection(page).getByText('"flood-0"', { exact: true })
+      getOutputSection(page).getByText('"flood-1999"', { exact: true })
     ).toBeHidden();
 
     const snapshot = errors.getSnapshot();

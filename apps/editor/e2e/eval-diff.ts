@@ -248,6 +248,52 @@ function evaluateTimingEntry(
   });
 }
 
+function formatBytes(bytes: number): string {
+  if (Math.abs(bytes) >= 1_000_000) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} kB`;
+}
+
+function evaluateBytesEntry(
+  metric: string,
+  baseVal: number,
+  candVal: number,
+  out: DiffEvaluation
+): void {
+  const absDelta = candVal - baseVal;
+  let status: DiffStatus = "OK";
+  if (candVal > baseVal * 1.25 && absDelta > 2_000_000) {
+    status = "REGRESS";
+    out.failures.push(
+      `${metric}: bytes regressed ${formatBytes(baseVal)} -> ${formatBytes(candVal)} (${formatPercent(baseVal, candVal)})`
+    );
+  } else if (candVal < baseVal * 0.75 && baseVal - candVal > 2_000_000) {
+    status = "IMPROVED";
+  }
+
+  out.rows.push({
+    baseline: formatBytes(baseVal),
+    candidate: formatBytes(candVal),
+    delta: `${absDelta >= 0 ? "+" : ""}${formatBytes(absDelta)} (${formatPercent(baseVal, candVal)})`,
+    metric,
+    status,
+  });
+}
+
+function formatCandidateMetricValue(key: string, value: number): string {
+  if (key.endsWith("Bytes")) {
+    return formatBytes(value);
+  }
+  if (key.endsWith("LoafCount")) {
+    return String(value);
+  }
+  if (key === "cls") {
+    return value.toFixed(3);
+  }
+  return `${value.toFixed(1)} ms`;
+}
+
 function evaluateBrowserEntry(
   key: string,
   baseSummary: MetricSummary | undefined,
@@ -255,6 +301,16 @@ function evaluateBrowserEntry(
   out: DiffEvaluation
 ): void {
   const metric = `browser.${key}`;
+  if (!baseSummary && candSummary) {
+    out.rows.push({
+      baseline: "-",
+      candidate: formatCandidateMetricValue(key, candSummary.median),
+      delta: "new",
+      metric,
+      status: "NEW",
+    });
+    return;
+  }
   if (!(baseSummary && candSummary)) {
     out.rows.push({
       baseline: baseSummary ? String(baseSummary.median) : "-",
@@ -276,6 +332,11 @@ function evaluateBrowserEntry(
 
   if (key.endsWith("LoafCount")) {
     evaluateLoafEntry(metric, baseVal, candVal, out);
+    return;
+  }
+
+  if (key.endsWith("Bytes")) {
+    evaluateBytesEntry(metric, baseVal, candVal, out);
     return;
   }
 

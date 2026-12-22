@@ -34,6 +34,8 @@ interface ConsoleMessageProps
   class?: string;
   /** Plain text message. Required when `children` is not provided. */
   message?: string;
+  /** Number of consecutive identical records folded into this row. */
+  repeatCount?: number;
 }
 
 /**
@@ -45,7 +47,14 @@ interface ConsoleMessageProps
  * precedence over `message`.
  */
 function ConsoleMessage(props: ParentProps<ConsoleMessageProps>) {
-  const rest = omit(props, "type", "message", "children", "class");
+  const rest = omit(
+    props,
+    "type",
+    "message",
+    "repeatCount",
+    "children",
+    "class"
+  );
   const resolved = children(() => props.children);
 
   return (
@@ -53,6 +62,12 @@ function ConsoleMessage(props: ParentProps<ConsoleMessageProps>) {
       class={cn(consoleMessageVariants({ type: props.type }), props.class)}
       {...rest}
     >
+      <Show when={(props.repeatCount ?? 1) > 1}>
+        <span class="bg-surface-variant text-on-surface-variant mr-1.5 inline-flex shrink-0 items-center rounded-sm px-1 text-xs font-medium tabular-nums select-none">
+          <span aria-hidden="true">(×{props.repeatCount})</span>
+          <span class="sr-only">Repeated {props.repeatCount} times</span>
+        </span>
+      </Show>
       <Show fallback={props.message} when={hasResolvedChildren(resolved)}>
         {resolved()}
       </Show>

@@ -1,20 +1,79 @@
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
+import { OutputTypeCode } from "@glyphide/rpc-protocol/output-batch";
 import { fireEvent, render } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConsoleVariant } from "../../core/engine/output-formatter.ts";
+import type { OutputRowResult } from "../../core/models/output.ts";
 import { ConsolePane } from "./ConsolePane.tsx";
 
+interface MockEntryInput {
+  data: unknown;
+  id: number | string;
+  repeatCount?: number;
+  status?: "loading" | "ready";
+  type: string;
+}
+
 const clearEntriesMock = vi.fn();
-const [entries, setEntries] = createSignal<
-  { id: string; type: string; data: unknown }[]
->([]);
+let mockRows: MockEntryInput[] = [];
+let mockGeneration = 0;
+const [mockRowCount, setMockRowCount] = createSignal(0);
+const [mockVersion, setMockVersion] = createSignal(0);
+const [mockPageReadyVersion, setMockPageReadyVersion] = createSignal(0);
 const [stats, setStats] = createSignal({
   evictedEntries: 0,
   maxMemoryBytes: 64 * 1024 * 1024,
   retainedEntries: 0,
   usedBytes: 0,
 });
+
+function resolveTypeCode(type: string): number {
+  switch (type) {
+    case "log":
+      return OutputTypeCode.Log;
+    case "warn":
+      return OutputTypeCode.Warn;
+    case "error":
+      return OutputTypeCode.Error;
+    case "info":
+      return OutputTypeCode.Info;
+    case "debug":
+      return OutputTypeCode.Debug;
+    case "table":
+      return OutputTypeCode.Table;
+    case "group":
+      return OutputTypeCode.Group;
+    case "groupCollapsed":
+      return OutputTypeCode.GroupCollapsed;
+    case "groupEnd":
+      return OutputTypeCode.GroupEnd;
+    case "system":
+      return OutputTypeCode.System;
+    default:
+      return OutputTypeCode.Custom;
+  }
+}
+
+function getNumericRowId(index: number): number {
+  const row = mockRows[index];
+  if (!row) {
+    return -1;
+  }
+  return typeof row.id === "number" ? row.id : index;
+}
+
+function setEntries(nextEntries: MockEntryInput[]): void {
+  if (nextEntries.length === 0 && mockRows.length > 0) {
+    mockGeneration += 1;
+  }
+  mockRows = nextEntries.map((entry, index) => ({
+    ...entry,
+    id: typeof entry.id === "number" ? entry.id : index,
+  }));
+  setMockRowCount(mockRows.length);
+  setMockVersion((prev) => prev + 1);
+}
 
 /** Minimal formatter mock for QuickJS-style engines. */
 const quickjsFormatter = {
@@ -46,7 +105,38 @@ vi.mock("../../core/context", () => ({
         outputFormatter: id === "quickjs" ? quickjsFormatter : undefined,
       }),
     },
-    output: { clearEntries: clearEntriesMock, entries, stats },
+    output: {
+      clearEntries: clearEntriesMock,
+      getGeneration: () => mockGeneration,
+      getRowId: getNumericRowId,
+      getRowRepeatCount: (index: number) => mockRows[index]?.repeatCount ?? 0,
+      getRowTypeCode: (index: number) => {
+        const row = mockRows[index];
+        return row ? resolveTypeCode(row.type) : -1;
+      },
+      pageReadyVersion: mockPageReadyVersion,
+      readRow: (index: number): OutputRowResult | undefined => {
+        const row = mockRows[index];
+        if (!row) {
+          return undefined;
+        }
+        const id = getNumericRowId(index);
+        if (row.status === "loading") {
+          return { id, status: "loading" };
+        }
+        return {
+          data: row.data,
+          id,
+          repeatCount: row.repeatCount ?? 1,
+          status: "ready",
+          timestamp: id * 10,
+          type: row.type,
+        };
+      },
+      rowCount: mockRowCount,
+      stats,
+      version: mockVersion,
+    },
   }),
 }));
 
@@ -55,6 +145,11 @@ const OMITTED_LOGS_PATTERN = /omitted/iu;
 describe("ConsolePane", () => {
   beforeEach(() => {
     clearEntriesMock.mockClear();
+    mockGeneration += 1;
+    mockRows = [];
+    setMockRowCount(0);
+    setMockVersion((prev) => prev + 1);
+    setMockPageReadyVersion(0);
     setStats({
       evictedEntries: 0,
       maxMemoryBytes: 64 * 1024 * 1024,
@@ -75,7 +170,7 @@ describe("ConsolePane", () => {
     expect(queryByText(OMITTED_LOGS_PATTERN)).toBeNull();
   });
 
-  it("when evictedEntries > 0, renders omitted counter in header", () => {
+  it("when evictedEntries > 0, renders omitted counter in header with retained lines and memory tooltip", () => {
     setEntries([]);
     setStats({
       evictedEntries: 1200,
@@ -84,7 +179,12 @@ describe("ConsolePane", () => {
       usedBytes: 1024 * 1024,
     });
     const { getByText } = render(() => <ConsolePane />);
-    expect(getByText("(1.2k omitted)")).toBeTruthy();
+    const badge = getByText("(1.2k omitted)");
+    expect(badge).toBeTruthy();
+
+    fireEvent.mouseEnter(badge.parentElement as HTMLElement);
+    flush();
+    expect(document.body.textContent).toContain("500 lines · 1.0 MB / 64.0 MB");
   });
 
   it("renders a Clear button and calls clearEntries on click", () => {
@@ -105,23 +205,22 @@ describe("ConsolePane", () => {
 
   it("renders a plain string entry as text", () => {
     setEntries([
-      { data: "Server running at http://localhost:3000", id: "1", type: "log" },
+      { data: "Server running at http://localhost:3000", id: 1, type: "log" },
     ]);
     const { getByText } = render(() => <ConsolePane />);
     expect(getByText("Server running at http://localhost:3000")).toBeTruthy();
   });
 
   it("system entry renders with system styling (bypasses engine formatter)", () => {
-    setEntries([{ data: "Engine ready.", id: "2", type: "system" }]);
+    setEntries([{ data: "Engine ready.", id: 2, type: "system" }]);
     const { getByText } = render(() => <ConsolePane />);
     const messageElement = getByText("Engine ready.");
-    // system variant adds italic class via CVA
     expect(messageElement.className).toContain("italic");
   });
 
   it("system error entry renders with error styling (bypasses engine formatter)", () => {
     setEntries([
-      { data: "ReferenceError: x is not defined", id: "3", type: "error" },
+      { data: "ReferenceError: x is not defined", id: 3, type: "error" },
     ]);
     const { getByText } = render(() => <ConsolePane />);
     const messageElement = getByText("ReferenceError: x is not defined");
@@ -132,12 +231,11 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ message: "Engine error", name: "TypeError", type: "error" }],
-        id: "3.5",
+        id: 4,
         type: "error",
       },
     ]);
     const { container } = render(() => <ConsolePane />);
-    // ConsoleTokenView should render the Error token
     expect(container.textContent).toContain("TypeError");
     expect(container.textContent).toContain("Engine error");
   });
@@ -146,18 +244,16 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ type: "number", value: 42 }],
-        id: "4",
+        id: 5,
         type: "log",
       },
     ]);
     const { container } = render(() => <ConsolePane />);
-    // ConsoleTokenView renders the number as its string value
     expect(container.textContent).toContain("42");
   });
 
   it("unknown output type falls back to log variant (no crash)", () => {
-    setEntries([{ data: "some debug info", id: "5", type: "unknown-type" }]);
-    // QuickJS formatter falls through to defaultFormat for unknown types
+    setEntries([{ data: "some debug info", id: 6, type: "unknown-type" }]);
     const { getByText } = render(() => <ConsolePane />);
     expect(getByText("some debug info")).toBeTruthy();
   });
@@ -166,49 +262,76 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ elements: [], length: 0, type: "array" }],
-        id: "5.5",
+        id: 7,
         type: "table",
       },
     ]);
     const { container } = render(() => <ConsolePane />);
-    // ConsoleTableView renders a table element
     expect(container.querySelector("table")).toBeDefined();
   });
 
   it("renders multiple entries", () => {
     setEntries([
-      { data: "first", id: "6", type: "log" },
-      { data: "second", id: "7", type: "warn" },
+      { data: "first", id: 8, type: "log" },
+      { data: "second", id: 9, type: "warn" },
     ]);
     const { getByText } = render(() => <ConsolePane />);
     expect(getByText("first")).toBeTruthy();
     expect(getByText("second")).toBeTruthy();
   });
 
+  it("renders (×N) repeat badges for folded rows and updates them reactively", () => {
+    setEntries([
+      { data: "single", id: 10, repeatCount: 1, type: "log" },
+      { data: "ping", id: 11, repeatCount: 3, type: "log" },
+    ]);
+    const { getByText, queryByText } = render(() => <ConsolePane />);
+
+    expect(queryByText("(×1)")).toBeNull();
+    expect(getByText("(×3)")).toBeTruthy();
+
+    mockRows[1] = { ...mockRows[1], repeatCount: 9 };
+    setMockVersion((prev) => prev + 1);
+    flush();
+
+    expect(getByText("(×9)")).toBeTruthy();
+    expect(queryByText("(×3)")).toBeNull();
+  });
+
+  it("renders a fixed 24 px placeholder for cold compressed rows and replaces it when decompressed", () => {
+    setEntries([{ data: "warm-line", id: 12, status: "loading", type: "log" }]);
+    const { container, getByText } = render(() => <ConsolePane />);
+
+    const placeholder = container.querySelector('[data-row-status="loading"]');
+    expect(placeholder).not.toBeNull();
+    expect(placeholder?.getAttribute("aria-busy")).toBe("true");
+    expect(placeholder?.className).toContain("h-6");
+
+    mockRows[0] = { data: "warm-line", id: 12, status: "ready", type: "log" };
+    setMockPageReadyVersion((prev) => prev + 1);
+    flush();
+
+    expect(container.querySelector('[data-row-status="loading"]')).toBeNull();
+    expect(getByText("warm-line")).toBeTruthy();
+  });
+
   it("renders group and groupCollapsed nodes correctly", () => {
     setEntries([
-      { data: [{ type: "string", value: "My Group" }], id: "8", type: "group" },
-      { data: "Inside group", id: "9", type: "log" },
-      { data: undefined, id: "10", type: "groupEnd" },
+      { data: [{ type: "string", value: "My Group" }], id: 13, type: "group" },
+      { data: "Inside group", id: 14, type: "log" },
+      { data: undefined, id: 15, type: "groupEnd" },
       {
         data: [{ type: "string", value: "Hidden Group" }],
-        id: "11",
+        id: 16,
         type: "groupCollapsed",
       },
-      { data: "Inside collapsed", id: "12", type: "log" },
+      { data: "Inside collapsed", id: 17, type: "log" },
     ]);
     const { container, getByText } = render(() => <ConsolePane />);
 
-    // Group label visible
     expect(getByText("My Group")).toBeTruthy();
-
-    // Inside group log visible because defaultExpanded is true for "group"
     expect(getByText("Inside group")).toBeTruthy();
-
-    // Collapsed group label visible
     expect(getByText("Hidden Group")).toBeTruthy();
-
-    // Inside collapsed log NOT visible because defaultExpanded is false for "groupCollapsed"
     expect(container.textContent).not.toContain("Inside collapsed");
   });
 
@@ -216,11 +339,11 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ type: "string", value: "Toggle Group" }],
-        id: "20",
+        id: 20,
         type: "group",
       },
-      { data: "Child inside group", id: "21", type: "log" },
-      { data: undefined, id: "22", type: "groupEnd" },
+      { data: "Child inside group", id: 21, type: "log" },
+      { data: undefined, id: 22, type: "groupEnd" },
       {
         data: [
           {
@@ -229,7 +352,7 @@ describe("ConsolePane", () => {
             type: "object",
           },
         ],
-        id: "23",
+        id: 23,
         type: "log",
       },
     ]);
@@ -266,10 +389,10 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ type: "string", value: "Reset Group" }],
-        id: "30",
+        id: 30,
         type: "group",
       },
-      { data: "Child inside reset group", id: "31", type: "log" },
+      { data: "Child inside reset group", id: 31, type: "log" },
     ]);
     const { container, getByText } = render(() => <ConsolePane />);
 
@@ -287,7 +410,6 @@ describe("ConsolePane", () => {
   });
 
   it("protects message render items with an error boundary falling back to raw string rendering", () => {
-    // Suppress console.error in test runner for expected error boundary test
     const consoleErrorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => {
@@ -303,17 +425,17 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: "Normal previous message",
-        id: "13",
+        id: 40,
         type: "log",
       },
       {
         data: [corruptToken],
-        id: "14",
+        id: 41,
         type: "log",
       },
       {
         data: "Normal next message",
-        id: "15",
+        id: 42,
         type: "log",
       },
     ]);
@@ -337,12 +459,12 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ type: "string", value: "Scoped Group" }],
-        id: "scope-group",
+        id: 50,
         type: "group",
       },
       {
         data: [sharedObjectToken],
-        id: "scope-test-1",
+        id: 51,
         type: "log",
       },
     ]);
@@ -372,7 +494,6 @@ describe("ConsolePane", () => {
       paneOne.container.querySelector(`#${panelOneId}`)?.textContent
     ).toContain("scopedKey:");
 
-    // Collapse and re-expand the parent group in paneOne to unmount and remount the token row.
     const groupOneButton = paneOne.getByText("Scoped Group").closest("button");
     if (!groupOneButton) {
       throw new Error("Expected group toggle button in paneOne");
@@ -384,7 +505,6 @@ describe("ConsolePane", () => {
     const remountedButtonOne = getObjectExpander(paneOne.container);
     expect(remountedButtonOne?.getAttribute("aria-expanded")).toBe("true");
 
-    // paneTwo remains collapsed even though it renders the same token reference.
     expect(buttonTwo.getAttribute("aria-expanded")).toBe("false");
     const panelTwoId = buttonTwo.getAttribute("aria-controls");
     expect(paneTwo.container.querySelector(`#${panelTwoId}`)?.textContent).toBe(
@@ -396,10 +516,10 @@ describe("ConsolePane", () => {
     setEntries([
       {
         data: [{ type: "string", value: "Accessible Group" }],
-        id: "aria-group-1",
+        id: 60,
         type: "group",
       },
-      { data: "Inside accessible group", id: "aria-group-2", type: "log" },
+      { data: "Inside accessible group", id: 61, type: "log" },
     ]);
 
     const { getByText } = render(() => <ConsolePane />);
@@ -411,5 +531,99 @@ describe("ConsolePane", () => {
     expect(groupButton.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(groupButton);
     expect(groupButton.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("enables sticky autoTail that pauses on upward scroll and resumes at the bottom", () => {
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLDivElement.prototype,
+      "clientHeight"
+    );
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 240,
+    });
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    try {
+      setEntries(
+        Array.from({ length: 20 }, (_, index) => ({
+          data: `line-${index}`,
+          id: index,
+          type: "log",
+        }))
+      );
+      const { container } = render(() => <ConsolePane />);
+      const scrollContainer = container.querySelector(
+        ".overflow-y-auto"
+      ) as HTMLDivElement;
+
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(240);
+
+      // Pause autoTail by scrolling up.
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 100 } });
+      flush();
+      setEntries(
+        Array.from({ length: 30 }, (_, index) => ({
+          data: `line-${index}`,
+          id: index,
+          type: "log",
+        }))
+      );
+      flush();
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(100);
+
+      // Resume by scrolling back to bottom (30 * 24 - 240 = 480).
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 480 } });
+      flush();
+      setEntries(
+        Array.from({ length: 40 }, (_, index) => ({
+          data: `line-${index}`,
+          id: index,
+          type: "log",
+        }))
+      );
+      flush();
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(720);
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      if (originalClientHeight) {
+        Object.defineProperty(
+          HTMLDivElement.prototype,
+          "clientHeight",
+          originalClientHeight
+        );
+      } else {
+        Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+          configurable: true,
+          get: () => 0,
+        });
+      }
+    }
   });
 });
