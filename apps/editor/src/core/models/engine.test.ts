@@ -1,4 +1,11 @@
-import { EngineMethod } from "@glyphide/rpc-protocol/constants";
+import {
+  DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+  EngineMethod,
+} from "@glyphide/rpc-protocol/constants";
+import {
+  encodeOutputBatch,
+  OutputEncoding,
+} from "@glyphide/rpc-protocol/output-batch";
 import type { CanonicalState } from "@glyphide/url-migration/types";
 import { waitFor } from "@solidjs/testing-library";
 import { createEffect, createRoot, flush, isPending, resolve } from "solid-js";
@@ -1329,6 +1336,214 @@ describe("EngineModel transactional execution and optimistic state", () => {
 
     expect(runPostCount).toBe(1);
     expect(model.isRunning()).toBe(false);
+
+    model.dispose();
+  });
+});
+
+describe("EngineModel binary output batch and memory budget sync", () => {
+  let session: WorkspaceSession;
+  let output: ReturnType<typeof createOutputModel>;
+  let settings: ReturnType<typeof createSettingsModel>;
+  let registry: ReturnType<typeof createEngineRegistry>;
+
+  beforeEach(() => {
+    registry = createTestRegistry();
+    session = createWorkspaceSession({
+      engineRegistry: registry,
+      isDefaultCodeEnabled: () => false,
+      urlPersistence: createMockUrlPersistence(),
+    });
+    output = createOutputModel();
+    settings = createSettingsModel(createMockPersistence());
+    settings.updateSettings({ isClearOnRunEnabled: false });
+  });
+
+  function createBatchAndBudgetRegistry(
+    initHandler: (params: Record<string, unknown>) => Record<string, unknown>,
+    runHandler?: (
+      onMessage: (event: unknown) => void,
+      request: Record<string, unknown>
+    ) => void
+  ): ReturnType<typeof createEngineRegistry> {
+    return {
+      ...registry,
+      loadFactory: async () => () => {
+        const worker = {
+          onmessage: null as ((event: unknown) => void) | null,
+          postMessage(request: Record<string, unknown>) {
+            const onMessage = worker.onmessage;
+            if (!onMessage) {
+              return;
+            }
+            setTimeout(() => {
+              if (request.method === EngineMethod.Init) {
+                const params = (request.params ?? {}) as Record<
+                  string,
+                  unknown
+                >;
+                onMessage({
+                  data: {
+                    id: request.id,
+                    jsonrpc: "2.0",
+                    result: {
+                      id: "test",
+                      isInterruptible: true,
+                      isStateful: true,
+                      supportedLanguages: ["javascript"],
+                      timeout:
+                        typeof params.timeout === "number"
+                          ? params.timeout
+                          : 30_000,
+                      ...initHandler(params),
+                    },
+                  },
+                });
+              } else if (request.method === EngineMethod.Reset) {
+                onMessage({
+                  data: {
+                    id: request.id,
+                    jsonrpc: "2.0",
+                    result: { reset: true },
+                  },
+                });
+              } else if (request.method === EngineMethod.Run) {
+                runHandler?.(onMessage, request);
+                onMessage({
+                  data: {
+                    id: request.id,
+                    jsonrpc: "2.0",
+                    result: { executed: true },
+                  },
+                });
+              }
+            }, 0);
+          },
+          terminate: vi.fn(),
+        };
+        return worker as unknown as Worker;
+      },
+    };
+  }
+
+  it("routes ENGINE.OUTPUT_BATCH directly to output.appendBatch", async () => {
+    const appendBatchSpy = vi.spyOn(output, "appendBatch");
+    const batchRegistry = createBatchAndBudgetRegistry(
+      () => ({ maxOutputMemory: 32 * 1024 * 1024 }),
+      (onMessage) => {
+        const batch = encodeOutputBatch(
+          [
+            {
+              encoding: OutputEncoding.PlainUtf8Text,
+              text: "batched line",
+              timestampMs: 500,
+              type: "stdout",
+            },
+          ],
+          500
+        );
+        onMessage({
+          data: {
+            jsonrpc: "2.0",
+            method: EngineMethod.OutputBatch,
+            params: batch,
+          },
+        });
+      }
+    );
+
+    const model = createEngineModel({
+      output,
+      registry: batchRegistry,
+      session,
+      settings,
+    });
+    await resolve(() => model.engine());
+    session.setCode("console.log('batch')");
+    await model.executeCode();
+
+    expect(appendBatchSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(
+        output
+          .entries()
+          .some(
+            (entry) => entry.type === "stdout" && entry.data === "batched line"
+          )
+      ).toBe(true);
+    });
+
+    model.dispose();
+  });
+
+  it("syncs confirmed maxOutputMemory into output.setMaxMemoryBytes and evicts when shrunk", async () => {
+    const budgetRegistry = createBatchAndBudgetRegistry((params) => ({
+      maxOutputMemory:
+        typeof params.maxOutputMemory === "number"
+          ? params.maxOutputMemory
+          : 4 * 1024 * 1024,
+    }));
+
+    const model = createEngineModel({
+      output,
+      registry: budgetRegistry,
+      session,
+      settings,
+    });
+
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxOutputMemory).toBe(4 * 1024 * 1024);
+    expect(output.stats().maxMemoryBytes).toBe(4 * 1024 * 1024);
+
+    output.appendEntry("log", "a".repeat(300 * 1024));
+    output.appendEntry("log", "b".repeat(300 * 1024));
+    await waitFor(() => {
+      expect(output.rowCount()).toBeGreaterThanOrEqual(2);
+    });
+
+    await model.updateEngineConfig({ maxOutputMemory: 1024 });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxOutputMemory).toBe(1024);
+    expect(output.stats().maxMemoryBytes).toBe(1024);
+    expect(output.stats().usedBytes).toBeLessThanOrEqual(1024);
+    expect(output.stats().evictedEntries).toBeGreaterThan(0);
+
+    model.dispose();
+  });
+
+  it("resets output.setMaxMemoryBytes to default when switching to an engine omitting maxOutputMemory", async () => {
+    const mixedRegistry = createBatchAndBudgetRegistry((params) => {
+      if (params.language === "javascript") {
+        return { maxOutputMemory: 16 * 1024 * 1024 };
+      }
+      return {};
+    });
+
+    const model = createEngineModel({
+      output,
+      registry: mixedRegistry,
+      session,
+      settings,
+    });
+
+    await resolve(() => model.engine());
+    flush();
+    expect(output.stats().maxMemoryBytes).toBe(16 * 1024 * 1024);
+
+    model.selectEngineEntry({
+      engineId: "micropython",
+      label: "",
+      language: "python",
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxOutputMemory).toBeUndefined();
+    expect(output.stats().maxMemoryBytes).toBe(DEFAULT_MAX_OUTPUT_MEMORY_BYTES);
 
     model.dispose();
   });

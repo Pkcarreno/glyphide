@@ -10,9 +10,10 @@ const [entries, setEntries] = createSignal<
   { id: string; type: string; data: unknown }[]
 >([]);
 const [stats, setStats] = createSignal({
-  bufferDropped: 0,
-  totalDropped: 0,
-  workerDropped: 0,
+  evictedEntries: 0,
+  maxMemoryBytes: 64 * 1024 * 1024,
+  retainedEntries: 0,
+  usedBytes: 0,
 });
 
 /** Minimal formatter mock for QuickJS-style engines. */
@@ -54,7 +55,12 @@ const OMITTED_LOGS_PATTERN = /omitted/iu;
 describe("ConsolePane", () => {
   beforeEach(() => {
     clearEntriesMock.mockClear();
-    setStats({ bufferDropped: 0, totalDropped: 0, workerDropped: 0 });
+    setStats({
+      evictedEntries: 0,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 0,
+      usedBytes: 0,
+    });
   });
 
   it("when rendered, displays the Output header", () => {
@@ -63,15 +69,20 @@ describe("ConsolePane", () => {
     expect(getByText("Output")).toBeTruthy();
   });
 
-  it("when totalDropped is 0, does not render omitted count indicator", () => {
+  it("when evictedEntries is 0, does not render omitted count indicator", () => {
     setEntries([]);
     const { queryByText } = render(() => <ConsolePane />);
     expect(queryByText(OMITTED_LOGS_PATTERN)).toBeNull();
   });
 
-  it("when totalDropped > 0, renders omitted counter in header", () => {
+  it("when evictedEntries > 0, renders omitted counter in header", () => {
     setEntries([]);
-    setStats({ bufferDropped: 200, totalDropped: 1200, workerDropped: 1000 });
+    setStats({
+      evictedEntries: 1200,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 500,
+      usedBytes: 1024 * 1024,
+    });
     const { getByText } = render(() => <ConsolePane />);
     expect(getByText("(1.2k omitted)")).toBeTruthy();
   });

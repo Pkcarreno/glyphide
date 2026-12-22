@@ -54,16 +54,25 @@ describe("createEditorCommands", () => {
     };
 
     mockOutput = {
+      appendBatch: vi.fn(),
       appendEntry: vi.fn(),
       clearEntries: vi.fn(),
       dispose: vi.fn(),
       entries: vi.fn(() => []),
-      reportWorkerDropped: vi.fn(),
+      getRowId: vi.fn(() => -1),
+      getRowRepeatCount: vi.fn(() => 0),
+      getRowTypeCode: vi.fn(() => -1),
+      pageReadyVersion: vi.fn(() => 0),
+      readRow: vi.fn(() => undefined),
+      rowCount: vi.fn(() => 0),
+      setMaxMemoryBytes: vi.fn(),
       stats: vi.fn(() => ({
-        bufferDropped: 0,
-        totalDropped: 0,
-        workerDropped: 0,
+        evictedEntries: 0,
+        maxMemoryBytes: 64 * 1024 * 1024,
+        retainedEntries: 0,
+        usedBytes: 0,
       })),
+      version: vi.fn(() => 0),
     };
 
     mockOverlays = {

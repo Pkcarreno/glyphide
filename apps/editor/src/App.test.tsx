@@ -50,11 +50,11 @@ vi.mock("./core/context", () => ({
     output: {
       clearEntries: vi.fn(),
       entries: () => [],
-      reportWorkerDropped: vi.fn(),
       stats: () => ({
-        bufferDropped: 0,
-        totalDropped: 0,
-        workerDropped: 0,
+        evictedEntries: 0,
+        maxMemoryBytes: 64 * 1024 * 1024,
+        retainedEntries: 0,
+        usedBytes: 0,
       }),
     },
     overlays: {

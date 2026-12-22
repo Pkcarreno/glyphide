@@ -20,6 +20,12 @@ import { ConsoleGroupView } from "../molecules/ConsoleGroupView.tsx";
 import { ConsoleMessage } from "../molecules/ConsoleMessage.tsx";
 import { ConsoleTokenView } from "../molecules/ConsoleTokenView/ConsoleTokenView.tsx";
 
+const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / BYTES_PER_MEGABYTE).toFixed(1)} MB`;
+}
+
 type MessageVariant = Exclude<
   ConsoleVariant,
   "group" | "groupCollapsed" | "groupEnd"
@@ -84,6 +90,7 @@ function renderMessageContent(
 function ConsolePane(props: VoidProps<ConsolePaneProps>) {
   const rest = omit(props, "class");
   const core = useEditor();
+  const outputStats = core.output.stats;
 
   const projection = createConsoleProjection({
     entries: core.output.entries,
@@ -156,17 +163,17 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
           <h2 class="text-on-surface-variant text-section-header font-sans font-bold tracking-widest uppercase select-none">
             Output
           </h2>
-          <Show when={core.output.stats().totalDropped > 0}>
+          <Show when={outputStats().evictedEntries > 0}>
             <Tooltip
               as="span"
               class="inline-flex items-baseline"
-              meta={`${core.output.stats().workerDropped.toLocaleString()} rate limit / ${core.output.stats().bufferDropped.toLocaleString()} buffer limit`}
+              meta={`${outputStats().retainedEntries.toLocaleString()} retained entries · ${formatMegabytes(outputStats().usedBytes)} / ${formatMegabytes(outputStats().maxMemoryBytes)}`}
               position="bottom"
               tabindex={0}
-              text={`${core.output.stats().totalDropped.toLocaleString()} omitted log entries`}
+              text={`${outputStats().evictedEntries.toLocaleString()} omitted entries`}
             >
               <span class="text-on-surface-variant/70 text-section-header hover:text-on-surface cursor-help font-mono font-normal tracking-normal lowercase tabular-nums transition-colors select-none">
-                ({formatCompactCount(core.output.stats().totalDropped)} omitted)
+                ({formatCompactCount(outputStats().evictedEntries)} omitted)
               </span>
             </Tooltip>
           </Show>

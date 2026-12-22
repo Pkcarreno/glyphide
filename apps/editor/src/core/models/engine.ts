@@ -1,4 +1,5 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
+import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import type {
   EngineCapabilities,
   EngineInitParams,
@@ -102,6 +103,26 @@ export interface EngineModel {
 
 function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function buildConfirmedInitParams(
+  params: EngineInitParams,
+  result: { maxOutputMemory?: number; timeout: number }
+): EngineInitParams {
+  const confirmedMaxOutputMemory =
+    typeof result.maxOutputMemory === "number" &&
+    Number.isFinite(result.maxOutputMemory) &&
+    result.maxOutputMemory > 0
+      ? result.maxOutputMemory
+      : params.maxOutputMemory;
+  const confirmedInitParams: EngineInitParams = {
+    ...params,
+    timeout: result.timeout,
+  };
+  if (confirmedMaxOutputMemory !== undefined) {
+    confirmedInitParams.maxOutputMemory = confirmedMaxOutputMemory;
+  }
+  return confirmedInitParams;
 }
 
 function raceWithAbort<T>(
@@ -239,7 +260,10 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
 
         localOrchestrator = new EngineOrchestrator({
           createWorker: factory,
-          events: { onOutput: handleOutput },
+          events: {
+            onOutput: handleOutput,
+            onOutputBatch: deps.output.appendBatch,
+          },
         });
         registerOrchestrator(localOrchestrator);
 
@@ -264,7 +288,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
             supportedLanguages: result.supportedLanguages,
           },
           engineId: selectedEngineId,
-          initParams: { ...params, timeout: result.timeout },
+          initParams: buildConfirmedInitParams(params, result),
           language: selectedLanguage,
           orchestrator: localOrchestrator,
         };
@@ -361,6 +385,10 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
     createEffect(() => engine(), {
       effect: (resolvedEngine) => {
         if (resolvedEngine) {
+          deps.output.setMaxMemoryBytes(
+            resolvedEngine.initParams.maxOutputMemory ??
+              DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+          );
           deps.output.appendEntry("system", "Engine ready.");
         }
       },
