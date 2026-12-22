@@ -679,4 +679,239 @@ describe("VirtualList", () => {
       }
     }
   });
+
+  it("scrolls 1:1 on wheel above 10,000,000 px without row translateY churn or drift on append", () => {
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLDivElement.prototype,
+      "clientHeight"
+    );
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 480,
+    });
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    try {
+      const [count, setCount] = createSignal(2_000_000);
+      const { container } = render(() => (
+        <VirtualList
+          autoTail
+          class="virtual-list"
+          count={count()}
+          getItem={(index) => `Line ${index}`}
+          getKey={(index) => index}
+          itemHeight={24}
+          overscan={0}
+          renderItem={(item, index) => (
+            <div data-testid={`wheel-row-${index()}`}>{item}</div>
+          )}
+        />
+      ));
+
+      const scrollContainer = container.querySelector(
+        ".virtual-list"
+      ) as HTMLDivElement;
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(9_999_520);
+
+      const getFirstVisibleIndex = () => {
+        const node = container.querySelector('[data-testid^="wheel-row-"]');
+        return Number(
+          node?.getAttribute("data-testid")?.replace("wheel-row-", "")
+        );
+      };
+
+      expect(getFirstVisibleIndex()).toBe(1_999_980);
+      const anchoredTransformBefore = getRowWrapper(
+        container,
+        "wheel-row-1999990"
+      ).style.transform;
+
+      // Wheel up 120 px (5 rows at 24 px each).
+      fireEvent.wheel(scrollContainer, { deltaY: -120 });
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 9_999_400 } });
+      flush();
+
+      expect(getFirstVisibleIndex()).toBe(1_999_975);
+      expect(
+        getRowWrapper(container, "wheel-row-1999990").style.transform
+      ).toBe(anchoredTransformBefore);
+
+      // Streaming more rows while paused must not drift the viewport.
+      setCount(2_100_000);
+      flush();
+      flushRaf();
+      expect(getFirstVisibleIndex()).toBe(1_999_975);
+      expect(
+        getRowWrapper(container, "wheel-row-1999990").style.transform
+      ).toBe(anchoredTransformBefore);
+
+      // Scrollbar drag restores proportional scrubbing to row #0 and the new last row.
+      fireEvent.pointerDown(scrollContainer);
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 0 } });
+      flush();
+      expect(getFirstVisibleIndex()).toBe(0);
+
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 9_999_520 } });
+      flush();
+      expect(
+        container.querySelector('[data-testid="wheel-row-2099999"]')
+      ).not.toBeNull();
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      if (originalClientHeight) {
+        Object.defineProperty(
+          HTMLDivElement.prototype,
+          "clientHeight",
+          originalClientHeight
+        );
+      } else {
+        Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+          configurable: true,
+          get: () => 0,
+        });
+      }
+    }
+  });
+
+  it("detaches autoTail immediately on gentle upward wheel, avoids redundant ceiling writes, and does not snap back within 24 px", () => {
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLDivElement.prototype,
+      "clientHeight"
+    );
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 240,
+    });
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    try {
+      const [count, setCount] = createSignal(20);
+      const { container } = render(() => (
+        <VirtualList
+          autoTail
+          class="virtual-list"
+          count={count()}
+          getItem={(index) => `tail-${index}`}
+          getKey={(index) => index}
+          itemHeight={24}
+          overscan={0}
+          renderItem={(item) => <div>{item}</div>}
+        />
+      ));
+
+      const scrollContainer = container.querySelector(
+        ".virtual-list"
+      ) as HTMLDivElement;
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(240);
+
+      // Gentle upward wheel while an autoTail rAF is pending detaches before rAF runs.
+      setCount(30);
+      flush();
+      fireEvent.wheel(scrollContainer, { deltaY: -10 });
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(240);
+
+      // Gentle upward scroll staying within 24 px of bottom must not snap back on append.
+      setCount(20);
+      flush();
+      fireEvent.pointerDown(scrollContainer);
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 240 } });
+      flush();
+      fireEvent.wheel(scrollContainer, { deltaY: -10 });
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 230 } });
+      flush();
+      setCount(30);
+      flush();
+      flushRaf();
+      expect(scrollContainer.scrollTop).toBe(230);
+
+      // At the 10,000,000 px ceiling, streaming appends perform zero redundant scrollTop DOM writes.
+      setCount(2_000_000);
+      flush();
+      fireEvent.pointerDown(scrollContainer);
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 9_999_760 } });
+      flush();
+      flushRaf();
+
+      let scrollTopValue = scrollContainer.scrollTop;
+      const scrollTopSetter = vi.fn((nextValue: number) => {
+        scrollTopValue = nextValue;
+      });
+      Object.defineProperty(scrollContainer, "scrollTop", {
+        configurable: true,
+        get: () => scrollTopValue,
+        set: scrollTopSetter,
+      });
+
+      setCount(2_000_100);
+      flush();
+      flushRaf();
+      setCount(2_000_200);
+      flush();
+      flushRaf();
+      expect(scrollTopSetter).not.toHaveBeenCalled();
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      if (originalClientHeight) {
+        Object.defineProperty(
+          HTMLDivElement.prototype,
+          "clientHeight",
+          originalClientHeight
+        );
+      } else {
+        Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+          configurable: true,
+          get: () => 0,
+        });
+      }
+    }
+  });
 });

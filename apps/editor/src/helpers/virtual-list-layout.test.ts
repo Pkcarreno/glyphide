@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeScrollMapping,
   MAX_PHYSICAL_SCROLL_HEIGHT,
+  reanchorScaledScroll,
   SparseHeightIndex,
 } from "./virtual-list-layout.ts";
 
@@ -76,5 +77,94 @@ describe("computeScrollMapping", () => {
     expect(mapping.toPhysicalRowTop(1_999_999 * 24)).toBe(
       MAX_PHYSICAL_SCROLL_HEIGHT - 24
     );
+    expect(mapping.maxPhysicalScrollTop).toBe(MAX_PHYSICAL_SCROLL_HEIGHT - 480);
+    expect(mapping.maxLogicalScrollTop).toBe(totalLogicalHeight - 480);
+    expect(mapping.maxScrollOffset).toBe(
+      totalLogicalHeight - MAX_PHYSICAL_SCROLL_HEIGHT
+    );
+    expect(mapping.scrollOffset).toBe(
+      totalLogicalHeight - MAX_PHYSICAL_SCROLL_HEIGHT
+    );
+  });
+
+  it("scrolls 1:1 with constant row translateY when anchoredScrollOffset is provided", () => {
+    const totalLogicalHeight = 2_000_000 * 24;
+    const anchoredOffset = totalLogicalHeight - MAX_PHYSICAL_SCROLL_HEIGHT;
+
+    const atBottom = computeScrollMapping(
+      totalLogicalHeight,
+      480,
+      MAX_PHYSICAL_SCROLL_HEIGHT - 480,
+      anchoredOffset
+    );
+    const afterWheelUp = computeScrollMapping(
+      totalLogicalHeight,
+      480,
+      MAX_PHYSICAL_SCROLL_HEIGHT - 480 - 120,
+      anchoredOffset
+    );
+
+    expect(afterWheelUp.logicalScrollTop).toBe(atBottom.logicalScrollTop - 120);
+    expect(afterWheelUp.scrollOffset).toBe(anchoredOffset);
+    expect(afterWheelUp.toPhysicalRowTop(1_999_990 * 24)).toBe(
+      atBottom.toPhysicalRowTop(1_999_990 * 24)
+    );
+  });
+});
+
+describe("reanchorScaledScroll", () => {
+  const maxPhysical = MAX_PHYSICAL_SCROLL_HEIGHT - 480;
+  const maxLogical = 2_000_000 * 24 - 480;
+  const maxOffset = maxLogical - maxPhysical;
+
+  it("re-anchors downward into headroom when scrolling up at the physical top edge", () => {
+    expect(
+      reanchorScaledScroll(0, 5_000_000, maxPhysical, maxLogical, "up")
+    ).toEqual({
+      physicalScrollTop: 2_000_000,
+      scrollOffset: 3_000_000,
+    });
+    expect(
+      reanchorScaledScroll(0, 0, maxPhysical, maxLogical, "up")
+    ).toBeNull();
+  });
+
+  it("re-anchors upward into headroom when scrolling down at the physical bottom edge", () => {
+    expect(
+      reanchorScaledScroll(
+        maxPhysical,
+        30_000_000,
+        maxPhysical,
+        maxLogical,
+        "down"
+      )
+    ).toEqual({
+      physicalScrollTop: maxPhysical - 2_000_000,
+      scrollOffset: 32_000_000,
+    });
+    expect(
+      reanchorScaledScroll(
+        maxPhysical,
+        maxOffset,
+        maxPhysical,
+        maxLogical,
+        "down"
+      )
+    ).toBeNull();
+  });
+
+  it("returns null inside the interior scroll range", () => {
+    expect(
+      reanchorScaledScroll(5_000_000, 10_000_000, maxPhysical, maxLogical, "up")
+    ).toBeNull();
+    expect(
+      reanchorScaledScroll(
+        5_000_000,
+        10_000_000,
+        maxPhysical,
+        maxLogical,
+        "down"
+      )
+    ).toBeNull();
   });
 });
