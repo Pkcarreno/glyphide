@@ -24,7 +24,11 @@ export interface DirectTransportAdapter {
   handleMessage: (message: JsonRpcMessage) => void;
   setup: (
     sendResponse: (response: JsonRpcOkResponse | JsonRpcFailResponse) => void,
-    onNotification: (method: string, params?: unknown) => void,
+    onNotification: (
+      method: string,
+      params?: unknown,
+      transfer?: Transferable[]
+    ) => void,
     sendRequest?: (method: string, id: JsonRpcId, params?: unknown) => void
   ) => void;
 }
@@ -63,7 +67,7 @@ export class DirectTransport implements RpcTransport {
           this.#emit(response);
         });
       },
-      (method, params) => {
+      (method, params, _transfer) => {
         scheduleTask(() => {
           this.#emit({
             jsonrpc: "2.0",
@@ -92,7 +96,7 @@ export class DirectTransport implements RpcTransport {
     };
   }
 
-  postMessage(message: unknown): void {
+  postMessage(message: unknown, _transfer?: Transferable[]): void {
     queueMicrotask(() => {
       if (!this.#isDisposed) {
         this.#adapter.handleMessage(message as JsonRpcMessage);

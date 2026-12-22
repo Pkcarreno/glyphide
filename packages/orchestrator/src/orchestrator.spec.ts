@@ -3,14 +3,24 @@
  */
 
 import { EngineMethod } from "@glyphide/rpc-protocol/constants";
+import {
+  encodeOutputBatch,
+  OutputEncoding,
+} from "@glyphide/rpc-protocol/output-batch";
 import type {
+  EngineOutputBatchPayload,
   EngineOutputPayload,
   JsonRpcRequest,
 } from "@glyphide/rpc-protocol/types";
 import { describe, expect, it, vi } from "vitest";
 import { EngineOrchestrator } from "./orchestrator.ts";
 import { PromiseRegistry } from "./promise-registry.ts";
-import type { RpcTransport, RpcTransportMessageHandler } from "./transport.ts";
+import type {
+  DirectTransportAdapter,
+  RpcTransport,
+  RpcTransportMessageHandler,
+} from "./transport.ts";
+import { createDirectTransport } from "./transport.ts";
 
 function createTestTransport() {
   const listeners = new Set<RpcTransportMessageHandler>();
@@ -414,6 +424,274 @@ describe("EngineOrchestrator", () => {
       expect(received).toEqual([{ data: "hello", type: "stdout" }]);
 
       orchestrator.terminate();
+    });
+
+    it("routes valid ENGINE.OUTPUT_BATCH directly to onOutputBatch without decoding", async () => {
+      const seam = createTestTransport();
+      const onOutput = vi.fn();
+      const onOutputBatch = vi.fn();
+      const orchestrator = new EngineOrchestrator({
+        createTransport: () => seam.transport,
+        events: {
+          onOutput,
+          onOutputBatch,
+        },
+      });
+
+      const initPromise = orchestrator.init();
+      seam.deliver({
+        id: seam.posted[0].id,
+        jsonrpc: "2.0",
+        result: VALID_INIT_CAPABILITIES,
+      });
+      await initPromise;
+
+      const batch = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "direct",
+            timestampMs: 100,
+            type: "stdout",
+          },
+        ],
+        100
+      );
+
+      seam.deliver({
+        jsonrpc: "2.0",
+        method: EngineMethod.OutputBatch,
+        params: batch,
+      });
+
+      expect(onOutputBatch).toHaveBeenCalledTimes(1);
+      expect(onOutputBatch).toHaveBeenCalledWith(batch);
+      expect(onOutputBatch.mock.calls[0][0].buffer).toBe(batch.buffer);
+      expect(onOutput).not.toHaveBeenCalled();
+
+      orchestrator.terminate();
+    });
+
+    it("decodes mixed ENGINE.OUTPUT_BATCH records into onOutput when onOutputBatch is omitted", async () => {
+      const seam = createTestTransport();
+      const received: EngineOutputPayload[] = [];
+      const orchestrator = new EngineOrchestrator({
+        createTransport: () => seam.transport,
+        events: {
+          onOutput: (payload) => {
+            received.push(payload);
+          },
+        },
+      });
+
+      const initPromise = orchestrator.init();
+      seam.deliver({
+        id: seam.posted[0].id,
+        jsonrpc: "2.0",
+        result: VALID_INIT_CAPABILITIES,
+      });
+      await initPromise;
+
+      const batch = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "hello",
+            timestampMs: 10,
+            type: "stdout",
+          },
+          {
+            encoding: OutputEncoding.BinaryPrimitiveTokens,
+            timestampMs: 11,
+            type: "log",
+            values: ["count", 3],
+          },
+          {
+            encoding: OutputEncoding.RawQuickJsJsonTokens,
+            json: JSON.stringify([{ properties: {}, type: "object" }]),
+            timestampMs: 12,
+            type: "warn",
+          },
+        ],
+        10
+      );
+
+      seam.deliver({
+        jsonrpc: "2.0",
+        method: EngineMethod.OutputBatch,
+        params: batch,
+      });
+
+      expect(received).toEqual([
+        { data: "hello", type: "stdout" },
+        {
+          data: [
+            { type: "string", value: "count" },
+            { type: "number", value: 3 },
+          ],
+          type: "log",
+        },
+        { data: [{ properties: {}, type: "object" }], type: "warn" },
+      ]);
+
+      orchestrator.terminate();
+    });
+
+    it("drops malformed ENGINE.OUTPUT_BATCH headers and corrupt record bodies silently", async () => {
+      const seam = createTestTransport();
+      const onOutput = vi.fn();
+      const onOutputBatch = vi.fn();
+      const orchestrator = new EngineOrchestrator({
+        createTransport: () => seam.transport,
+        events: {
+          onOutput,
+          onOutputBatch,
+        },
+      });
+
+      const initPromise = orchestrator.init();
+      seam.deliver({
+        id: seam.posted[0].id,
+        jsonrpc: "2.0",
+        result: VALID_INIT_CAPABILITIES,
+      });
+      await initPromise;
+
+      seam.deliver({
+        jsonrpc: "2.0",
+        method: EngineMethod.OutputBatch,
+        params: { buffer: new ArrayBuffer(16), byteLength: 16, count: 1 },
+      });
+      expect(onOutputBatch).not.toHaveBeenCalled();
+
+      orchestrator.terminate();
+
+      // Fallback decoder must drop valid-header batches whose record body is corrupt
+      const fallbackSeam = createTestTransport();
+      const fallbackOutput = vi.fn();
+      const fallbackOrchestrator = new EngineOrchestrator({
+        createTransport: () => fallbackSeam.transport,
+        events: { onOutput: fallbackOutput },
+      });
+
+      const fallbackInit = fallbackOrchestrator.init();
+      fallbackSeam.deliver({
+        id: fallbackSeam.posted[0].id,
+        jsonrpc: "2.0",
+        result: VALID_INIT_CAPABILITIES,
+      });
+      await fallbackInit;
+
+      const corrupt = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "first",
+            timestampMs: 1,
+            type: "stdout",
+          },
+          {
+            encoding: OutputEncoding.RawQuickJsJsonTokens,
+            json: "[]",
+            timestampMs: 2,
+            type: "log",
+          },
+        ],
+        1
+      );
+      const corruptBytes = new Uint8Array(
+        corrupt.buffer,
+        0,
+        corrupt.byteLength
+      );
+      corruptBytes[corruptBytes.length - 1] = 0x7b; // '{' breaks JSON parsing
+
+      fallbackSeam.deliver({
+        jsonrpc: "2.0",
+        method: EngineMethod.OutputBatch,
+        params: corrupt,
+      });
+
+      expect(fallbackOutput).not.toHaveBeenCalled();
+      fallbackOrchestrator.terminate();
+    });
+
+    it("delivers ENGINE.OUTPUT_BATCH end-to-end through DirectTransport", async () => {
+      let notify!: (
+        method: string,
+        params?: unknown,
+        transfer?: Transferable[]
+      ) => void;
+      const adapter: DirectTransportAdapter = {
+        handleMessage(message) {
+          if (
+            "id" in message &&
+            "method" in message &&
+            message.method === EngineMethod.Init
+          ) {
+            sendReply({
+              id: message.id,
+              jsonrpc: "2.0",
+              result: VALID_INIT_CAPABILITIES,
+            });
+          }
+        },
+        setup(sendResponse, onNotification) {
+          sendReply = sendResponse;
+          notify = onNotification;
+        },
+      };
+      let sendReply!: (response: {
+        id: string | number | null;
+        jsonrpc: "2.0";
+        result: unknown;
+      }) => void;
+
+      const batches: EngineOutputBatchPayload[] = [];
+      const batchOrchestrator = new EngineOrchestrator({
+        createTransport: () => createDirectTransport(adapter),
+        events: {
+          onOutputBatch: (receivedBatch) => {
+            batches.push(receivedBatch);
+          },
+        },
+      });
+      await batchOrchestrator.init();
+
+      const batch = encodeOutputBatch(
+        [
+          {
+            encoding: OutputEncoding.PlainUtf8Text,
+            text: "in-process",
+            timestampMs: 10,
+            type: "stdout",
+          },
+        ],
+        10
+      );
+      notify(EngineMethod.OutputBatch, batch, [batch.buffer]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(batches).toHaveLength(1);
+      expect(batches[0].buffer).toBe(batch.buffer);
+      batchOrchestrator.terminate();
+
+      const decoded: EngineOutputPayload[] = [];
+      const fallbackOrchestrator = new EngineOrchestrator({
+        createTransport: () => createDirectTransport(adapter),
+        events: {
+          onOutput: (payload) => {
+            decoded.push(payload);
+          },
+        },
+      });
+      await fallbackOrchestrator.init();
+
+      notify(EngineMethod.OutputBatch, batch, [batch.buffer]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(decoded).toEqual([{ data: "in-process", type: "stdout" }]);
+      fallbackOrchestrator.terminate();
     });
 
     it("rejects init when engine result fails capability validation", async () => {

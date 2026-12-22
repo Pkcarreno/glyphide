@@ -34,7 +34,11 @@ export class WorkerTransport implements RpcTransport {
     };
   }
 
-  postMessage(message: unknown): void {
+  postMessage(message: unknown, transfer?: Transferable[]): void {
+    if (transfer && transfer.length > 0) {
+      this.#worker.postMessage(message, transfer);
+      return;
+    }
     this.#worker.postMessage(message);
   }
 

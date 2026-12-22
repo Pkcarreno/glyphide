@@ -54,6 +54,20 @@ export interface EngineOutputPayload {
 }
 
 /**
+ * Binary batch payload sent by engines via ENGINE.OUTPUT_BATCH notifications.
+ *
+ * @public
+ */
+export interface EngineOutputBatchPayload {
+  /** Backing buffer that stores the encoded batch bytes. */
+  buffer: ArrayBuffer;
+  /** Number of valid bytes starting at offset 0 of `buffer`. */
+  byteLength: number;
+  /** Number of encoded output records contained in the batch. */
+  count: number;
+}
+
+/**
  * Payload sent by the engine when it needs user input (e.g., Python's input()).
  * Delivered as the `params` of an ENGINE.INPUT_REQUEST JSON-RPC request.
  */
@@ -80,6 +94,8 @@ export interface EngineInputResult {
 export interface EngineInitParams {
   /** Language the engine should activate for this session. */
   language?: string;
+  /** Maximum byte budget for retained console output. */
+  maxOutputMemory?: number;
   /** Maximum number of log messages allowed per second. */
   maxOutputRate?: number;
   /** Maximum memory allowed for the engine runtime in bytes. */
@@ -208,6 +224,7 @@ export interface EngineToHostRequests {
  */
 export interface EngineToHostNotifications {
   [EngineMethod.Output]: EngineOutputPayload;
+  [EngineMethod.OutputBatch]: EngineOutputBatchPayload;
 }
 
 /**

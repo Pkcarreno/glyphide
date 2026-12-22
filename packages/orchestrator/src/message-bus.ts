@@ -129,6 +129,17 @@ export class MessageBus {
    */
   #handleMessage(event: { data: unknown }): void {
     const { data } = event;
+    if (typeof data !== "object" || data === null) {
+      return;
+    }
+
+    // Check notification shape first because output notifications dominate traffic.
+    if (!("id" in data)) {
+      if (isJsonRpcNotification(data)) {
+        this.#handlers.onNotification?.(data);
+      }
+      return;
+    }
 
     if (isJsonRpcOk(data)) {
       this.#handlers.onOk?.(data);
@@ -145,18 +156,10 @@ export class MessageBus {
       return;
     }
 
-    if (isJsonRpcNotification(data)) {
-      this.#handlers.onNotification?.(data);
-      return;
-    }
-
     // Malformed response envelope targeting a pending request:
     // contains an identifier and no method, but failed response validation.
     if (
-      typeof data === "object" &&
-      data !== null &&
       !("method" in data) &&
-      "id" in data &&
       (typeof (data as { id: unknown }).id === "string" ||
         typeof (data as { id: unknown }).id === "number" ||
         (data as { id: unknown }).id === null)

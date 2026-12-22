@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   isEngineCapabilities,
+  isEngineOutputBatchPayload,
   isEngineOutputPayload,
   isHostToEngineRequest,
   isJsonRpcFail,
@@ -95,6 +96,7 @@ describe("JSON-RPC guards property fuzzing", () => {
           isJsonRpcFail(value),
           isJsonRpcResponse(value),
           isHostToEngineRequest(value),
+          isEngineOutputBatchPayload(value),
           isEngineOutputPayload(value),
           isEngineCapabilities(value),
         ];
