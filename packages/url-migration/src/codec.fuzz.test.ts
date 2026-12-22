@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import { assert, integer, property, string } from "fast-check";
 import { describe, expect, it } from "vitest";
 import { decodePayload, encodePayload } from "./codec.ts";
 
@@ -15,9 +15,9 @@ function createIncompressibleText(seed: number, length: number): string {
 }
 
 describe("codec property fuzzing", () => {
-  it("round-trips arbitrary UTF-8 strings with URL-safe encoding", () => {
-    fc.assert(
-      fc.property(fc.string({ maxLength: 4000 }), (input) => {
+  it("round-trips arbitrary UTF-8 strings with URL-safe encoding", async () => {
+    await assert(
+      property(string({ maxLength: 4000 }), (input) => {
         const encoded = encodePayload(input);
         expect(encoded).not.toMatch(URL_UNSAFE_CHARS);
         expect(decodePayload(encoded)).toBe(input);
@@ -26,9 +26,9 @@ describe("codec property fuzzing", () => {
     );
   });
 
-  it("returns string or null without throwing on arbitrary decode input", () => {
-    fc.assert(
-      fc.property(fc.string({ maxLength: 2000 }), (corrupted) => {
+  it("returns string or null without throwing on arbitrary decode input", async () => {
+    await assert(
+      property(string({ maxLength: 2000 }), (corrupted) => {
         const result = decodePayload(corrupted);
         expect(result === null || typeof result === "string").toBe(true);
       }),
@@ -36,9 +36,9 @@ describe("codec property fuzzing", () => {
     );
   });
 
-  it("encodes large incompressible payloads without stack overflow", () => {
-    fc.assert(
-      fc.property(fc.integer({ max: 10_000, min: 1 }), (seed) => {
+  it("encodes large incompressible payloads without stack overflow", async () => {
+    await assert(
+      property(integer({ max: 10_000, min: 1 }), (seed) => {
         const largeInput = createIncompressibleText(seed, 200_000);
         const encoded = encodePayload(largeInput);
         expect(encoded).not.toMatch(URL_UNSAFE_CHARS);

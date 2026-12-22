@@ -42,6 +42,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["**/*.fuzz.test.ts"],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noFloatingPromises": "error"
+          }
+        }
+      }
     }
   ]
 }
