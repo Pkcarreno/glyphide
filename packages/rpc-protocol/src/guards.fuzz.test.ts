@@ -1,4 +1,14 @@
-import fc from "fast-check";
+import type { Arbitrary } from "fast-check";
+import {
+  anything,
+  array,
+  assert,
+  constantFrom,
+  oneof,
+  property,
+  string,
+  tuple,
+} from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   isEngineCapabilities,
@@ -33,10 +43,10 @@ const PROTOTYPE_KEYS = [
   "hasOwnProperty",
 ];
 
-function createAdversarialRecordArbitrary(): fc.Arbitrary<
+function createAdversarialRecordArbitrary(): Arbitrary<
   Record<string, unknown>
 > {
-  const keyArb = fc.constantFrom(
+  const keyArb = constantFrom(
     "jsonrpc",
     "id",
     "method",
@@ -52,14 +62,13 @@ function createAdversarialRecordArbitrary(): fc.Arbitrary<
     "supportedLanguages",
     ...PROTOTYPE_KEYS
   );
-  const valArb = fc.oneof(
-    fc.anything(),
-    fc.constantFrom(...ADVERSARIAL_VALUES),
-    fc.constantFrom("2.0", "ENGINE.INIT", "ENGINE.RUN", "ENGINE.RESET")
+  const valArb = oneof(
+    anything(),
+    constantFrom(...ADVERSARIAL_VALUES),
+    constantFrom("2.0", "ENGINE.INIT", "ENGINE.RUN", "ENGINE.RESET")
   );
-  return fc
-    .array(fc.tuple(keyArb, valArb), { maxLength: 8, minLength: 0 })
-    .map((entries) => {
+  return array(tuple(keyArb, valArb), { maxLength: 8, minLength: 0 }).map(
+    (entries) => {
       const record: Record<string, unknown> = {};
       for (const [key, value] of entries) {
         Object.defineProperty(record, key, {
@@ -70,13 +79,14 @@ function createAdversarialRecordArbitrary(): fc.Arbitrary<
         });
       }
       return record;
-    });
+    }
+  );
 }
 
 describe("JSON-RPC guards property fuzzing", () => {
-  it("returns booleans without throwing for arbitrary unknown values", () => {
-    fc.assert(
-      fc.property(fc.anything(), (value) => {
+  it("returns booleans without throwing for arbitrary unknown values", async () => {
+    await assert(
+      property(anything(), (value) => {
         const results = [
           isJsonRpcMessage(value),
           isJsonRpcRequest(value),
@@ -97,9 +107,9 @@ describe("JSON-RPC guards property fuzzing", () => {
     );
   });
 
-  it("enforces mutual exclusivity invariants under adversarial object payloads", () => {
-    fc.assert(
-      fc.property(createAdversarialRecordArbitrary(), (payload) => {
+  it("enforces mutual exclusivity invariants under adversarial object payloads", async () => {
+    await assert(
+      property(createAdversarialRecordArbitrary(), (payload) => {
         const isOk = isJsonRpcOk(payload);
         const isFail = isJsonRpcFail(payload);
         const isRequest = isJsonRpcRequest(payload);
@@ -115,21 +125,17 @@ describe("JSON-RPC guards property fuzzing", () => {
     );
   });
 
-  it("rejects prototype-inherited jsonrpc or payload properties", () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom("2.0", "1.0"),
-        fc.string(),
-        (version, method) => {
-          const proto = { id: 1, jsonrpc: version, method, type: "log" };
-          const derived = Object.create(proto) as Record<string, unknown>;
+  it("rejects prototype-inherited jsonrpc or payload properties", async () => {
+    await assert(
+      property(constantFrom("2.0", "1.0"), string(), (version, method) => {
+        const proto = { id: 1, jsonrpc: version, method, type: "log" };
+        const derived = Object.create(proto) as Record<string, unknown>;
 
-          expect(isJsonRpcMessage(derived)).toBe(false);
-          expect(isJsonRpcRequest(derived)).toBe(false);
-          expect(isJsonRpcNotification(derived)).toBe(false);
-          expect(isEngineOutputPayload(derived)).toBe(false);
-        }
-      ),
+        expect(isJsonRpcMessage(derived)).toBe(false);
+        expect(isJsonRpcRequest(derived)).toBe(false);
+        expect(isJsonRpcNotification(derived)).toBe(false);
+        expect(isEngineOutputPayload(derived)).toBe(false);
+      }),
       { numRuns: 50 }
     );
   });
