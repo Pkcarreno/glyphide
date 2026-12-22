@@ -257,25 +257,28 @@ function formatBytes(bytes: number): string {
 
 function evaluateBytesEntry(
   metric: string,
-  baseVal: number,
-  candVal: number,
-  out: DiffEvaluation
+  baselineValue: number,
+  candidateValue: number,
+  evaluation: DiffEvaluation
 ): void {
-  const absDelta = candVal - baseVal;
+  const absoluteDelta = candidateValue - baselineValue;
   let status: DiffStatus = "OK";
-  if (candVal > baseVal * 1.25 && absDelta > 2_000_000) {
+  if (candidateValue > baselineValue * 1.25 && absoluteDelta > 2_000_000) {
     status = "REGRESS";
-    out.failures.push(
-      `${metric}: bytes regressed ${formatBytes(baseVal)} -> ${formatBytes(candVal)} (${formatPercent(baseVal, candVal)})`
+    evaluation.failures.push(
+      `${metric}: bytes regressed ${formatBytes(baselineValue)} -> ${formatBytes(candidateValue)} (${formatPercent(baselineValue, candidateValue)})`
     );
-  } else if (candVal < baseVal * 0.75 && baseVal - candVal > 2_000_000) {
+  } else if (
+    candidateValue < baselineValue * 0.75 &&
+    baselineValue - candidateValue > 2_000_000
+  ) {
     status = "IMPROVED";
   }
 
-  out.rows.push({
-    baseline: formatBytes(baseVal),
-    candidate: formatBytes(candVal),
-    delta: `${absDelta >= 0 ? "+" : ""}${formatBytes(absDelta)} (${formatPercent(baseVal, candVal)})`,
+  evaluation.rows.push({
+    baseline: formatBytes(baselineValue),
+    candidate: formatBytes(candidateValue),
+    delta: `${absoluteDelta >= 0 ? "+" : ""}${formatBytes(absoluteDelta)} (${formatPercent(baselineValue, candidateValue)})`,
     metric,
     status,
   });

@@ -371,17 +371,17 @@ describe("createConsoleProjection", () => {
     let dispose!: () => void;
     const projection = createRoot((disposeRoot) => {
       dispose = disposeRoot;
-      const proj = createConsoleProjection({
+      const created = createConsoleProjection({
         formatter: () => formatter,
         output: mock.source,
       });
       createEffect(
-        () => proj.getVisibleItem(0),
+        () => created.getVisibleItem(0),
         (item) => {
           observed.push(item);
         }
       );
-      return proj;
+      return created;
     });
 
     flush();

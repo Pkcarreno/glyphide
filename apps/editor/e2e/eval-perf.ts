@@ -461,12 +461,13 @@ async function runSingleIteration(
       .waitFor({ state: "visible", timeout: 30_000 });
     const heapAfter50k = await sampleCdpMemory(cdp);
     await assertNoOmittedEntries(page, "stress50k");
-    const stress50kPerf = await readPerfSnapshot(page);
-    stress50kLoafCount = stress50kPerf.loafCount;
+    const stress50kSnapshot = await readPerfSnapshot(page);
+    stress50kLoafCount = stress50kSnapshot.loafCount;
     const stress50kMeasures = await readGlyphideMeasures(page);
     stress50kRunMs =
-      stress50kMeasures.find((m) => m.name === "glyphide:engine:run")
-        ?.duration ?? 0;
+      stress50kMeasures.find(
+        (measure) => measure.name === "glyphide:engine:run"
+      )?.duration ?? 0;
     stress50kHeapDeltaBytes = Math.max(
       0,
       heapAfter50k.jsHeapUsedBytes - heapBefore50k.jsHeapUsedBytes
@@ -481,11 +482,11 @@ async function runSingleIteration(
       .getByText('"NESTED_5K_DONE"', { exact: true })
       .waitFor({ state: "visible", timeout: 30_000 });
     await assertNoOmittedEntries(page, "stressNested5k");
-    const nested5kPerf = await readPerfSnapshot(page);
-    stressNested5kLoafCount = nested5kPerf.loafCount;
+    const nested5kSnapshot = await readPerfSnapshot(page);
+    stressNested5kLoafCount = nested5kSnapshot.loafCount;
     const nested5kMeasures = await readGlyphideMeasures(page);
     stressNested5kRunMs =
-      nested5kMeasures.find((m) => m.name === "glyphide:engine:run")
+      nested5kMeasures.find((measure) => measure.name === "glyphide:engine:run")
         ?.duration ?? 0;
 
     // Scenario 4d (QuickJS): sustained fibonacci-style burst + Stop interrupt recovery

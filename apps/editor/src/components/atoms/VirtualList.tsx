@@ -56,13 +56,13 @@ interface VirtualListIndexedProps<T> extends VirtualListBaseProps<T> {
 type VirtualListProps<T> =
   VirtualListIndexedProps<T> | VirtualListArrayProps<T>;
 
-interface RowElementMeta<T> {
+interface RowElementMetadata<T> {
   getIndex: Accessor<number>;
   key: ItemKey<T>;
 }
 
 interface VirtualRowProps<T> {
-  elementToMetaMap: WeakMap<Element, RowElementMeta<T>>;
+  elementMetadataMap: WeakMap<Element, RowElementMetadata<T>>;
   index: Accessor<number>;
   itemKey: ItemKey<T>;
   observer?: ResizeObserver;
@@ -89,14 +89,14 @@ function VirtualRow<T>(props: FlowProps<VirtualRowProps<T>>) {
 
   onSettled(() => {
     if (element) {
-      props.elementToMetaMap.set(element, {
+      props.elementMetadataMap.set(element, {
         getIndex: props.index,
         key: props.itemKey,
       });
     }
     return () => {
       if (element) {
-        props.elementToMetaMap.delete(element);
+        props.elementMetadataMap.delete(element);
       }
     };
   });
@@ -131,8 +131,9 @@ function VirtualRow<T>(props: FlowProps<VirtualRowProps<T>>) {
 }
 
 /**
- * Dependency-free virtual list with O(1) appends via a sparse measured-height
- * delta index, O(log M) scroll lookup, virtual scroll scaling capped at
+ * Dependency-free virtual list with O(1) appends via a sparse index of
+ * measured height deltas, O(log M) scroll lookup (where M is the number of
+ * rows whose height differs from `itemHeight`), scroll scaling capped at
  * 10,000,000 px, and optional sticky `autoTail`.
  */
 export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
@@ -145,12 +146,12 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     createSignal<ResizeObserver>();
 
   const heightIndex = new SparseHeightIndex<ItemKey<T>>();
-  const elementToMetaMap = new WeakMap<Element, RowElementMeta<T>>();
+  const elementMetadataMap = new WeakMap<Element, RowElementMetadata<T>>();
 
   let lastScrollTop = 0;
   let lastMaxPhysicalScrollTop = 0;
   let programmaticScrollTarget: number | null = null;
-  let autoTailRafId: number | null = null;
+  let autoTailFrameId: number | null = null;
 
   const isIndexed = () => typeof rawProps.count === "number";
   const defaultItemHeight = () => rawProps.itemHeight ?? 24;
@@ -189,15 +190,15 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
   const layoutState = createMemo(() => {
     const version = itemHeightsVersion();
     const count = totalCount();
-    const itemSize = defaultItemHeight();
+    const rowDefaultHeight = defaultItemHeight();
 
-    heightIndex.reconcile(count, getKeyAt, itemSize);
+    heightIndex.reconcile(count, getKeyAt, rowDefaultHeight);
     const totalLogicalHeight = heightIndex.getTotalLogicalHeight(
       count,
-      itemSize
+      rowDefaultHeight
     );
 
-    return { count, itemSize, totalLogicalHeight, version };
+    return { count, rowDefaultHeight, totalLogicalHeight, version };
   });
 
   const scrollMapping = createMemo(() => {
@@ -221,13 +222,13 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
   const physicalScrollHeight = () => scrollMapping().physicalScrollHeight;
 
   const visibleRange = createMemo(() => {
-    const { count, itemSize } = layoutState();
+    const { count, rowDefaultHeight } = layoutState();
     const { logicalScrollTop } = scrollMapping();
     return heightIndex.findVisibleRange(
       count,
       logicalScrollTop,
       clientHeight(),
-      itemSize,
+      rowDefaultHeight,
       overscan()
     );
   });
@@ -245,19 +246,19 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     { equals: areKeyArraysEqual }
   );
 
-  function cancelAutoTailRaf(): void {
-    if (autoTailRafId !== null) {
-      cancelAnimationFrame(autoTailRafId);
-      autoTailRafId = null;
+  function cancelAutoTailFrame(): void {
+    if (autoTailFrameId !== null) {
+      cancelAnimationFrame(autoTailFrameId);
+      autoTailFrameId = null;
     }
   }
 
   function scheduleAutoTailScroll(): void {
-    if (autoTailRafId !== null) {
+    if (autoTailFrameId !== null) {
       return;
     }
-    autoTailRafId = requestAnimationFrame(() => {
-      autoTailRafId = null;
+    autoTailFrameId = requestAnimationFrame(() => {
+      autoTailFrameId = null;
       if (
         !(scrollContainerElement && isAutoTail() && untrack(isPinnedToBottom))
       ) {
@@ -292,7 +293,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       }
 
       if (state.count === 0) {
-        cancelAutoTailRaf();
+        cancelAutoTailFrame();
         programmaticScrollTarget = null;
         lastScrollTop = 0;
         lastMaxPhysicalScrollTop = 0;
@@ -329,7 +330,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
 
     if (nextScrollTop < lastScrollTop && !isShrinkClampedAtBottom) {
       setIsPinnedToBottom(false);
-      cancelAutoTailRaf();
+      cancelAutoTailFrame();
       return;
     }
 
@@ -345,18 +346,18 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
 
     const observer = new ResizeObserver((entries) => {
       let hasHeightChanged = false;
-      const itemSize = untrack(defaultItemHeight);
+      const rowDefaultHeight = untrack(defaultItemHeight);
       for (const entry of entries) {
-        const meta = elementToMetaMap.get(entry.target);
-        if (meta !== undefined) {
+        const metadata = elementMetadataMap.get(entry.target);
+        if (metadata !== undefined) {
           const height =
             entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
           if (
             heightIndex.recordHeight(
-              meta.key,
-              untrack(meta.getIndex),
+              metadata.key,
+              untrack(metadata.getIndex),
               height,
-              itemSize
+              rowDefaultHeight
             )
           ) {
             hasHeightChanged = true;
@@ -404,7 +405,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     containerResizeObserver.observe(scrollContainerElement);
 
     return () => {
-      cancelAutoTailRaf();
+      cancelAutoTailFrame();
       scrollContainerElement?.removeEventListener("scroll", handleScroll);
       containerResizeObserver.disconnect();
       observer.disconnect();
@@ -431,17 +432,17 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
               getItemAt(untrack(absoluteItemIndex))
             );
             const rowOffset = () => {
-              const { itemSize } = layoutState();
+              const { rowDefaultHeight } = layoutState();
               const logicalTop = heightIndex.getLogicalOffset(
                 absoluteItemIndex(),
-                itemSize
+                rowDefaultHeight
               );
               return scrollMapping().toPhysicalRowTop(logicalTop);
             };
 
             return (
               <VirtualRow
-                elementToMetaMap={elementToMetaMap}
+                elementMetadataMap={elementMetadataMap}
                 index={absoluteItemIndex}
                 itemKey={itemKey}
                 observer={itemHeightObserver()}

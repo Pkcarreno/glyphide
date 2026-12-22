@@ -91,7 +91,8 @@ export interface ConsoleProjectionDeps {
 /**
  * Reactive sparse projection over an indexed output arena.
  * Tracks only group boundary rows, maps visible indices in O(1) without groups
- * or O(log G) with groups, and decodes visible rows lazily with an LRU cache.
+ * or O(log G) with groups (where G is the number of group markers), and decodes
+ * visible rows lazily with an LRU cache.
  *
  * @public
  */
@@ -137,11 +138,6 @@ interface CachedFormattedRow {
   rendered: RenderedOutput;
 }
 
-interface ToggledGroupState {
-  generation: number;
-  ids: ReadonlySet<number>;
-}
-
 interface ProjectionLayout {
   rawCount: number;
   segments: VisibleSegment[];
@@ -149,8 +145,6 @@ interface ProjectionLayout {
   trailingHidden: boolean;
   visibleCount: number;
 }
-
-const EMPTY_TOGGLED_IDS: ReadonlySet<number> = new Set();
 
 function formatEntry(
   entry: OutputEntry,
@@ -364,6 +358,7 @@ function buildSegments(
 function pruneEvictedMarkersAndCache(
   markers: GroupMarker[],
   groupMarkerIds: Set<number>,
+  toggledGroupIds: Set<number>,
   rowCache: Map<number, CachedFormattedRow>,
   headRowId: number
 ): void {
@@ -372,6 +367,7 @@ function pruneEvictedMarkersAndCache(
     const dropped = markers[dropCount];
     if (dropped.kind !== "groupEnd") {
       groupMarkerIds.delete(dropped.rowId);
+      toggledGroupIds.delete(dropped.rowId);
     }
     dropCount += 1;
   }
@@ -427,13 +423,13 @@ function scanNewGroupMarkers(
 }
 
 function extendLayoutForAppend(
-  prev: ProjectionLayout,
+  previous: ProjectionLayout,
   count: number,
   previousCount: number,
   hasMarkers: boolean
 ): ProjectionLayout {
   if (count === previousCount) {
-    return prev;
+    return previous;
   }
   if (!hasMarkers) {
     return {
@@ -446,30 +442,30 @@ function extendLayoutForAppend(
   }
   const appendedCount = count - previousCount;
   if (appendedCount <= 0) {
-    return prev;
+    return previous;
   }
-  if (prev.trailingHidden) {
-    return { ...prev, rawCount: count };
+  if (previous.trailingHidden) {
+    return { ...previous, rawCount: count };
   }
-  const lastSegment = prev.segments.at(-1);
+  const lastSegment = previous.segments.at(-1);
   if (lastSegment && !lastSegment.isGroup) {
     lastSegment.length += appendedCount;
   } else {
-    prev.segments.push({
-      depth: prev.trailingDepth,
+    previous.segments.push({
+      depth: previous.trailingDepth,
       isCollapsed: false,
       isGroup: false,
       length: appendedCount,
       rawStart: previousCount,
-      visibleStart: prev.visibleCount,
+      visibleStart: previous.visibleCount,
     });
   }
   return {
     rawCount: count,
-    segments: prev.segments,
-    trailingDepth: prev.trailingDepth,
+    segments: previous.segments,
+    trailingDepth: previous.trailingDepth,
     trailingHidden: false,
-    visibleCount: prev.visibleCount + appendedCount,
+    visibleCount: previous.visibleCount + appendedCount,
   };
 }
 
@@ -513,28 +509,27 @@ export function createConsoleProjection(
   const rowCache = new Map<number, CachedFormattedRow>();
   const markers: GroupMarker[] = [];
   const groupMarkerIds = new Set<number>();
+  const toggledGroupIds = new Set<number>();
 
   let lastFormatter: OutputFormatter | undefined;
   let lastGeneration = -1;
   let lastHeadRowId = -1;
   let lastRowCount = 0;
   let lastTailRowId = -1;
-  let lastToggledIds: ReadonlySet<number> | null = null;
+  let lastToggledVersion = 0;
 
-  const [toggledState, setToggledState] = createSignal<ToggledGroupState>({
-    generation: 0,
-    ids: new Set<number>(),
-  });
+  const [toggledVersion, setToggledVersion] = createSignal(0);
 
   function clearInternalState(generation: number): void {
     markers.length = 0;
     groupMarkerIds.clear();
+    toggledGroupIds.clear();
     rowCache.clear();
     lastGeneration = generation;
     lastHeadRowId = -1;
     lastRowCount = 0;
     lastTailRowId = -1;
-    lastToggledIds = null;
+    lastToggledVersion = untrack(toggledVersion);
   }
 
   function hasArenaReset(
@@ -570,6 +565,9 @@ export function createConsoleProjection(
   function resetMarkersForReload(generation: number, headRowId: number): void {
     markers.length = 0;
     groupMarkerIds.clear();
+    if (generation !== lastGeneration) {
+      toggledGroupIds.clear();
+    }
     if (generation !== lastGeneration || headRowId < lastHeadRowId) {
       rowCache.clear();
     }
@@ -602,17 +600,14 @@ export function createConsoleProjection(
     );
   }
 
-  const projectionLayout = createMemo<ProjectionLayout>((prev) => {
+  const projectionLayout = createMemo<ProjectionLayout>((previous) => {
     deps.output.version();
     const count = deps.output.rowCount();
     const generation = deps.output.getGeneration?.() ?? 0;
-    const toggled = toggledState();
-    const activeToggledIds =
-      toggled.generation === generation ? toggled.ids : EMPTY_TOGGLED_IDS;
+    const currentToggledVersion = toggledVersion();
 
     if (count === 0) {
       clearInternalState(generation);
-      lastToggledIds = activeToggledIds;
       return {
         rawCount: 0,
         segments: [],
@@ -632,7 +627,13 @@ export function createConsoleProjection(
 
     const didFrontEvict = !didReset && headRowId > lastHeadRowId;
     if (didFrontEvict) {
-      pruneEvictedMarkersAndCache(markers, groupMarkerIds, rowCache, headRowId);
+      pruneEvictedMarkersAndCache(
+        markers,
+        groupMarkerIds,
+        toggledGroupIds,
+        rowCache,
+        headRowId
+      );
     }
 
     const isContiguousIds =
@@ -646,24 +647,24 @@ export function createConsoleProjection(
       isContiguousIds,
       didReset
     );
-    const didTogglesChange = activeToggledIds !== lastToggledIds;
+    const didTogglesChange = currentToggledVersion !== lastToggledVersion;
     const previousCount = lastRowCount;
 
     lastGeneration = generation;
     lastHeadRowId = headRowId;
     lastRowCount = count;
     lastTailRowId = tailRowId;
-    lastToggledIds = activeToggledIds;
+    lastToggledVersion = currentToggledVersion;
 
     const canExtendAppend =
-      prev !== undefined &&
+      previous !== undefined &&
       !didReset &&
       !didFrontEvict &&
       !didMarkersChange &&
       !didTogglesChange;
     if (canExtendAppend) {
       return extendLayoutForAppend(
-        prev,
+        previous,
         count,
         previousCount,
         markers.length > 0
@@ -676,7 +677,7 @@ export function createConsoleProjection(
       headRowId,
       isContiguousIds,
       markers,
-      activeToggledIds
+      toggledGroupIds
     );
   });
 
@@ -757,28 +758,20 @@ export function createConsoleProjection(
       return;
     }
 
-    const generation = untrack(() => deps.output.getGeneration?.() ?? 0);
-    const current = untrack(toggledState);
-    const nextIds =
-      current.generation === generation
-        ? new Set(current.ids)
-        : new Set<number>();
-
-    if (nextIds.has(id)) {
-      nextIds.delete(id);
+    if (toggledGroupIds.has(id)) {
+      toggledGroupIds.delete(id);
     } else {
-      nextIds.add(id);
+      toggledGroupIds.add(id);
     }
-    setToggledState({ generation, ids: nextIds });
+    setToggledVersion((value) => value + 1);
   }
 
   function reset(): void {
-    const generation = untrack(() => deps.output.getGeneration?.() ?? 0);
-    const current = untrack(toggledState);
-    if (current.generation === generation && current.ids.size === 0) {
+    if (toggledGroupIds.size === 0) {
       return;
     }
-    setToggledState({ generation, ids: new Set<number>() });
+    toggledGroupIds.clear();
+    setToggledVersion((value) => value + 1);
   }
 
   return {

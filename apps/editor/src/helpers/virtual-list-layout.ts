@@ -42,6 +42,15 @@ interface MeasuredRowRecord {
   index: number;
 }
 
+interface ReconcileContext<K> {
+  count: number;
+  firstKey: K;
+  getKeyAt: (index: number) => K;
+  hasNumericBounds: boolean;
+  lastKey: K;
+  numericShift: number;
+}
+
 /**
  * Sparse measured-height delta index that stores only rows whose measured
  * height differs from `defaultItemHeight`.
@@ -59,7 +68,7 @@ export class SparseHeightIndex<K> {
   private mutationVersion = 0;
   private builtVersion = 0;
   private lastDefaultHeight = 24;
-  private prevFirstKey: K | undefined;
+  private previousFirstKey: K | undefined;
 
   /** Removes all cached height deltas and resets index arrays. */
   clear(): void {
@@ -68,7 +77,7 @@ export class SparseHeightIndex<K> {
     this.deltas = [];
     this.prefixDeltas = [0];
     this.totalDelta = 0;
-    this.prevFirstKey = undefined;
+    this.previousFirstKey = undefined;
     this.builtVersion = this.mutationVersion;
   }
 
@@ -123,7 +132,7 @@ export class SparseHeightIndex<K> {
     defaultItemHeight: number
   ): void {
     if (count === 0) {
-      if (this.measuredByKey.size > 0 || this.prevFirstKey !== undefined) {
+      if (this.measuredByKey.size > 0 || this.previousFirstKey !== undefined) {
         this.clear();
       }
       this.lastDefaultHeight = defaultItemHeight;
@@ -132,20 +141,27 @@ export class SparseHeightIndex<K> {
 
     const firstKey = getKeyAt(0);
     if (this.measuredByKey.size === 0) {
-      this.prevFirstKey = firstKey;
+      this.previousFirstKey = firstKey;
       this.lastDefaultHeight = defaultItemHeight;
       return;
     }
 
     const lastKey = getKeyAt(count - 1);
-    const hasNumericBounds =
-      typeof firstKey === "number" &&
-      typeof lastKey === "number" &&
-      firstKey < lastKey;
-    const numericShift =
-      typeof firstKey === "number" && typeof this.prevFirstKey === "number"
-        ? firstKey - this.prevFirstKey
-        : 0;
+    const context: ReconcileContext<K> = {
+      count,
+      firstKey,
+      getKeyAt,
+      hasNumericBounds:
+        typeof firstKey === "number" &&
+        typeof lastKey === "number" &&
+        firstKey < lastKey,
+      lastKey,
+      numericShift:
+        typeof firstKey === "number" &&
+        typeof this.previousFirstKey === "number"
+          ? firstKey - this.previousFirstKey
+          : 0,
+    };
 
     let hasChanges =
       this.mutationVersion !== this.builtVersion ||
@@ -157,16 +173,7 @@ export class SparseHeightIndex<K> {
         continue;
       }
 
-      const foundIndex = resolveReconciledIndex(
-        key,
-        record.index,
-        count,
-        getKeyAt,
-        firstKey,
-        lastKey,
-        hasNumericBounds,
-        numericShift
-      );
+      const foundIndex = resolveReconciledIndex(key, record.index, context);
       if (foundIndex === -1) {
         this.measuredByKey.delete(key);
       } else {
@@ -175,7 +182,7 @@ export class SparseHeightIndex<K> {
       hasChanges = true;
     }
 
-    this.prevFirstKey = firstKey;
+    this.previousFirstKey = firstKey;
     this.lastDefaultHeight = defaultItemHeight;
 
     if (hasChanges) {
@@ -351,13 +358,11 @@ export class SparseHeightIndex<K> {
 function resolveReconciledIndex<K>(
   key: K,
   previousIndex: number,
-  count: number,
-  getKeyAt: (index: number) => K,
-  firstKey: K,
-  lastKey: K,
-  hasNumericBounds: boolean,
-  numericShift: number
+  context: ReconcileContext<K>
 ): number {
+  const { count, firstKey, getKeyAt, hasNumericBounds, lastKey, numericShift } =
+    context;
+
   if (numericShift !== 0) {
     const shiftedIndex = previousIndex - numericShift;
     if (

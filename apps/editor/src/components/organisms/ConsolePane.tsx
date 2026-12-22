@@ -226,7 +226,7 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
               meta={`${outputStats().retainedEntries.toLocaleString()} lines · ${formatMegabytes(outputStats().usedBytes)} / ${formatMegabytes(outputStats().maxMemoryBytes)}`}
               position="bottom"
               tabindex={0}
-              text={`${outputStats().evictedEntries.toLocaleString()} omitted entries`}
+              text={`${outputStats().evictedEntries.toLocaleString()} omitted lines`}
             >
               <span class="text-on-surface-variant/70 text-section-header hover:text-on-surface cursor-help font-mono font-normal tracking-normal lowercase tabular-nums transition-colors select-none">
                 ({formatCompactCount(outputStats().evictedEntries)} omitted)
