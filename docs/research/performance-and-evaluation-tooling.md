@@ -387,7 +387,7 @@ Glyphide deploys as a static site on GitHub Pages with zero backend (`.github/wo
 - [x] Add `@playwright/test` with a strict runtime error fixture (`pageerror`, `console.error`, failed requests, HTTP `>= 400`) and core E2E flows: QuickJS run, MicroPython run, infinite-loop interrupt and recovery, 50 KB buffer typing, and 2,000-line console flood.
 - [x] Add `size-limit` and `@size-limit/file` budgets in `apps/editor/.size-limit.json` for initial JS, initial CSS, engine workers, and both `.wasm` binaries (`pnpm eval:size`).
 - [x] Add `pnpm eval:perf` and `pnpm eval:diff` scripts emitting and comparing `apps/editor/e2e/baseline.json` (5 CPU-throttled runs plus a 10-cycle CDP memory soak).
-- [ ] Add `vitest bench` suites for `@glyphide/rpc-protocol/guards`, `@glyphide/url-migration/codec`, `OutputRateLimiter`, and `console-projection.ts`.
+- [ ] Add `vitest bench` suites for `@glyphide/rpc-protocol/guards`, `@glyphide/url-migration/codec`, `OutputBatchWriter` (replaced `OutputRateLimiter` in #339), and `console-projection.ts`.
 - [ ] Inspect chunk internals with `@vitejs/devtools-rolldown` and configure `chrome-devtools-mcp --memoryDebugging=true` in the AI agent environment.
 - [ ] Add an automated Workbox Service Worker offline execution check inside Playwright.
 
