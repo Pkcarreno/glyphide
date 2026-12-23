@@ -48,6 +48,11 @@ import {
   MIN_MAX_FETCH_RESPONSE_BYTES,
   MIN_MAX_TIMERS,
 } from "./types.ts";
+import {
+  readGuestArrayBufferCopy,
+  registerUtilityHostBridges,
+  toExactArrayBuffer,
+} from "./utility-host-bridges.ts";
 import { buildWebApisPreludeSource } from "./web-apis-prelude.ts";
 
 const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
@@ -56,9 +61,6 @@ const BATCH_CLOCK_CHECK_STRIDE = 32;
 const MIN_CLAMPED_TIMER_DELAY_MS = 4;
 const MAX_UNCLAMPED_NESTING_DEPTH = 5;
 const MAX_HOST_TIMER_DELAY_MS = 2_147_483_647;
-
-const sharedTextEncoder = new TextEncoder();
-const sharedTextDecoder = new TextDecoder("utf-8");
 
 type ResolvedQuickJSConfig = Required<
   Omit<QuickJSEngineConfig, "allowPrivateNetwork">
@@ -107,31 +109,6 @@ type FetchSettlementOutcome =
       message: string;
       ok: false;
     };
-
-function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  if (
-    bytes.buffer instanceof ArrayBuffer &&
-    bytes.byteOffset === 0 &&
-    bytes.byteLength === bytes.buffer.byteLength
-  ) {
-    return bytes.buffer;
-  }
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
-
-function readGuestArrayBufferCopy(
-  ctx: QuickJSContext,
-  handle: QuickJSHandle
-): Uint8Array<ArrayBuffer> {
-  const lifetime = ctx.getArrayBuffer(handle);
-  try {
-    return new Uint8Array(lifetime.value);
-  } finally {
-    lifetime.dispose();
-  }
-}
 
 function parseHeadersJson(headersJson: string): HeaderPair[] {
   const parsed: unknown = JSON.parse(headersJson);
@@ -532,6 +509,9 @@ export class QuickJSEngineAdapter {
   #batchStartTimeMs: number | null = null;
   #emitsSinceClockCheck = 0;
   #contextGeneration = 0;
+  #contextStartMonotonicMs = 0;
+  #contextLastPerfNowMs = 0;
+  #contextTimeOriginMs = 0;
   readonly #activeTimers = new Map<number, ActiveTimerEntry>();
   readonly #activeFetches = new Map<number, ActiveFetchEntry>();
   #nextTimerId = 1;
@@ -869,6 +849,15 @@ export class QuickJSEngineAdapter {
     if (!this.#runtime) {
       return;
     }
+    const startMonotonicMs = getMonotonicTimeMs();
+    this.#contextStartMonotonicMs = startMonotonicMs;
+    this.#contextLastPerfNowMs = 0;
+    this.#contextTimeOriginMs =
+      typeof performance !== "undefined" &&
+      typeof performance.timeOrigin === "number" &&
+      Number.isFinite(performance.timeOrigin)
+        ? performance.timeOrigin + startMonotonicMs
+        : Date.now();
     this.#nextTimerId = 1;
     this.#currentTimerNestingLevel = 0;
     this.#context = this.#runtime.newContext();
@@ -1398,29 +1387,6 @@ export class QuickJSEngineAdapter {
       }
     );
 
-    const utf8EncodeHandle = ctx.newFunction(
-      "__glyphide_utf8_encode__",
-      (textHandle) => {
-        const text = ctx.getString(textHandle);
-        const bytes = sharedTextEncoder.encode(text);
-        if (bytes.byteLength === 0) {
-          return ctx.undefined;
-        }
-        return ctx.newArrayBuffer(toExactArrayBuffer(bytes));
-      }
-    );
-
-    const utf8DecodeHandle = ctx.newFunction(
-      "__glyphide_utf8_decode__",
-      (bufferHandle) => {
-        if (!bufferHandle || ctx.typeof(bufferHandle) === "undefined") {
-          return ctx.newString("");
-        }
-        const bytes = readGuestArrayBufferCopy(ctx, bufferHandle);
-        return ctx.newString(sharedTextDecoder.decode(bytes));
-      }
-    );
-
     const abortFetchHandle = ctx.newFunction(
       "__glyphide_abort_fetch__",
       (requestIdHandle) => {
@@ -1474,20 +1440,32 @@ export class QuickJSEngineAdapter {
       "__glyphide_set_timer_ref__",
       setTimerReferencedHandle
     );
-    ctx.setProp(ctx.global, "__glyphide_utf8_encode__", utf8EncodeHandle);
-    ctx.setProp(ctx.global, "__glyphide_utf8_decode__", utf8DecodeHandle);
     ctx.setProp(ctx.global, "__glyphide_abort_fetch__", abortFetchHandle);
     ctx.setProp(ctx.global, "__glyphide_fetch__", fetchHandle);
     scheduleTimerHandle.dispose();
     clearTimerHandle.dispose();
     setTimerReferencedHandle.dispose();
-    utf8EncodeHandle.dispose();
-    utf8DecodeHandle.dispose();
     abortFetchHandle.dispose();
     fetchHandle.dispose();
 
+    registerUtilityHostBridges(ctx, {
+      getContextElapsedMs: () => {
+        const elapsed = Math.max(
+          0,
+          getMonotonicTimeMs() - this.#contextStartMonotonicMs
+        );
+        if (elapsed > this.#contextLastPerfNowMs) {
+          this.#contextLastPerfNowMs = elapsed;
+        }
+        return this.#contextLastPerfNowMs;
+      },
+    });
+
     const result = ctx.evalCode(
-      buildWebApisPreludeSource(this.#config.maxTimers)
+      buildWebApisPreludeSource(
+        this.#config.maxTimers,
+        this.#contextTimeOriginMs
+      )
     );
     if (result.error) {
       const message = formatErrorHandle(ctx, result.error);

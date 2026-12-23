@@ -9,12 +9,12 @@ export const FETCH_APIS_PRELUDE_BODY = `
   var fetchBridge = globalThis.__glyphide_fetch__;
   var abortFetchBridge = globalThis.__glyphide_abort_fetch__;
   var utf8EncodeBridge = globalThis.__glyphide_utf8_encode__;
-  var utf8DecodeBridge = globalThis.__glyphide_utf8_decode__;
+  var textDecodeBridge = globalThis.__glyphide_text_decode__;
   delete globalThis.__glyphide_set_timer_ref__;
   delete globalThis.__glyphide_fetch__;
   delete globalThis.__glyphide_abort_fetch__;
   delete globalThis.__glyphide_utf8_encode__;
-  delete globalThis.__glyphide_utf8_decode__;
+  delete globalThis.__glyphide_text_decode__;
 
   var NativeError = globalThis.Error;
   var NativeWeakMap = WeakMap;
@@ -152,7 +152,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
     if (text.length === 0) {
       return null;
     }
-    var encoded = utf8EncodeBridge(text);
+    var encoded = utf8EncodeBridge(encodeTextBridgeArg(text));
     return encoded instanceof NativeArrayBuffer ? encoded : null;
   }
 
@@ -160,7 +160,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
     if (!buffer || buffer.byteLength === 0) {
       return "";
     }
-    return utf8DecodeBridge(buffer);
+    var decoded = textDecodeBridge("utf-8", false, false, buffer);
+    if (decoded instanceof NativeArrayBuffer) {
+      return decodeUtf16Buffer(decoded);
+    }
+    return decoded === null ? "" : decoded;
   }
 
   function rejectedPromise(error) {
@@ -712,6 +716,14 @@ export const FETCH_APIS_PRELUDE_BODY = `
           bodyBuffer = copyArrayBuffer(body);
         } else if (arrayBufferIsView(body)) {
           bodyBuffer = copyArrayBufferView(body);
+        } else if (isURLSearchParams(body)) {
+          bodyBuffer = encodeUtf8ToBuffer(serializeURLSearchParams(body));
+          if (!headers.has("content-type")) {
+            headers.set(
+              "content-type",
+              "application/x-www-form-urlencoded;charset=UTF-8"
+            );
+          }
         } else {
           bodyBuffer = encodeUtf8ToBuffer(typeof body === "string" ? body : String(body));
           if (!headers.has("content-type")) {
@@ -856,27 +868,36 @@ export const FETCH_APIS_PRELUDE_BODY = `
 
   function normalizeFetchBody(rawBody, method) {
     if (rawBody === undefined || rawBody === null) {
-      return { bodyKind: "none", bodyPayload: undefined };
+      return { bodyKind: "none", bodyPayload: undefined, defaultContentType: null };
     }
     if (method === "GET" || method === "HEAD") {
       throw new NativeTypeError("Failed to execute 'fetch': Request with GET/HEAD method cannot have body.");
     }
     if (typeof rawBody === "string") {
-      return { bodyKind: "text", bodyPayload: rawBody };
+      return { bodyKind: "text", bodyPayload: rawBody, defaultContentType: null };
+    }
+    if (isURLSearchParams(rawBody)) {
+      return {
+        bodyKind: "text",
+        bodyPayload: serializeURLSearchParams(rawBody),
+        defaultContentType: "application/x-www-form-urlencoded;charset=UTF-8",
+      };
     }
     if (rawBody instanceof NativeArrayBuffer) {
       return {
         bodyKind: "bytes",
         bodyPayload: copyArrayBuffer(rawBody) || undefined,
+        defaultContentType: null,
       };
     }
     if (arrayBufferIsView(rawBody)) {
       return {
         bodyKind: "bytes",
         bodyPayload: copyArrayBufferView(rawBody) || undefined,
+        defaultContentType: null,
       };
     }
-    return { bodyKind: "text", bodyPayload: String(rawBody) };
+    return { bodyKind: "text", bodyPayload: String(rawBody), defaultContentType: null };
   }
 
   function mapFetchRejectionError(errorDescriptor, signalState) {
@@ -928,8 +949,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
       var headers = new Headers(
         init && init.headers !== undefined ? init.headers : undefined
       );
-      headerPairs = getSortedHeaderEntries(getHeaderMap(headers));
       normalizedBody = normalizeFetchBody(init ? init.body : undefined, method);
+      if (normalizedBody.defaultContentType && !headers.has("content-type")) {
+        headers.set("content-type", normalizedBody.defaultContentType);
+      }
+      headerPairs = getSortedHeaderEntries(getHeaderMap(headers));
       if (init && init.signal !== undefined && init.signal !== null) {
         signalState = ReflectApply(weakMapGet, abortSignalStateMap, [init.signal]);
         if (!signalState) {

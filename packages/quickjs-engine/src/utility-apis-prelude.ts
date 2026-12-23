@@ -1,0 +1,1454 @@
+/**
+ * Builds the guest JavaScript prelude fragment composed into
+ * `buildWebApisPreludeSource`. Installs `URL`, `URLSearchParams`,
+ * `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `performance`, `crypto`, and
+ * `structuredClone` inside the same IIFE scope as timers and fetch APIs,
+ * capturing and deleting every temporary utility Host Bridge binding.
+ */
+export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
+  return `
+  var urlParseBridge = globalThis.__glyphide_url_parse__;
+  var urlUpdateBridge = globalThis.__glyphide_url_update__;
+  var utf8EncodeIntoBridge = globalThis.__glyphide_utf8_encode_into__;
+  var textDecoderInitBridge = globalThis.__glyphide_text_decoder_init__;
+  var btoaBytesBridge = globalThis.__glyphide_btoa_bytes__;
+  var atobBytesBridge = globalThis.__glyphide_atob_bytes__;
+  var performanceNowBridge = globalThis.__glyphide_performance_now__;
+  var cryptoRandomUuidBridge = globalThis.__glyphide_crypto_random_uuid__;
+  var cryptoRandomBytesBridge = globalThis.__glyphide_crypto_random_bytes__;
+  delete globalThis.__glyphide_url_parse__;
+  delete globalThis.__glyphide_url_update__;
+  delete globalThis.__glyphide_utf8_encode_into__;
+  delete globalThis.__glyphide_text_decoder_init__;
+  delete globalThis.__glyphide_btoa_bytes__;
+  delete globalThis.__glyphide_atob_bytes__;
+  delete globalThis.__glyphide_performance_now__;
+  delete globalThis.__glyphide_crypto_random_uuid__;
+  delete globalThis.__glyphide_crypto_random_bytes__;
+
+  var CONTEXT_TIME_ORIGIN = ${contextTimeOrigin};
+  var MAX_CRYPTO_RANDOM_BYTES = 65536;
+  var BINARY_STRING_CHUNK_SIZE = 8192;
+  var HEX_DIGITS = "0123456789ABCDEF";
+
+  var ObjectGetPrototypeOf = Object.getPrototypeOf;
+  var ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+  var ObjectPrototypeToString = Object.prototype.toString;
+  var ObjectHasOwn = Object.hasOwn;
+  var NativeDate = Date;
+  var dateGetTime = NativeDate.prototype.getTime;
+  var NativeRegExp = RegExp;
+  var NativeSet = Set;
+  var setAdd = NativeSet.prototype.add;
+  var setForEach = NativeSet.prototype.forEach;
+  var NativeDataView = DataView;
+  var dataViewBufferGetter = ObjectGetOwnPropertyDescriptor(
+    NativeDataView.prototype,
+    "buffer"
+  ).get;
+  var dataViewByteOffsetGetter = ObjectGetOwnPropertyDescriptor(
+    NativeDataView.prototype,
+    "byteOffset"
+  ).get;
+  var dataViewByteLengthGetter = ObjectGetOwnPropertyDescriptor(
+    NativeDataView.prototype,
+    "byteLength"
+  ).get;
+  var NativeUint16Array = Uint16Array;
+  var TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype);
+  var typedArrayTagDescriptor = ObjectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    NativeToStringTag
+  );
+  var typedArrayTagGetter =
+    typedArrayTagDescriptor && typedArrayTagDescriptor.get;
+  var typedArrayBufferGetter = ObjectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    "buffer"
+  ).get;
+  var typedArrayByteOffsetGetter = ObjectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    "byteOffset"
+  ).get;
+  var typedArrayByteLengthGetter = ObjectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    "byteLength"
+  ).get;
+  var typedArrayLengthGetter = ObjectGetOwnPropertyDescriptor(
+    TypedArrayPrototype,
+    "length"
+  ).get;
+  var NativeEvalError = EvalError;
+  var NativeReferenceError = ReferenceError;
+  var NativeSyntaxError = SyntaxError;
+  var NativeURIError = URIError;
+  var NativeAggregateError =
+    typeof AggregateError === "function" ? AggregateError : undefined;
+  var NativeBoolean = Boolean;
+  var NativeBigInt = BigInt;
+  var NativeString = String;
+  var NativeFromCharCode = NativeString.fromCharCode;
+  var arrayFrom = Array.from;
+
+  function toDOMString(value) {
+    if (typeof value === "symbol") {
+      throw new NativeTypeError("Cannot convert a Symbol value to a string.");
+    }
+    return NativeString(value);
+  }
+
+  function toUSVString(value) {
+    return toDOMString(value);
+  }
+
+  function encodeTextBridgeArg(text) {
+    var needsUtf16 = false;
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      if (code === 0) {
+        needsUtf16 = true;
+        break;
+      }
+      if (code >= 0xd800 && code <= 0xdbff) {
+        var nextCode = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+        if (nextCode >= 0xdc00 && nextCode <= 0xdfff) {
+          i += 1;
+        } else {
+          needsUtf16 = true;
+          break;
+        }
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        needsUtf16 = true;
+        break;
+      }
+    }
+    if (!needsUtf16) {
+      return text;
+    }
+    var units = new NativeUint16Array(text.length);
+    for (var u = 0; u < text.length; u++) {
+      units[u] = text.charCodeAt(u);
+    }
+    return units.buffer;
+  }
+
+  function codeUnitsToString(units) {
+    var result = "";
+    for (var offset = 0; offset < units.length; offset += BINARY_STRING_CHUNK_SIZE) {
+      var end = offset + BINARY_STRING_CHUNK_SIZE;
+      var chunk = units.subarray(
+        offset,
+        end < units.length ? end : units.length
+      );
+      result += ReflectApply(NativeFromCharCode, null, chunk);
+    }
+    return result;
+  }
+
+  function decodeUtf16Buffer(buffer) {
+    if (!buffer || buffer.byteLength === 0) {
+      return "";
+    }
+    var evenByteLength = buffer.byteLength - (buffer.byteLength % 2);
+    return codeUnitsToString(
+      new NativeUint16Array(buffer, 0, evenByteLength / 2)
+    );
+  }
+
+  function bytesToLatin1String(bytes) {
+    return codeUnitsToString(bytes);
+  }
+
+  function getTypedArrayTag(value) {
+    if (!arrayBufferIsView(value) || typeof typedArrayTagGetter !== "function") {
+      return undefined;
+    }
+    return ReflectApply(typedArrayTagGetter, value, []);
+  }
+
+  function isFormUnescapedByte(byte) {
+    return (
+      byte === 0x2a ||
+      byte === 0x2d ||
+      byte === 0x2e ||
+      (byte >= 0x30 && byte <= 0x39) ||
+      (byte >= 0x41 && byte <= 0x5a) ||
+      byte === 0x5f ||
+      (byte >= 0x61 && byte <= 0x7a)
+    );
+  }
+
+  function hexDigitValue(byte) {
+    if (byte >= 0x30 && byte <= 0x39) {
+      return byte - 0x30;
+    }
+    if (byte >= 0x41 && byte <= 0x46) {
+      return byte - 0x37;
+    }
+    if (byte >= 0x61 && byte <= 0x66) {
+      return byte - 0x57;
+    }
+    return -1;
+  }
+
+  function encodeFormUrlComponent(value) {
+    if (value.length === 0) {
+      return "";
+    }
+    var buffer = encodeUtf8ToBuffer(value);
+    if (!buffer) {
+      return "";
+    }
+    var bytes = new NativeUint8Array(buffer);
+    var encoded = "";
+    for (var i = 0; i < bytes.length; i++) {
+      var byte = bytes[i];
+      if (byte === 0x20) {
+        encoded += "+";
+      } else if (isFormUnescapedByte(byte)) {
+        encoded += NativeFromCharCode(byte);
+      } else {
+        encoded += "%" + HEX_DIGITS[byte >> 4] + HEX_DIGITS[byte & 0x0f];
+      }
+    }
+    return encoded;
+  }
+
+  function decodeFormUrlComponent(value) {
+    if (value.length === 0) {
+      return "";
+    }
+    var encodedBuffer = encodeUtf8ToBuffer(value);
+    if (!encodedBuffer) {
+      return "";
+    }
+    var inputBytes = new NativeUint8Array(encodedBuffer);
+    var outputBytes = new NativeUint8Array(inputBytes.length);
+    var outIndex = 0;
+    for (var i = 0; i < inputBytes.length; i++) {
+      var byte = inputBytes[i];
+      if (byte === 0x2b) {
+        outputBytes[outIndex] = 0x20;
+        outIndex += 1;
+      } else if (byte === 0x25 && i + 2 < inputBytes.length) {
+        var high = hexDigitValue(inputBytes[i + 1]);
+        var low = hexDigitValue(inputBytes[i + 2]);
+        if (high !== -1 && low !== -1) {
+          outputBytes[outIndex] = (high << 4) | low;
+          outIndex += 1;
+          i += 2;
+        } else {
+          outputBytes[outIndex] = byte;
+          outIndex += 1;
+        }
+      } else {
+        outputBytes[outIndex] = byte;
+        outIndex += 1;
+      }
+    }
+    if (outIndex === 0) {
+      return "";
+    }
+    return decodeBufferToUtf8(outputBytes.slice(0, outIndex).buffer);
+  }
+
+  function parseFormUrlEncoded(raw) {
+    var query = raw.charAt(0) === "?" ? raw.slice(1) : raw;
+    var entries = [];
+    if (query.length === 0) {
+      return entries;
+    }
+    var parts = query.split("&");
+    for (var i = 0; i < parts.length; i++) {
+      var segment = parts[i];
+      if (segment.length === 0) {
+        continue;
+      }
+      var eqIndex = segment.indexOf("=");
+      var rawName = eqIndex === -1 ? segment : segment.slice(0, eqIndex);
+      var rawValue = eqIndex === -1 ? "" : segment.slice(eqIndex + 1);
+      entries[entries.length] = [
+        decodeFormUrlComponent(rawName),
+        decodeFormUrlComponent(rawValue),
+      ];
+    }
+    return entries;
+  }
+
+  function serializeFormUrlEncoded(entries) {
+    var parts = [];
+    for (var i = 0; i < entries.length; i++) {
+      parts[i] =
+        encodeFormUrlComponent(entries[i][0]) +
+        "=" +
+        encodeFormUrlComponent(entries[i][1]);
+    }
+    return parts.join("&");
+  }
+
+  var searchParamsToken = Symbol("URLSearchParamsToken");
+  var searchParamsStateMap = new NativeWeakMap();
+  var urlStateMap = new NativeWeakMap();
+
+  function isURLSearchParams(value) {
+    return Boolean(
+      value &&
+        typeof value === "object" &&
+        ReflectApply(weakMapHas, searchParamsStateMap, [value])
+    );
+  }
+
+  function serializeURLSearchParams(value) {
+    var state = ReflectApply(weakMapGet, searchParamsStateMap, [value]);
+    return state ? serializeFormUrlEncoded(state.entries) : "";
+  }
+
+  function getSearchParamsState(instance) {
+    var state = ReflectApply(weakMapGet, searchParamsStateMap, [instance]);
+    if (!state) {
+      throw new NativeTypeError("Illegal invocation.");
+    }
+    return state;
+  }
+
+  function syncUrlFromParams(paramsState) {
+    var urlState = paramsState.urlState;
+    if (!urlState) {
+      return;
+    }
+    var serialized = serializeFormUrlEncoded(paramsState.entries);
+    var nextSearch = serialized.length > 0 ? "?" + serialized : "";
+    var updatedJson = urlUpdateBridge(
+      NativeJSONStringify([urlState.parts[0], "search", nextSearch])
+    );
+    if (updatedJson !== null) {
+      urlState.parts = NativeJSONParse(updatedJson);
+    }
+  }
+
+  function syncParamsFromUrl(urlState) {
+    var paramsState = ReflectApply(weakMapGet, searchParamsStateMap, [
+      urlState.searchParams,
+    ]);
+    if (!paramsState) {
+      return;
+    }
+    var nextEntries = parseFormUrlEncoded(urlState.parts[9]);
+    paramsState.entries.length = 0;
+    for (var i = 0; i < nextEntries.length; i++) {
+      paramsState.entries[i] = nextEntries[i];
+    }
+  }
+
+  function populateSearchParams(entries, init) {
+    if (init === undefined || init === "") {
+      return;
+    }
+    if (init !== null && (typeof init === "object" || typeof init === "function")) {
+      if (ReflectApply(weakMapHas, searchParamsStateMap, [init])) {
+        var sourceState = ReflectApply(weakMapGet, searchParamsStateMap, [init]);
+        for (var s = 0; s < sourceState.entries.length; s++) {
+          entries[entries.length] = [
+            sourceState.entries[s][0],
+            sourceState.entries[s][1],
+          ];
+        }
+        return;
+      }
+      var iteratorMethod = init[NativeIterator];
+      if (typeof iteratorMethod === "function") {
+        var iterator = ReflectApply(iteratorMethod, init, []);
+        var step;
+        while (!(step = iterator.next()).done) {
+          var item = step.value;
+          if (!item || (typeof item !== "object" && typeof item !== "function")) {
+            throw new NativeTypeError(
+              "Failed to construct 'URLSearchParams': parameter entry must be a sequence."
+            );
+          }
+          var pair = arrayIsArray(item) ? item : arrayFrom(item);
+          if (pair.length !== 2) {
+            throw new NativeTypeError(
+              "Failed to construct 'URLSearchParams': each entry must have 2 elements."
+            );
+          }
+          entries[entries.length] = [toUSVString(pair[0]), toUSVString(pair[1])];
+        }
+        return;
+      }
+      var keys = ObjectKeys(init);
+      for (var k = 0; k < keys.length; k++) {
+        entries[entries.length] = [
+          toUSVString(keys[k]),
+          toUSVString(init[keys[k]]),
+        ];
+      }
+      return;
+    }
+    var parsed = parseFormUrlEncoded(toUSVString(init));
+    for (var p = 0; p < parsed.length; p++) {
+      entries[entries.length] = parsed[p];
+    }
+  }
+
+  function createLinkedSearchParams(urlState) {
+    var instance = new URLSearchParams(searchParamsToken);
+    ReflectApply(weakMapSet, searchParamsStateMap, [
+      instance,
+      {
+        entries: parseFormUrlEncoded(urlState.parts[9]),
+        urlState: urlState,
+      },
+    ]);
+    return instance;
+  }
+
+  class URLSearchParams {
+    constructor(init) {
+      if (init === searchParamsToken) {
+        return;
+      }
+      var entries = [];
+      populateSearchParams(entries, init);
+      ReflectApply(weakMapSet, searchParamsStateMap, [
+        this,
+        { entries: entries, urlState: null },
+      ]);
+    }
+
+    get size() {
+      return getSearchParamsState(this).entries.length;
+    }
+
+    append(name, value) {
+      if (arguments.length < 2) {
+        throw new NativeTypeError(
+          "Failed to execute 'append' on 'URLSearchParams': 2 arguments required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      state.entries[state.entries.length] = [
+        toUSVString(name),
+        toUSVString(value),
+      ];
+      syncUrlFromParams(state);
+    }
+
+    delete(name, value) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'delete' on 'URLSearchParams': 1 argument required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      var key = toUSVString(name);
+      var shouldMatchValue = arguments.length >= 2 && value !== undefined;
+      var targetValue = shouldMatchValue ? toUSVString(value) : "";
+      var writeIndex = 0;
+      for (var i = 0; i < state.entries.length; i++) {
+        var entry = state.entries[i];
+        var isMatch =
+          entry[0] === key && (!shouldMatchValue || entry[1] === targetValue);
+        if (!isMatch) {
+          state.entries[writeIndex] = entry;
+          writeIndex += 1;
+        }
+      }
+      state.entries.length = writeIndex;
+      syncUrlFromParams(state);
+    }
+
+    get(name) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'get' on 'URLSearchParams': 1 argument required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      var key = toUSVString(name);
+      for (var i = 0; i < state.entries.length; i++) {
+        if (state.entries[i][0] === key) {
+          return state.entries[i][1];
+        }
+      }
+      return null;
+    }
+
+    getAll(name) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'getAll' on 'URLSearchParams': 1 argument required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      var key = toUSVString(name);
+      var values = [];
+      for (var i = 0; i < state.entries.length; i++) {
+        if (state.entries[i][0] === key) {
+          values[values.length] = state.entries[i][1];
+        }
+      }
+      return values;
+    }
+
+    has(name, value) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'has' on 'URLSearchParams': 1 argument required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      var key = toUSVString(name);
+      var shouldMatchValue = arguments.length >= 2 && value !== undefined;
+      var targetValue = shouldMatchValue ? toUSVString(value) : "";
+      for (var i = 0; i < state.entries.length; i++) {
+        if (
+          state.entries[i][0] === key &&
+          (!shouldMatchValue || state.entries[i][1] === targetValue)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    set(name, value) {
+      if (arguments.length < 2) {
+        throw new NativeTypeError(
+          "Failed to execute 'set' on 'URLSearchParams': 2 arguments required."
+        );
+      }
+      var state = getSearchParamsState(this);
+      var key = toUSVString(name);
+      var normalizedValue = toUSVString(value);
+      var found = false;
+      var writeIndex = 0;
+      for (var i = 0; i < state.entries.length; i++) {
+        var entry = state.entries[i];
+        if (entry[0] === key) {
+          if (!found) {
+            entry[1] = normalizedValue;
+            state.entries[writeIndex] = entry;
+            writeIndex += 1;
+            found = true;
+          }
+        } else {
+          state.entries[writeIndex] = entry;
+          writeIndex += 1;
+        }
+      }
+      state.entries.length = writeIndex;
+      if (!found) {
+        state.entries[state.entries.length] = [key, normalizedValue];
+      }
+      syncUrlFromParams(state);
+    }
+
+    sort() {
+      var state = getSearchParamsState(this);
+      var indexed = [];
+      for (var i = 0; i < state.entries.length; i++) {
+        indexed[i] = { entry: state.entries[i], index: i };
+      }
+      indexed.sort(function(left, right) {
+        if (left.entry[0] < right.entry[0]) {
+          return -1;
+        }
+        if (left.entry[0] > right.entry[0]) {
+          return 1;
+        }
+        return left.index - right.index;
+      });
+      for (var j = 0; j < indexed.length; j++) {
+        state.entries[j] = indexed[j].entry;
+      }
+      syncUrlFromParams(state);
+    }
+
+    entries() {
+      var state = getSearchParamsState(this);
+      var snapshot = [];
+      for (var i = 0; i < state.entries.length; i++) {
+        snapshot[i] = [state.entries[i][0], state.entries[i][1]];
+      }
+      return createArrayIterator(snapshot);
+    }
+
+    keys() {
+      var state = getSearchParamsState(this);
+      var keys = [];
+      for (var i = 0; i < state.entries.length; i++) {
+        keys[i] = state.entries[i][0];
+      }
+      return createArrayIterator(keys);
+    }
+
+    values() {
+      var state = getSearchParamsState(this);
+      var values = [];
+      for (var i = 0; i < state.entries.length; i++) {
+        values[i] = state.entries[i][1];
+      }
+      return createArrayIterator(values);
+    }
+
+    forEach(callback, thisArg) {
+      if (typeof callback !== "function") {
+        throw new NativeTypeError(
+          "Failed to execute 'forEach' on 'URLSearchParams': callback must be a function."
+        );
+      }
+      var state = getSearchParamsState(this);
+      for (var i = 0; i < state.entries.length; i++) {
+        ReflectApply(callback, thisArg, [
+          state.entries[i][1],
+          state.entries[i][0],
+          this,
+        ]);
+      }
+    }
+
+    toString() {
+      return serializeFormUrlEncoded(getSearchParamsState(this).entries);
+    }
+  }
+
+  ObjectDefineProperty(URLSearchParams.prototype, NativeIterator, {
+    configurable: true,
+    enumerable: false,
+    value: URLSearchParams.prototype.entries,
+    writable: true,
+  });
+  ObjectDefineProperty(URLSearchParams.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "URLSearchParams",
+    writable: false,
+  });
+
+  function getUrlState(instance) {
+    var state = ReflectApply(weakMapGet, urlStateMap, [instance]);
+    if (!state) {
+      throw new NativeTypeError("Illegal invocation.");
+    }
+    return state;
+  }
+
+  function updateUrlComponent(instance, propertyName, rawValue, shouldThrow) {
+    var state = getUrlState(instance);
+    var previousSearch = state.parts[9];
+    var value = toUSVString(rawValue);
+    var updatedJson = urlUpdateBridge(
+      NativeJSONStringify([state.parts[0], propertyName, value])
+    );
+    if (updatedJson === null) {
+      if (shouldThrow) {
+        throw new NativeTypeError("Invalid URL");
+      }
+      return;
+    }
+    state.parts = NativeJSONParse(updatedJson);
+    if (state.parts[9] !== previousSearch) {
+      syncParamsFromUrl(state);
+    }
+  }
+
+  function serializeUrlParseArgs(url, base, argCount) {
+    var urlStr = toUSVString(url);
+    if (argCount >= 2 && base !== undefined) {
+      return NativeJSONStringify([urlStr, toUSVString(base)]);
+    }
+    return NativeJSONStringify([urlStr]);
+  }
+
+  class URL {
+    constructor(url, base) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to construct 'URL': 1 argument required, but only 0 present."
+        );
+      }
+      var parsedJson = urlParseBridge(
+        serializeUrlParseArgs(url, base, arguments.length)
+      );
+      if (parsedJson === null) {
+        throw new NativeTypeError("Invalid URL");
+      }
+      var state = {
+        parts: NativeJSONParse(parsedJson),
+        searchParams: null,
+      };
+      state.searchParams = createLinkedSearchParams(state);
+      ReflectApply(weakMapSet, urlStateMap, [this, state]);
+    }
+
+    get href() {
+      return getUrlState(this).parts[0];
+    }
+
+    set href(value) {
+      updateUrlComponent(this, "href", value, true);
+    }
+
+    get origin() {
+      return getUrlState(this).parts[1];
+    }
+
+    get protocol() {
+      return getUrlState(this).parts[2];
+    }
+
+    set protocol(value) {
+      updateUrlComponent(this, "protocol", value, false);
+    }
+
+    get username() {
+      return getUrlState(this).parts[3];
+    }
+
+    set username(value) {
+      updateUrlComponent(this, "username", value, false);
+    }
+
+    get password() {
+      return getUrlState(this).parts[4];
+    }
+
+    set password(value) {
+      updateUrlComponent(this, "password", value, false);
+    }
+
+    get host() {
+      return getUrlState(this).parts[5];
+    }
+
+    set host(value) {
+      updateUrlComponent(this, "host", value, false);
+    }
+
+    get hostname() {
+      return getUrlState(this).parts[6];
+    }
+
+    set hostname(value) {
+      updateUrlComponent(this, "hostname", value, false);
+    }
+
+    get port() {
+      return getUrlState(this).parts[7];
+    }
+
+    set port(value) {
+      updateUrlComponent(this, "port", value, false);
+    }
+
+    get pathname() {
+      return getUrlState(this).parts[8];
+    }
+
+    set pathname(value) {
+      updateUrlComponent(this, "pathname", value, false);
+    }
+
+    get search() {
+      return getUrlState(this).parts[9];
+    }
+
+    set search(value) {
+      updateUrlComponent(this, "search", value, false);
+    }
+
+    get searchParams() {
+      return getUrlState(this).searchParams;
+    }
+
+    get hash() {
+      return getUrlState(this).parts[10];
+    }
+
+    set hash(value) {
+      updateUrlComponent(this, "hash", value, false);
+    }
+
+    toString() {
+      return getUrlState(this).parts[0];
+    }
+
+    toJSON() {
+      return getUrlState(this).parts[0];
+    }
+
+    static canParse(url, base) {
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'canParse' on 'URL': 1 argument required, but only 0 present."
+        );
+      }
+      return (
+        urlParseBridge(serializeUrlParseArgs(url, base, arguments.length)) !==
+        null
+      );
+    }
+  }
+
+  ObjectDefineProperty(URL.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "URL",
+    writable: false,
+  });
+
+  var textEncoderStateMap = new NativeWeakMap();
+
+  function assertTextEncoderInstance(instance) {
+    if (!ReflectApply(weakMapHas, textEncoderStateMap, [instance])) {
+      throw new NativeTypeError("Illegal invocation.");
+    }
+  }
+
+  class TextEncoder {
+    constructor() {
+      ReflectApply(weakMapSet, textEncoderStateMap, [this, true]);
+    }
+
+    get encoding() {
+      assertTextEncoderInstance(this);
+      return "utf-8";
+    }
+
+    encode(input) {
+      assertTextEncoderInstance(this);
+      var text = input === undefined ? "" : toUSVString(input);
+      if (text.length === 0) {
+        return new NativeUint8Array(0);
+      }
+      var buffer = encodeUtf8ToBuffer(text);
+      return buffer ? new NativeUint8Array(buffer) : new NativeUint8Array(0);
+    }
+
+    encodeInto(source, destination) {
+      assertTextEncoderInstance(this);
+      if (getTypedArrayTag(destination) !== "Uint8Array") {
+        throw new NativeTypeError(
+          "Failed to execute 'encodeInto' on 'TextEncoder': parameter 2 is not of type 'Uint8Array'."
+        );
+      }
+      var text = source === undefined ? "" : toUSVString(source);
+      var destinationLength = ReflectApply(
+        typedArrayByteLengthGetter,
+        destination,
+        []
+      );
+      if (text.length === 0 || destinationLength === 0) {
+        return { read: 0, written: 0 };
+      }
+      var result = utf8EncodeIntoBridge(
+        encodeTextBridgeArg(text),
+        destinationLength
+      );
+      if (result.written > 0 && result.buffer instanceof NativeArrayBuffer) {
+        destination.set(new NativeUint8Array(result.buffer));
+      }
+      return { read: result.read, written: result.written };
+    }
+  }
+
+  ObjectDefineProperty(TextEncoder.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "TextEncoder",
+    writable: false,
+  });
+
+  var textDecoderStateMap = new NativeWeakMap();
+
+  function getTextDecoderState(instance) {
+    var state = ReflectApply(weakMapGet, textDecoderStateMap, [instance]);
+    if (!state) {
+      throw new NativeTypeError("Illegal invocation.");
+    }
+    return state;
+  }
+
+  class TextDecoder {
+    constructor(label, options) {
+      var normalizedLabel = label === undefined ? "utf-8" : toDOMString(label);
+      if (
+        options !== undefined &&
+        options !== null &&
+        typeof options !== "object"
+      ) {
+        throw new NativeTypeError(
+          "Failed to construct 'TextDecoder': options must be an object."
+        );
+      }
+      var fatal = Boolean(options && options.fatal);
+      var ignoreBOM = Boolean(options && options.ignoreBOM);
+      if (normalizedLabel.indexOf("\\0") !== -1) {
+        throw new NativeRangeError(
+          "The encoding label provided ('" + normalizedLabel + "') is invalid."
+        );
+      }
+      var resolvedEncoding = textDecoderInitBridge(
+        normalizedLabel,
+        fatal,
+        ignoreBOM
+      );
+      if (resolvedEncoding === null) {
+        throw new NativeRangeError(
+          "The encoding label provided ('" + normalizedLabel + "') is invalid."
+        );
+      }
+      ReflectApply(weakMapSet, textDecoderStateMap, [
+        this,
+        {
+          encoding: resolvedEncoding,
+          fatal: fatal,
+          ignoreBOM: ignoreBOM,
+        },
+      ]);
+    }
+
+    get encoding() {
+      return getTextDecoderState(this).encoding;
+    }
+
+    get fatal() {
+      return getTextDecoderState(this).fatal;
+    }
+
+    get ignoreBOM() {
+      return getTextDecoderState(this).ignoreBOM;
+    }
+
+    decode(input, options) {
+      var state = getTextDecoderState(this);
+      if (
+        options !== undefined &&
+        options !== null &&
+        typeof options !== "object"
+      ) {
+        throw new NativeTypeError(
+          "Failed to execute 'decode' on 'TextDecoder': options must be an object."
+        );
+      }
+      if (input === undefined) {
+        return "";
+      }
+      var buffer;
+      if (input instanceof NativeArrayBuffer) {
+        buffer = copyArrayBuffer(input);
+      } else if (arrayBufferIsView(input)) {
+        buffer = copyArrayBufferView(input);
+      } else {
+        throw new NativeTypeError(
+          "Failed to execute 'decode' on 'TextDecoder': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'."
+        );
+      }
+      if (buffer === null) {
+        return "";
+      }
+      var decoded = textDecodeBridge(
+        state.encoding,
+        state.fatal,
+        state.ignoreBOM,
+        buffer
+      );
+      if (decoded === null) {
+        throw new NativeTypeError(
+          "The encoded data was not valid for encoding " + state.encoding
+        );
+      }
+      if (decoded instanceof NativeArrayBuffer) {
+        return decodeUtf16Buffer(decoded);
+      }
+      return decoded;
+    }
+  }
+
+  ObjectDefineProperty(TextDecoder.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "TextDecoder",
+    writable: false,
+  });
+
+  function btoa(data) {
+    if (arguments.length < 1) {
+      throw new NativeTypeError(
+        "Failed to execute 'btoa': 1 argument required, but only 0 present."
+      );
+    }
+    var text = toDOMString(data);
+    if (text.length === 0) {
+      return "";
+    }
+    var bytes = new NativeUint8Array(text.length);
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      if (code > 0xff) {
+        throw new DOMException(
+          "The string to be encoded contains characters outside of the Latin1 range.",
+          "InvalidCharacterError"
+        );
+      }
+      bytes[i] = code;
+    }
+    var encoded = btoaBytesBridge(bytes.buffer);
+    if (encoded === null) {
+      throw new DOMException(
+        "The string to be encoded contains invalid characters.",
+        "InvalidCharacterError"
+      );
+    }
+    return encoded;
+  }
+
+  function atob(encodedData) {
+    if (arguments.length < 1) {
+      throw new NativeTypeError(
+        "Failed to execute 'atob': 1 argument required, but only 0 present."
+      );
+    }
+    var text = toDOMString(encodedData);
+    if (text.indexOf("\\0") !== -1) {
+      throw new DOMException(
+        "The string to be decoded is not correctly encoded.",
+        "InvalidCharacterError"
+      );
+    }
+    var decoded = atobBytesBridge(text);
+    if (decoded === null) {
+      throw new DOMException(
+        "The string to be decoded is not correctly encoded.",
+        "InvalidCharacterError"
+      );
+    }
+    if (decoded === undefined) {
+      return "";
+    }
+    return bytesToLatin1String(new NativeUint8Array(decoded));
+  }
+
+  var performanceToken = Symbol("PerformanceToken");
+
+  class Performance {
+    constructor(token) {
+      if (token !== performanceToken) {
+        throw new NativeTypeError("Illegal constructor.");
+      }
+    }
+
+    get timeOrigin() {
+      if (this !== performanceInstance) {
+        throw new NativeTypeError("Illegal invocation.");
+      }
+      return CONTEXT_TIME_ORIGIN;
+    }
+
+    now() {
+      if (this !== performanceInstance) {
+        throw new NativeTypeError("Illegal invocation.");
+      }
+      return performanceNowBridge();
+    }
+
+    toJSON() {
+      if (this !== performanceInstance) {
+        throw new NativeTypeError("Illegal invocation.");
+      }
+      return { timeOrigin: CONTEXT_TIME_ORIGIN };
+    }
+  }
+
+  ObjectDefineProperty(Performance.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "Performance",
+    writable: false,
+  });
+
+  var performanceInstance = new Performance(performanceToken);
+
+  var cryptoToken = Symbol("CryptoToken");
+  var INTEGER_TYPED_ARRAY_TAGS = ObjectCreate(null);
+  INTEGER_TYPED_ARRAY_TAGS.Int8Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.Uint8Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.Uint8ClampedArray = true;
+  INTEGER_TYPED_ARRAY_TAGS.Int16Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.Uint16Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.Int32Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.Uint32Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.BigInt64Array = true;
+  INTEGER_TYPED_ARRAY_TAGS.BigUint64Array = true;
+
+  class Crypto {
+    constructor(token) {
+      if (token !== cryptoToken) {
+        throw new NativeTypeError("Illegal constructor.");
+      }
+    }
+
+    randomUUID() {
+      if (this !== cryptoInstance) {
+        throw new NativeTypeError("Illegal invocation.");
+      }
+      return cryptoRandomUuidBridge();
+    }
+
+    getRandomValues(typedArray) {
+      if (this !== cryptoInstance) {
+        throw new NativeTypeError("Illegal invocation.");
+      }
+      if (arguments.length < 1) {
+        throw new NativeTypeError(
+          "Failed to execute 'getRandomValues': 1 argument required, but only 0 present."
+        );
+      }
+      var tag = getTypedArrayTag(typedArray);
+      if (!tag || !INTEGER_TYPED_ARRAY_TAGS[tag]) {
+        throw new NativeTypeError(
+          "Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView' with an integer element type."
+        );
+      }
+      var byteLength = ReflectApply(typedArrayByteLengthGetter, typedArray, []);
+      if (byteLength > MAX_CRYPTO_RANDOM_BYTES) {
+        throw new DOMException(
+          "The ArrayBufferView's byte length (" +
+            byteLength +
+            ") exceeds the number of bytes of entropy available via this API (65536).",
+          "QuotaExceededError"
+        );
+      }
+      if (byteLength === 0) {
+        return typedArray;
+      }
+      var randomBuffer = cryptoRandomBytesBridge(byteLength);
+      if (!(randomBuffer instanceof NativeArrayBuffer)) {
+        throw new NativeTypeError("Failed to generate random bytes.");
+      }
+      var buffer = ReflectApply(typedArrayBufferGetter, typedArray, []);
+      var byteOffset = ReflectApply(typedArrayByteOffsetGetter, typedArray, []);
+      new NativeUint8Array(buffer, byteOffset, byteLength).set(
+        new NativeUint8Array(randomBuffer)
+      );
+      return typedArray;
+    }
+  }
+
+  ObjectDefineProperty(Crypto.prototype, NativeToStringTag, {
+    configurable: true,
+    enumerable: false,
+    value: "Crypto",
+    writable: false,
+  });
+
+  var cryptoInstance = new Crypto(cryptoToken);
+
+  var TYPED_ARRAY_CONSTRUCTORS = ObjectCreate(null);
+  TYPED_ARRAY_CONSTRUCTORS.Int8Array = Int8Array;
+  TYPED_ARRAY_CONSTRUCTORS.Uint8Array = NativeUint8Array;
+  TYPED_ARRAY_CONSTRUCTORS.Uint8ClampedArray = Uint8ClampedArray;
+  TYPED_ARRAY_CONSTRUCTORS.Int16Array = Int16Array;
+  TYPED_ARRAY_CONSTRUCTORS.Uint16Array = NativeUint16Array;
+  TYPED_ARRAY_CONSTRUCTORS.Int32Array = Int32Array;
+  TYPED_ARRAY_CONSTRUCTORS.Uint32Array = Uint32Array;
+  TYPED_ARRAY_CONSTRUCTORS.Float32Array = Float32Array;
+  TYPED_ARRAY_CONSTRUCTORS.Float64Array = Float64Array;
+  TYPED_ARRAY_CONSTRUCTORS.BigInt64Array = BigInt64Array;
+  TYPED_ARRAY_CONSTRUCTORS.BigUint64Array = BigUint64Array;
+  if (typeof Float16Array === "function") {
+    TYPED_ARRAY_CONSTRUCTORS.Float16Array = Float16Array;
+  }
+
+  var ERROR_CONSTRUCTORS = ObjectCreate(null);
+  ERROR_CONSTRUCTORS.Error = NativeError;
+  ERROR_CONSTRUCTORS.EvalError = NativeEvalError;
+  ERROR_CONSTRUCTORS.RangeError = NativeRangeError;
+  ERROR_CONSTRUCTORS.ReferenceError = NativeReferenceError;
+  ERROR_CONSTRUCTORS.SyntaxError = NativeSyntaxError;
+  ERROR_CONSTRUCTORS.TypeError = NativeTypeError;
+  ERROR_CONSTRUCTORS.URIError = NativeURIError;
+
+  function isNonCloneableWebApiObject(value) {
+    return (
+      value === performanceInstance ||
+      value === cryptoInstance ||
+      ReflectApply(weakMapHas, urlStateMap, [value]) ||
+      ReflectApply(weakMapHas, searchParamsStateMap, [value]) ||
+      ReflectApply(weakMapHas, headerStoreMap, [value]) ||
+      ReflectApply(weakMapHas, abortSignalStateMap, [value]) ||
+      ReflectApply(weakMapHas, abortControllerSignalMap, [value]) ||
+      ReflectApply(weakMapHas, responseStateMap, [value]) ||
+      ReflectApply(weakMapHas, textEncoderStateMap, [value]) ||
+      ReflectApply(weakMapHas, textDecoderStateMap, [value])
+    );
+  }
+
+  function defineClonedProperty(target, key, value) {
+    ObjectDefineProperty(target, key, {
+      configurable: true,
+      enumerable: true,
+      value: value,
+      writable: true,
+    });
+  }
+
+  function cloneErrorObject(value, classTag, seen) {
+    var message =
+      value.message === undefined ? "" : NativeString(value.message);
+    var clone;
+    if (classTag === "[object DOMException]" || value instanceof DOMException) {
+      var domName = value.name === undefined ? "Error" : NativeString(value.name);
+      clone = new DOMException(message, domName);
+    } else if (
+      NativeAggregateError &&
+      value instanceof NativeAggregateError
+    ) {
+      clone = new NativeAggregateError([], message);
+    } else {
+      var errorName =
+        value.name === undefined ? "Error" : NativeString(value.name);
+      var ErrorCtor = ERROR_CONSTRUCTORS[errorName] || NativeError;
+      clone = new ErrorCtor(message);
+      if (ObjectHasOwn(value, "name") && clone.name !== errorName) {
+        ObjectDefineProperty(clone, "name", {
+          configurable: true,
+          enumerable: false,
+          value: errorName,
+          writable: true,
+        });
+      }
+    }
+    ReflectApply(mapSet, seen, [value, clone]);
+    if (NativeAggregateError && value instanceof NativeAggregateError) {
+      var clonedErrors = cloneValue(value.errors, seen);
+      ObjectDefineProperty(clone, "errors", {
+        configurable: true,
+        enumerable: false,
+        value: clonedErrors,
+        writable: true,
+      });
+    }
+    if (typeof value.stack === "string") {
+      ObjectDefineProperty(clone, "stack", {
+        configurable: true,
+        enumerable: false,
+        value: value.stack,
+        writable: true,
+      });
+    }
+    if (ObjectHasOwn(value, "cause")) {
+      ObjectDefineProperty(clone, "cause", {
+        configurable: true,
+        enumerable: false,
+        value: cloneValue(value.cause, seen),
+        writable: true,
+      });
+    }
+    return clone;
+  }
+
+  function cloneValue(value, seen) {
+    if (value === null || value === undefined) {
+      return value;
+    }
+    var valueType = typeof value;
+    if (
+      valueType === "boolean" ||
+      valueType === "number" ||
+      valueType === "string" ||
+      valueType === "bigint"
+    ) {
+      return value;
+    }
+    if (valueType === "function") {
+      throw new DOMException(
+        "Failed to execute 'structuredClone': function could not be cloned.",
+        "DataCloneError"
+      );
+    }
+    if (valueType === "symbol") {
+      throw new DOMException(
+        "Failed to execute 'structuredClone': Symbol could not be cloned.",
+        "DataCloneError"
+      );
+    }
+
+    if (ReflectApply(mapHas, seen, [value])) {
+      return ReflectApply(mapGet, seen, [value]);
+    }
+
+    if (isNonCloneableWebApiObject(value)) {
+      throw new DOMException(
+        "Failed to execute 'structuredClone': object could not be cloned.",
+        "DataCloneError"
+      );
+    }
+
+    var classTag = ReflectApply(ObjectPrototypeToString, value, []);
+
+    if (
+      classTag === "[object Promise]" ||
+      classTag === "[object WeakMap]" ||
+      classTag === "[object WeakSet]" ||
+      classTag === "[object WeakRef]" ||
+      classTag === "[object FinalizationRegistry]" ||
+      classTag === "[object Symbol]"
+    ) {
+      throw new DOMException(
+        "Failed to execute 'structuredClone': " +
+          classTag +
+          " could not be cloned.",
+        "DataCloneError"
+      );
+    }
+
+    if (classTag === "[object Boolean]") {
+      var boolClone = new NativeBoolean(value.valueOf());
+      ReflectApply(mapSet, seen, [value, boolClone]);
+      return boolClone;
+    }
+    if (classTag === "[object Number]") {
+      var numClone = new NumberConstructor(value.valueOf());
+      ReflectApply(mapSet, seen, [value, numClone]);
+      return numClone;
+    }
+    if (classTag === "[object String]") {
+      var strClone = new NativeString(value.valueOf());
+      ReflectApply(mapSet, seen, [value, strClone]);
+      return strClone;
+    }
+    if (classTag === "[object BigInt]") {
+      var bigIntClone = Object(NativeBigInt(value.valueOf()));
+      ReflectApply(mapSet, seen, [value, bigIntClone]);
+      return bigIntClone;
+    }
+    if (classTag === "[object Date]") {
+      var dateClone = new NativeDate(ReflectApply(dateGetTime, value, []));
+      ReflectApply(mapSet, seen, [value, dateClone]);
+      return dateClone;
+    }
+    if (classTag === "[object RegExp]") {
+      var regExpClone = new NativeRegExp(value.source, value.flags);
+      regExpClone.lastIndex = 0;
+      ReflectApply(mapSet, seen, [value, regExpClone]);
+      return regExpClone;
+    }
+    if (classTag === "[object ArrayBuffer]") {
+      var bufferClone = ReflectApply(arrayBufferSlice, value, [0]);
+      ReflectApply(mapSet, seen, [value, bufferClone]);
+      return bufferClone;
+    }
+    if (classTag === "[object DataView]") {
+      var viewBuffer = ReflectApply(dataViewBufferGetter, value, []);
+      var viewOffset = ReflectApply(dataViewByteOffsetGetter, value, []);
+      var viewLength = ReflectApply(dataViewByteLengthGetter, value, []);
+      var viewClone = new NativeDataView(
+        cloneValue(viewBuffer, seen),
+        viewOffset,
+        viewLength
+      );
+      ReflectApply(mapSet, seen, [value, viewClone]);
+      return viewClone;
+    }
+
+    var typedTag = getTypedArrayTag(value);
+    if (typedTag && TYPED_ARRAY_CONSTRUCTORS[typedTag]) {
+      var taBuffer = ReflectApply(typedArrayBufferGetter, value, []);
+      var taOffset = ReflectApply(typedArrayByteOffsetGetter, value, []);
+      var taLength = ReflectApply(typedArrayLengthGetter, value, []);
+      var TypedCtor = TYPED_ARRAY_CONSTRUCTORS[typedTag];
+      var taClone = new TypedCtor(
+        cloneValue(taBuffer, seen),
+        taOffset,
+        taLength
+      );
+      ReflectApply(mapSet, seen, [value, taClone]);
+      return taClone;
+    }
+
+    if (classTag === "[object Map]") {
+      var mapClone = new NativeMap();
+      ReflectApply(mapSet, seen, [value, mapClone]);
+      ReflectApply(mapForEach, value, [
+        function(entryValue, entryKey) {
+          ReflectApply(mapSet, mapClone, [
+            cloneValue(entryKey, seen),
+            cloneValue(entryValue, seen),
+          ]);
+        },
+      ]);
+      return mapClone;
+    }
+    if (classTag === "[object Set]") {
+      var setClone = new NativeSet();
+      ReflectApply(mapSet, seen, [value, setClone]);
+      ReflectApply(setForEach, value, [
+        function(entryValue) {
+          ReflectApply(setAdd, setClone, [cloneValue(entryValue, seen)]);
+        },
+      ]);
+      return setClone;
+    }
+    if (
+      classTag === "[object DOMException]" ||
+      classTag === "[object Error]" ||
+      value instanceof NativeError
+    ) {
+      return cloneErrorObject(value, classTag, seen);
+    }
+    if (arrayIsArray(value)) {
+      var arrayClone = new Array(value.length);
+      ReflectApply(mapSet, seen, [value, arrayClone]);
+      var arrayKeys = ObjectKeys(value);
+      for (var a = 0; a < arrayKeys.length; a++) {
+        var arrayKey = arrayKeys[a];
+        defineClonedProperty(arrayClone, arrayKey, cloneValue(value[arrayKey], seen));
+      }
+      return arrayClone;
+    }
+
+    var objectClone = ObjectGetPrototypeOf(value) === null ? ObjectCreate(null) : {};
+    ReflectApply(mapSet, seen, [value, objectClone]);
+    var objectKeys = ObjectKeys(value);
+    for (var o = 0; o < objectKeys.length; o++) {
+      var objectKey = objectKeys[o];
+      defineClonedProperty(
+        objectClone,
+        objectKey,
+        cloneValue(value[objectKey], seen)
+      );
+    }
+    return objectClone;
+  }
+
+  function structuredClone(value, options) {
+    if (arguments.length < 1) {
+      throw new NativeTypeError(
+        "Failed to execute 'structuredClone': 1 argument required, but only 0 present."
+      );
+    }
+    if (
+      options !== undefined &&
+      options !== null &&
+      typeof options !== "object"
+    ) {
+      throw new NativeTypeError(
+        "Failed to execute 'structuredClone': options must be an object."
+      );
+    }
+    return cloneValue(value, new NativeMap());
+  }
+
+  globalThis.URLSearchParams = URLSearchParams;
+  globalThis.URL = URL;
+  globalThis.TextEncoder = TextEncoder;
+  globalThis.TextDecoder = TextDecoder;
+  globalThis.atob = atob;
+  globalThis.btoa = btoa;
+  globalThis.performance = performanceInstance;
+  globalThis.crypto = cryptoInstance;
+  globalThis.structuredClone = structuredClone;
+`;
+}
