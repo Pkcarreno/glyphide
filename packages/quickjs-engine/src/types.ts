@@ -9,7 +9,23 @@ export const MIN_MAX_TIMERS = 1;
 /** Maximum allowed value for `maxTimers`. @public */
 export const MAX_MAX_TIMERS = 10_000;
 
+/** Default maximum response body size in bytes for `fetch`. @public */
+export const DEFAULT_MAX_FETCH_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+/** Minimum allowed value for `maxFetchResponseBytes`. @public */
+export const MIN_MAX_FETCH_RESPONSE_BYTES = 1024;
+
+/** Maximum allowed value for `maxFetchResponseBytes`. @public */
+export const MAX_MAX_FETCH_RESPONSE_BYTES = 64 * 1024 * 1024;
+
 export interface QuickJSEngineConfig {
+  /**
+   * Constructor-only override that permits loopback and private network targets.
+   * Never read from `ENGINE.INIT` RPC parameters. Defaults to `false`.
+   */
+  allowPrivateNetwork?: boolean;
+  /** Maximum response body size in bytes for `fetch`. Defaults to 4 MB. */
+  maxFetchResponseBytes?: number;
   /** Maximum byte budget for retained console output. Defaults to 64 MB. */
   maxOutputMemory?: number;
   /** Maximum concurrent active timers (`setTimeout`/`setInterval`). Defaults to 1024. */

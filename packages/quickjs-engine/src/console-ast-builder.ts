@@ -105,7 +105,11 @@ export const consoleAstSource = `
       seen.delete(value);
       return { type: "regexp", source: truncateString(value.source), flags: value.flags };
     }
-    if (classTag === "[object Error]") {
+    if (
+      classTag === "[object Error]" ||
+      classTag === "[object DOMException]" ||
+      value instanceof Error
+    ) {
       seen.delete(value);
       return {
         type: "error",
