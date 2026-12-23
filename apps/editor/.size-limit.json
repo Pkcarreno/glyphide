@@ -25,6 +25,6 @@
       "dist/assets/quickjs-worker-*.js",
       "dist/assets/micropython-worker-*.js"
     ],
-    "limit": "35 kB"
+    "limit": "40 kB"
   }
 ]

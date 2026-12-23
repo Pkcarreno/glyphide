@@ -1,11 +1,22 @@
 import type { EngineCapabilities } from "@glyphide/rpc-protocol/types";
 
+/** Default maximum concurrent active timers (`setTimeout`/`setInterval`). @public */
+export const DEFAULT_MAX_TIMERS = 1024;
+
+/** Minimum allowed value for `maxTimers`. @public */
+export const MIN_MAX_TIMERS = 1;
+
+/** Maximum allowed value for `maxTimers`. @public */
+export const MAX_MAX_TIMERS = 10_000;
+
 export interface QuickJSEngineConfig {
   /** Maximum byte budget for retained console output. Defaults to 64 MB. */
   maxOutputMemory?: number;
-  /** Maximum memory allowed for the QuickJS runtime in bytes */
+  /** Maximum concurrent active timers (`setTimeout`/`setInterval`). Defaults to 1024. */
+  maxTimers?: number;
+  /** Maximum memory allowed for the QuickJS runtime in bytes. */
   memoryLimit?: number;
-  /** Maximum execution time allowed for the QuickJS runtime in milliseconds */
+  /** Maximum execution time allowed for the QuickJS runtime in milliseconds. */
   timeout?: number;
 }
 

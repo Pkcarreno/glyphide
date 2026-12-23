@@ -1,5 +1,9 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import {
+  DEFAULT_MAX_TIMERS,
+  MAX_MAX_TIMERS,
+} from "@glyphide/quickjs-engine/types";
+import {
   DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
   MAX_OUTPUT_MEMORY_BYTES,
 } from "@glyphide/rpc-protocol/constants";
@@ -30,6 +34,7 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
         "maxOutputMemory",
         DEFAULT_MAX_OUTPUT_MEMORY_BYTES
       );
+      expect(config).toHaveProperty("maxTimers", DEFAULT_MAX_TIMERS);
       expect(config).toHaveProperty("isStateful", true);
       expect(config).toHaveProperty("isInterruptible", true);
       expect(config.outputTypes).toContain("log");
@@ -47,6 +52,21 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       await expect(
         orchestrator.init({ maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES + 1 })
       ).rejects.toThrow("Invalid maxOutputMemory");
+    });
+
+    it("echoes custom valid maxTimers and rejects invalid values", async () => {
+      const customConfig = await orchestrator.init({ maxTimers: 128 });
+      expect(customConfig).toHaveProperty("maxTimers", 128);
+
+      await expect(orchestrator.init({ maxTimers: 0 })).rejects.toThrow(
+        "Invalid maxTimers"
+      );
+      await expect(
+        orchestrator.init({ maxTimers: MAX_MAX_TIMERS + 1 })
+      ).rejects.toThrow("Invalid maxTimers");
+      await expect(orchestrator.init({ maxTimers: 1.5 })).rejects.toThrow(
+        "Invalid maxTimers"
+      );
     });
   });
 
@@ -93,6 +113,46 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       await expect(runPromise).rejects.toThrow("interrupted");
 
       // Orchestrator remains fully usable without needing a hard restart
+      await expect(orchestrator.run("1 + 1")).resolves.toBeUndefined();
+    });
+
+    it("awaits setTimeout and self-clearing setInterval until idle before resolving", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+      orchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+      await orchestrator.run(`
+        setTimeout(() => console.log("timer-done"), 20);
+        let ticks = 0;
+        const id = setInterval(() => {
+          ticks += 1;
+          console.log("tick-" + ticks);
+          if (ticks === 2) clearInterval(id);
+        }, 15);
+      `);
+
+      const logs = outputs
+        .filter((output) => output.type === "log")
+        .map((output) => (output.data as Array<{ value: unknown }>)[0]?.value);
+      expect(logs).toContain("timer-done");
+      expect(logs).toContain("tick-1");
+      expect(logs).toContain("tick-2");
+    });
+
+    it("times out cleanly on endless setInterval and infinite loop inside setTimeout", async () => {
+      await orchestrator.init({ timeout: 100 });
+      await expect(
+        orchestrator.run("setInterval(() => {}, 20);")
+      ).rejects.toThrow("interrupted");
+      await expect(
+        orchestrator.run("setTimeout(() => { while (true) {} }, 10);")
+      ).rejects.toThrow("interrupted");
       await expect(orchestrator.run("1 + 1")).resolves.toBeUndefined();
     });
   });
@@ -376,6 +436,55 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
         )
       ).toBe(true);
     });
+
+    it("interrupts an active endless setInterval and recovers cleanly", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+      orchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+
+      let runError: Error | undefined;
+      const runPromise = orchestrator
+        .run('setInterval(() => console.log("iv-tick"), 25);')
+        .catch((error: Error) => {
+          runError = error;
+        });
+
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      await orchestrator.interrupt();
+      await runPromise;
+
+      expect(runError?.message).toBe("Execution failed: Worker terminated");
+      expect(
+        outputs.some(
+          (output) =>
+            output.type === "system" && output.data === "Execution interrupted"
+        )
+      ).toBe(true);
+
+      const countAfterInterrupt = outputs.filter(
+        (output) => output.type === "log"
+      ).length;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(outputs.filter((output) => output.type === "log")).toHaveLength(
+        countAfterInterrupt
+      );
+
+      await orchestrator.run('console.log("recovered-after-interval");');
+      expect(
+        outputs.some(
+          (output) =>
+            output.type === "log" &&
+            JSON.stringify(output.data).includes("recovered-after-interval")
+        )
+      ).toBe(true);
+    });
   });
 
   describe("terminate", () => {
@@ -432,6 +541,36 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       expect(outputs[0].content).toEqual(
         JSON.stringify([{ type: "string", value: "undefined" }])
       );
+    });
+
+    it("rejects an active timer run cleanly on reset and emits no stale output", async () => {
+      const outputs: Array<{ data: unknown; type: string }> = [];
+      orchestrator = new EngineOrchestrator({
+        createWorker: createQuickJSWorker,
+        events: {
+          onOutput: (payload) =>
+            outputs.push({ data: payload.data, type: payload.type }),
+        },
+      });
+
+      await orchestrator.init();
+
+      const runPromise = orchestrator.run(`
+        setTimeout(() => console.log("stale-timeout"), 60);
+        setInterval(() => console.log("stale-interval"), 40);
+      `);
+      const runRejection = expect(runPromise).rejects.toThrow("reset");
+      await new Promise((resolve) => setTimeout(resolve, 15));
+
+      await orchestrator.reset();
+      await runRejection;
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(outputs).toHaveLength(0);
+
+      await orchestrator.run('setTimeout(() => console.log("fresh-ok"), 15);');
+      expect(outputs).toHaveLength(1);
+      expect(JSON.stringify(outputs[0].data)).toContain("fresh-ok");
     });
   });
 });
