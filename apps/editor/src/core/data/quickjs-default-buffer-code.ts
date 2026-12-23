@@ -51,12 +51,12 @@ console.log(
 );
 
 // 6. Extended console API — each method has its own icon and level.
-// console.dir takes one value and skips %s string formatting.
+// console.dir emits one value and skips %s string formatting.
 console.info("Informational message");
 console.warn("Deprecation warning");
 console.error("Simulated network failure");
 console.debug("Low-level trace");
-console.dir({ mode: "sandbox", note: "console.dir(%s) skips string formatting" });
+console.dir("literal %s stays unformatted", { mode: "sandbox" });
 
 // 7. Grouping — nest related log lines under a collapsible header.
 console.group("Initialization Phase");
@@ -97,11 +97,15 @@ console.assert(1 === 2, "Failed assertion: 1 is not equal to 2");
 console.groupCollapsed("Web Utilities");
 const docsUrl = new URL("https://glyphide.com/docs?lang=js");
 docsUrl.searchParams.set("tab", "apis");
-const parsedParams = new URLSearchParams(docsUrl.search);
+const updatedFromParameters = docsUrl.href;
+docsUrl.search = "?lang=js&tab=web";
+const parsedParameters = new URLSearchParams(docsUrl.search);
 console.log("URL:", {
+  updatedFromParameters,
   href: docsUrl.href,
   search: docsUrl.search,
-  tab: parsedParams.get("tab"),
+  tab: docsUrl.searchParams.get("tab"),
+  parsedTab: parsedParameters.get("tab"),
   canParseValid: URL.canParse(docsUrl.href),
   canParseInvalid: URL.canParse("not a valid url"),
 });
@@ -166,7 +170,7 @@ abortController.signal.addEventListener("abort", () => {
 abortController.abort("demo-canceled");
 console.groupEnd();
 
-// Online fetch example (commented out so default runs stay 100% offline).
+// Online fetch example (disabled in comments so default runs stay 100% offline).
 // Uncomment to request a public HTTPS endpoint with a timeout signal:
 // (async () => {
 //   const response = await fetch("https://httpbin.org/json", {

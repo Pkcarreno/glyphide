@@ -2,6 +2,7 @@ import { EngineOrchestrator } from "@glyphide/orchestrator";
 import { createDirectTransport } from "@glyphide/orchestrator/transport";
 import { QuickJSEngineAdapter } from "@glyphide/quickjs-engine/adapter";
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
+import type { EngineOutputPayload } from "@glyphide/rpc-protocol/types";
 import { buildCurrentUrl } from "@glyphide/url-migration/build-url";
 import { describe, expect, it, vi } from "vitest";
 import { QUICKJS_DEFAULT_BUFFER_CODE } from "./quickjs-default-buffer-code.ts";
@@ -15,30 +16,24 @@ const ABORT_TIMEOUT_REGEX = /AbortSignal\.timeout\s*\(/u;
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
-interface CapturedOutput {
-  data: unknown;
-  type: string;
-}
-
-function getCommentLines(code: string): string {
+function filterLinesByComment(
+  code: string,
+  shouldKeepComments: boolean
+): string {
   return code
     .split("\n")
-    .filter((line) => LINE_COMMENT_REGEX.test(line))
+    .filter((line) => LINE_COMMENT_REGEX.test(line) === shouldKeepComments)
     .join("\n");
 }
 
-function stripLineComments(code: string): string {
-  return code
-    .split("\n")
-    .filter((line) => !LINE_COMMENT_REGEX.test(line))
-    .join("\n");
-}
-
-function getTokens(entry: CapturedOutput | undefined): ConsoleToken[] {
+function getTokens(entry: EngineOutputPayload | undefined): ConsoleToken[] {
   return Array.isArray(entry?.data) ? (entry.data as ConsoleToken[]) : [];
 }
 
-function findLogIndexByLabel(outputs: CapturedOutput[], label: string): number {
+function findLogIndexByLabel(
+  outputs: EngineOutputPayload[],
+  label: string
+): number {
   return outputs.findIndex((entry) => {
     if (entry.type !== "log") {
       return false;
@@ -54,7 +49,17 @@ function getObjectProperties(
   return token?.type === "object" ? token.properties : {};
 }
 
-function containsToken(
+function getLoggedObjectProperties(
+  outputs: EngineOutputPayload[],
+  label: string
+): Record<string, ConsoleToken | undefined> {
+  const [, payloadToken] = getTokens(
+    outputs[findLogIndexByLabel(outputs, label)]
+  );
+  return getObjectProperties(payloadToken);
+}
+
+function hasMatchingToken(
   token: ConsoleToken | undefined,
   predicate: (candidate: ConsoleToken) => boolean
 ): boolean {
@@ -67,24 +72,38 @@ function containsToken(
   switch (token.type) {
     case "array":
       return token.elements.some((element) =>
-        containsToken(element, predicate)
+        hasMatchingToken(element, predicate)
       );
     case "object":
       return Object.values(token.properties).some((value) =>
-        containsToken(value, predicate)
+        hasMatchingToken(value, predicate)
       );
     case "map":
       return token.entries.some(
         ([key, value]) =>
-          containsToken(key, predicate) || containsToken(value, predicate)
+          hasMatchingToken(key, predicate) || hasMatchingToken(value, predicate)
       );
     case "set":
       return token.elements.some((element) =>
-        containsToken(element, predicate)
+        hasMatchingToken(element, predicate)
       );
     default:
       return false;
   }
+}
+
+function hasTokenInList(
+  tokens: ConsoleToken[],
+  predicate: (candidate: ConsoleToken) => boolean
+): boolean {
+  return tokens.some((token) => hasMatchingToken(token, predicate));
+}
+
+function isNonFiniteNumberToken(
+  expectedValue: "NaN" | "Infinity" | "-Infinity"
+): (candidate: ConsoleToken) => boolean {
+  return (candidate) =>
+    candidate.type === "number" && candidate.value === expectedValue;
 }
 
 describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
@@ -110,17 +129,17 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
     expect(url.length).toBeLessThan(8000);
   });
 
-  it("keeps the online fetch and AbortSignal.timeout example commented out", () => {
-    const comments = getCommentLines(QUICKJS_DEFAULT_BUFFER_CODE);
-    const activeCode = stripLineComments(QUICKJS_DEFAULT_BUFFER_CODE);
+  it("keeps the online fetch and AbortSignal.timeout example disabled in comments", () => {
+    const commentText = filterLinesByComment(QUICKJS_DEFAULT_BUFFER_CODE, true);
+    const activeCode = filterLinesByComment(QUICKJS_DEFAULT_BUFFER_CODE, false);
 
-    expect(FETCH_CALL_REGEX.test(comments)).toBe(true);
-    expect(ABORT_TIMEOUT_REGEX.test(comments)).toBe(true);
+    expect(FETCH_CALL_REGEX.test(commentText)).toBe(true);
+    expect(ABORT_TIMEOUT_REGEX.test(commentText)).toBe(true);
     expect(FETCH_CALL_REGEX.test(activeCode)).toBe(false);
   });
 
   it("covers console edge cases, timers, Web utilities, and offline HTTP APIs", () => {
-    const activeCode = stripLineComments(QUICKJS_DEFAULT_BUFFER_CODE);
+    const activeCode = filterLinesByComment(QUICKJS_DEFAULT_BUFFER_CODE, false);
     const requiredSnippets = [
       "console.dir(",
       'new Date("invalid")',
@@ -155,7 +174,7 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
   });
 
   it("executes cleanly through QuickJSEngineAdapter with expected sync and async output", async () => {
-    const outputs: CapturedOutput[] = [];
+    const outputs: EngineOutputPayload[] = [];
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const orchestrator = new EngineOrchestrator({
       createWorker: () => createDirectTransport(new QuickJSEngineAdapter()),
@@ -183,151 +202,165 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
       const circularIndex = findLogIndexByLabel(outputs, "Circular Object:");
       expect(circularIndex).toBeGreaterThanOrEqual(0);
       expect(
-        getTokens(outputs[circularIndex]).some((token) =>
-          containsToken(token, (candidate) => candidate.type === "circular")
+        hasTokenInList(
+          getTokens(outputs[circularIndex]),
+          (candidate) => candidate.type === "circular"
         )
       ).toBe(true);
 
       const collectionsIndex = findLogIndexByLabel(outputs, "Collections:");
       expect(collectionsIndex).toBeGreaterThanOrEqual(0);
-      const collectionTokens = getTokens(outputs[collectionsIndex]);
+      const [, mapToken, setToken, nonFiniteObjectToken] = getTokens(
+        outputs[collectionsIndex]
+      );
+      expect(mapToken?.type).toBe("map");
+      expect(setToken?.type).toBe("set");
+      expect(nonFiniteObjectToken?.type).toBe("object");
       for (const expectedValue of ["NaN", "Infinity", "-Infinity"] as const) {
-        expect(
-          collectionTokens.some((token) =>
-            containsToken(
-              token,
-              (candidate) =>
-                candidate.type === "number" && candidate.value === expectedValue
-            )
-          )
-        ).toBe(true);
+        const matcher = isNonFiniteNumberToken(expectedValue);
+        expect(hasMatchingToken(mapToken, matcher)).toBe(true);
+        expect(hasMatchingToken(nonFiniteObjectToken, matcher)).toBe(true);
       }
+      expect(hasMatchingToken(setToken, isNonFiniteNumberToken("NaN"))).toBe(
+        true
+      );
+      expect(
+        hasMatchingToken(setToken, isNonFiniteNumberToken("Infinity"))
+      ).toBe(true);
 
       const datesIndex = findLogIndexByLabel(outputs, "Regex & Dates:");
       expect(datesIndex).toBeGreaterThanOrEqual(0);
       expect(
-        getTokens(outputs[datesIndex]).some((token) =>
-          containsToken(
-            token,
-            (candidate) =>
-              candidate.type === "date" && candidate.value === "Invalid Date"
-          )
+        hasTokenInList(
+          getTokens(outputs[datesIndex]),
+          (candidate) =>
+            candidate.type === "date" && candidate.value === "Invalid Date"
         )
       ).toBe(true);
 
-      const dirEntry = outputs.find(
-        (entry) =>
-          entry.type === "log" &&
-          getObjectProperties(getTokens(entry)[0]).note?.type === "string"
+      const dirIndex = findLogIndexByLabel(
+        outputs,
+        "literal %s stays unformatted"
       );
-      expect(getObjectProperties(getTokens(dirEntry)[0]).note).toEqual({
-        type: "string",
-        value: "console.dir(%s) skips string formatting",
-      });
+      expect(dirIndex).toBeGreaterThanOrEqual(0);
+      expect(getTokens(outputs[dirIndex])).toEqual([
+        { type: "string", value: "literal %s stays unformatted" },
+      ]);
 
-      const urlProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "URL:")])[1]
-      );
-      expect(urlProps.href).toEqual({
+      const urlProperties = getLoggedObjectProperties(outputs, "URL:");
+      expect(urlProperties.updatedFromParameters).toEqual({
         type: "string",
         value: "https://glyphide.com/docs?lang=js&tab=apis",
       });
-      expect(urlProps.tab).toEqual({ type: "string", value: "apis" });
-      expect(urlProps.canParseValid).toEqual({ type: "boolean", value: true });
-      expect(urlProps.canParseInvalid).toEqual({
+      expect(urlProperties.href).toEqual({
+        type: "string",
+        value: "https://glyphide.com/docs?lang=js&tab=web",
+      });
+      expect(urlProperties.search).toEqual({
+        type: "string",
+        value: "?lang=js&tab=web",
+      });
+      expect(urlProperties.tab).toEqual({ type: "string", value: "web" });
+      expect(urlProperties.parsedTab).toEqual({ type: "string", value: "web" });
+      expect(urlProperties.canParseValid).toEqual({
+        type: "boolean",
+        value: true,
+      });
+      expect(urlProperties.canParseInvalid).toEqual({
         type: "boolean",
         value: false,
       });
 
-      const textCodecProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "Text codec:")])[1]
+      const textCodecProperties = getLoggedObjectProperties(
+        outputs,
+        "Text codec:"
       );
-      expect(textCodecProps.decoded).toEqual({
+      expect(textCodecProperties.decoded).toEqual({
         type: "string",
         value: "Glyphide 🚀",
       });
-      expect(textCodecProps.bytes).toMatchObject({
+      expect(textCodecProperties.bytes).toMatchObject({
         length: 13,
         type: "array",
       });
 
-      const base64Props = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "Base64:")])[1]
-      );
-      expect(base64Props.encoded).toEqual({
+      const base64Properties = getLoggedObjectProperties(outputs, "Base64:");
+      expect(base64Properties.encoded).toEqual({
         type: "string",
         value: "R2x5cGhpZGU=",
       });
-      expect(base64Props.decoded).toEqual({
+      expect(base64Properties.decoded).toEqual({
         type: "string",
         value: "Glyphide",
       });
 
-      const [, perfToken] = getTokens(
+      const [, performanceToken] = getTokens(
         outputs[findLogIndexByLabel(outputs, "performance.now() (ms):")]
       );
-      expect(perfToken).toMatchObject({
+      expect(performanceToken).toMatchObject({
         type: "number",
         value: expect.any(Number),
       });
       expect(
-        perfToken?.type === "number" &&
-          typeof perfToken.value === "number" &&
-          perfToken.value >= 0
+        performanceToken?.type === "number" &&
+          typeof performanceToken.value === "number" &&
+          performanceToken.value >= 0
       ).toBe(true);
 
-      const cryptoProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "Crypto:")])[1]
-      );
-      expect(cryptoProps.uuid).toEqual({
+      const cryptoProperties = getLoggedObjectProperties(outputs, "Crypto:");
+      expect(cryptoProperties.uuid).toEqual({
         type: "string",
         value: expect.stringMatching(UUID_V4_REGEX),
       });
-      expect(cryptoProps.bytes).toMatchObject({
+      expect(cryptoProperties.bytes).toMatchObject({
         length: 4,
         type: "array",
       });
 
-      const cloneProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "structuredClone:")])[1]
+      const cloneProperties = getLoggedObjectProperties(
+        outputs,
+        "structuredClone:"
       );
-      expect(cloneProps.originalId).toEqual({ type: "string", value: "A" });
-      expect(cloneProps.cloneId).toEqual({
+      expect(cloneProperties.originalId).toEqual({
+        type: "string",
+        value: "A",
+      });
+      expect(cloneProperties.cloneId).toEqual({
         type: "string",
         value: "A-clone",
       });
-      expect(cloneProps.preservesCycle).toEqual({
+      expect(cloneProperties.preservesCycle).toEqual({
         type: "boolean",
         value: true,
       });
 
-      const headersProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "Headers:")])[1]
-      );
-      expect(headersProps["content-type"]).toEqual({
+      const headersProperties = getLoggedObjectProperties(outputs, "Headers:");
+      expect(headersProperties["content-type"]).toEqual({
         type: "string",
         value: "application/json",
       });
-      expect(headersProps["x-demo"]).toEqual({
+      expect(headersProperties["x-demo"]).toEqual({
         type: "string",
         value: "offline",
       });
 
-      const responseProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "Response:")])[1]
+      const responseProperties = getLoggedObjectProperties(
+        outputs,
+        "Response:"
       );
-      expect(responseProps.ok).toEqual({ type: "boolean", value: true });
-      expect(responseProps.status).toEqual({ type: "number", value: 200 });
-      expect(responseProps.contentType).toEqual({
+      expect(responseProperties.ok).toEqual({ type: "boolean", value: true });
+      expect(responseProperties.status).toEqual({ type: "number", value: 200 });
+      expect(responseProperties.contentType).toEqual({
         type: "string",
         value: "application/json",
       });
 
-      const abortProps = getObjectProperties(
-        getTokens(outputs[findLogIndexByLabel(outputs, "AbortSignal:")])[1]
+      const abortProperties = getLoggedObjectProperties(
+        outputs,
+        "AbortSignal:"
       );
-      expect(abortProps.aborted).toEqual({ type: "boolean", value: true });
-      expect(abortProps.reason).toEqual({
+      expect(abortProperties.aborted).toEqual({ type: "boolean", value: true });
+      expect(abortProperties.reason).toEqual({
         type: "string",
         value: "demo-canceled",
       });
@@ -335,7 +368,7 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
       const responseJsonIndex = findLogIndexByLabel(outputs, "Response JSON:");
       expect(responseJsonIndex).toBeGreaterThanOrEqual(0);
       expect(
-        getObjectProperties(getTokens(outputs[responseJsonIndex])[1]).status
+        getLoggedObjectProperties(outputs, "Response JSON:").status
       ).toEqual({
         type: "string",
         value: "offline-ok",
@@ -377,13 +410,11 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
       expect(microtaskIndex).toBeLessThan(intervalEntries[0]?.index ?? -1);
 
       const hasCanceledTimer = outputs.some((entry) =>
-        getTokens(entry).some((token) =>
-          containsToken(
-            token,
-            (candidate) =>
-              candidate.type === "string" &&
-              candidate.value.includes("Canceled timer")
-          )
+        hasTokenInList(
+          getTokens(entry),
+          (candidate) =>
+            candidate.type === "string" &&
+            candidate.value.includes("Canceled timer")
         )
       );
       expect(hasCanceledTimer).toBe(false);
