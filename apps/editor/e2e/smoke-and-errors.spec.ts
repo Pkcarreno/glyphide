@@ -43,6 +43,9 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
     await expect(
       getOutputSection(page).getByText("Circular Object:", { exact: false })
     ).toBeVisible();
+    await expect(
+      getOutputSection(page).getByText("setTimeout:", { exact: false })
+    ).toBeVisible();
 
     const snapshot = errors.getSnapshot();
     errors.detach();
