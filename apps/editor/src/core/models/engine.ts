@@ -29,6 +29,8 @@ import type { OutputModel } from "./output.ts";
 import type { WorkspaceSession } from "./session.ts";
 import type { SettingsModel } from "./settings.ts";
 
+type EngineInitParamsRecord = EngineInitParams & Record<string, unknown>;
+
 /**
  * Resolved execution engine instance with its active worker orchestrator,
  * capabilities, and confirmed initialization parameters.
@@ -38,7 +40,7 @@ import type { SettingsModel } from "./settings.ts";
 export interface InitializedEngine {
   capabilities: EngineCapabilities;
   engineId: EngineId;
-  initParams: EngineInitParams;
+  initParams: EngineInitParamsRecord;
   language: string;
   orchestrator: EngineOrchestrator;
 }
@@ -68,7 +70,7 @@ export interface EngineModel {
   /** Reactive accessor for the currently selected engine ID. */
   activeEngineId: Accessor<EngineId>;
   /** Reactive accessor for the confirmed init params. */
-  activeInitParams: Accessor<EngineInitParams | null>;
+  activeInitParams: Accessor<EngineInitParamsRecord | null>;
   /** Reactive accessor for the active language. */
   activeLanguage: Accessor<string>;
   /** Disposes the engine reactive root and terminates any active worker. */
@@ -105,23 +107,64 @@ function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isPositiveFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+const CONFIRMED_INIT_VALIDATORS = {
+  maxFetchResponseBytes: isPositiveInteger,
+  maxOutputMemory: isPositiveFiniteNumber,
+  maxTimers: isPositiveInteger,
+} as const;
+
+const CONFIRMED_NUMERIC_INIT_KEYS = [
+  "maxOutputMemory",
+  "maxTimers",
+  "maxFetchResponseBytes",
+] as const;
+
+function pickValidConfirmedNumber(
+  resultValue: unknown,
+  fallbackValue: unknown,
+  isValid: (value: unknown) => value is number
+): number | undefined {
+  if (isValid(resultValue)) {
+    return resultValue;
+  }
+  return isValid(fallbackValue) ? fallbackValue : undefined;
+}
+
 function buildConfirmedInitParams(
-  params: EngineInitParams,
-  result: { maxOutputMemory?: number; timeout: number }
-): EngineInitParams {
-  const confirmedMaxOutputMemory =
-    typeof result.maxOutputMemory === "number" &&
-    Number.isFinite(result.maxOutputMemory) &&
-    result.maxOutputMemory > 0
-      ? result.maxOutputMemory
-      : params.maxOutputMemory;
-  const confirmedInitParams: EngineInitParams = {
+  params: EngineInitParamsRecord,
+  result: {
+    maxFetchResponseBytes?: unknown;
+    maxOutputMemory?: number;
+    maxTimers?: unknown;
+    timeout: number;
+  }
+): EngineInitParamsRecord {
+  const confirmedInitParams: EngineInitParamsRecord = {
     ...params,
     timeout: result.timeout,
   };
-  if (confirmedMaxOutputMemory !== undefined) {
-    confirmedInitParams.maxOutputMemory = confirmedMaxOutputMemory;
+
+  for (const key of CONFIRMED_NUMERIC_INIT_KEYS) {
+    const confirmedValue = pickValidConfirmedNumber(
+      result[key],
+      params[key],
+      CONFIRMED_INIT_VALIDATORS[key]
+    );
+    if (confirmedValue === undefined) {
+      delete confirmedInitParams[key];
+    } else {
+      confirmedInitParams[key] = confirmedValue;
+    }
   }
+
   return confirmedInitParams;
 }
 
@@ -234,7 +277,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
     async function initializeWorker(
       selectedEngineId: EngineId,
       selectedLanguage: string,
-      params: EngineInitParams,
+      params: EngineInitParamsRecord,
       signal: AbortSignal,
       registerOrchestrator: (orc: EngineOrchestrator | null) => void
     ): Promise<InitializedEngine | null> {
@@ -340,7 +383,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
         });
 
         const engineDef = deps.registry.getDefinition(input.selectedEngineId);
-        const params: EngineInitParams = {
+        const params: EngineInitParamsRecord = {
           language: input.selectedLanguage,
           ...engineDef.defaultInitParams,
           ...input.overridePatch,

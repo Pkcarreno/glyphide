@@ -14,6 +14,7 @@ import {
   refresh,
 } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEngineRegistry } from "../../core/engine/registry.ts";
 import { EngineSettingsModal } from "./EngineSettingsModal.tsx";
 
 const updateEngineConfigMock = vi.fn();
@@ -562,6 +563,60 @@ describe("EngineSettingsModal maxOutputMemory session parameter", () => {
 
     expect(updateEngineConfigMock).toHaveBeenCalledWith({
       maxOutputMemory: 80 * 1024 * 1024,
+    });
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    setItemSpy.mockRestore();
+  });
+});
+
+describe("EngineSettingsModal QuickJS timer and fetch response parameters", () => {
+  beforeEach(() => {
+    setMockIsOpen(true);
+    setMockIsBlocked(false);
+    setMockIsRunning(false);
+    const quickjsDefinition = createEngineRegistry().getDefinition("quickjs");
+    currentParamDescriptors = quickjsDefinition.paramDescriptors.filter(
+      (descriptor) =>
+        descriptor.key === "maxTimers" ||
+        descriptor.key === "maxFetchResponseBytes"
+    );
+    engineResolver = () => ({
+      engineId: "quickjs",
+      initParams: { ...quickjsDefinition.defaultInitParams },
+      language: "javascript",
+    });
+    currentEngineMemo = createEngineAccessor();
+    flush();
+  });
+
+  afterEach(cleanup);
+
+  it("displays defaults, steps by configured increments, applies model units, and writes nothing to localStorage", () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    render(() => <EngineSettingsModal />);
+
+    const timersInput = screen.getByLabelText(
+      "Max Active Timers"
+    ) as HTMLInputElement;
+    const fetchInput = screen.getByLabelText(
+      "Max Fetch Response (MB)"
+    ) as HTMLInputElement;
+    expect(timersInput.value).toBe("1024");
+    expect(fetchInput.value).toBe("4");
+
+    const increaseButtons = screen.getAllByLabelText("Increase");
+    fireEvent.click(increaseButtons[0]);
+    fireEvent.click(increaseButtons[1]);
+    expect(timersInput.value).toBe("1088");
+    expect(fetchInput.value).toBe("5");
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(updateEngineConfigMock).toHaveBeenCalledWith({
+      maxFetchResponseBytes: 5 * 1024 * 1024,
+      maxTimers: 1088,
     });
     expect(setItemSpy).not.toHaveBeenCalled();
 

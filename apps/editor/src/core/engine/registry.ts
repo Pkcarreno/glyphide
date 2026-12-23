@@ -1,5 +1,9 @@
 import type { EngineWorkerFactory } from "@glyphide/orchestrator";
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
+import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  DEFAULT_MAX_TIMERS,
+} from "@glyphide/quickjs-engine/types";
 import { createQuickJSWorker } from "@glyphide/quickjs-engine/worker-factory";
 import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import type { EngineInitParams } from "@glyphide/rpc-protocol/types";
@@ -13,6 +17,14 @@ import {
 } from "./output-formatter.ts";
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+function megabytesToBytes(value: unknown): number {
+  return Number(value) * BYTES_PER_MEGABYTE;
+}
+
+function bytesToMegabytes(value: unknown): number {
+  return Number(value) / BYTES_PER_MEGABYTE;
+}
 
 /** Engine identifiers are now strings, validated at runtime. */
 export type EngineId = string;
@@ -61,7 +73,8 @@ export interface EngineDefinition {
    */
   defaultBufferCode?: string;
   /** Default INIT params sent to this engine (language is overridden per entry). */
-  defaultInitParams: Omit<EngineInitParams, "language">;
+  defaultInitParams: Omit<EngineInitParams, "language"> &
+    Record<string, unknown>;
   /** File extensions associated with this engine (e.g. `[".js"]`, `[".py"]`). */
   fileExtensions: readonly string[];
   id: EngineId;
@@ -156,8 +169,8 @@ export function createEngineRegistry(): EngineRegistry {
           isEditable: true,
           key: "maxOutputMemory",
           label: "Max Output Memory (MB)",
-          toModel: (value) => Number(value) * BYTES_PER_MEGABYTE,
-          toView: (value) => Number(value) / BYTES_PER_MEGABYTE,
+          toModel: megabytesToBytes,
+          toView: bytesToMegabytes,
         },
       ],
       supportedLanguages: ["python"],
@@ -165,7 +178,9 @@ export function createEngineRegistry(): EngineRegistry {
     {
       defaultBufferCode: QUICKJS_DEFAULT_BUFFER_CODE,
       defaultInitParams: {
+        maxFetchResponseBytes: DEFAULT_MAX_FETCH_RESPONSE_BYTES,
         maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+        maxTimers: DEFAULT_MAX_TIMERS,
         timeout: 30_000,
       },
       fileExtensions: [".js"],
@@ -202,8 +217,24 @@ export function createEngineRegistry(): EngineRegistry {
           isEditable: true,
           key: "maxOutputMemory",
           label: "Max Output Memory (MB)",
-          toModel: (value) => Number(value) * BYTES_PER_MEGABYTE,
-          toView: (value) => Number(value) / BYTES_PER_MEGABYTE,
+          toModel: megabytesToBytes,
+          toView: bytesToMegabytes,
+        },
+        {
+          inputProps: { max: 4096, min: 16, step: 64 },
+          inputType: "compact-number",
+          isEditable: true,
+          key: "maxTimers",
+          label: "Max Active Timers",
+        },
+        {
+          inputProps: { max: 64, min: 1, step: 1 },
+          inputType: "compact-number",
+          isEditable: true,
+          key: "maxFetchResponseBytes",
+          label: "Max Fetch Response (MB)",
+          toModel: megabytesToBytes,
+          toView: bytesToMegabytes,
         },
       ],
       supportedLanguages: ["javascript"],
