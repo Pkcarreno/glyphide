@@ -28,9 +28,11 @@ import type {
 } from "quickjs-emscripten-core";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
+import type { HeaderPair } from "./fetch-network-policy.ts";
 import {
   assertFetchResponseUrlAllowed,
   assertFetchUrlAllowed,
+  cancelStreamSafely,
   FetchPolicyError,
   readBoundedResponseBody,
   sanitizeRequestHeaders,
@@ -70,7 +72,7 @@ interface ActiveTimerEntry {
   isCleared: boolean;
   isExecuting: boolean;
   isInterval: boolean;
-  isUnref: boolean;
+  isReferenced: boolean;
   nestingLevel: number;
 }
 
@@ -84,7 +86,7 @@ interface ActiveFetchEntry {
 
 interface HostFetchRequest {
   body?: BodyInit;
-  headers: [string, string][];
+  headers: HeaderPair[];
   method: string;
   url: string;
 }
@@ -92,7 +94,7 @@ interface HostFetchRequest {
 type FetchSettlementOutcome =
   | {
       bodyBytes: Uint8Array;
-      headers: [string, string][];
+      headers: HeaderPair[];
       ok: true;
       redirected: boolean;
       status: number;
@@ -131,12 +133,12 @@ function readGuestArrayBufferCopy(
   }
 }
 
-function parseHeadersJson(headersJson: string): [string, string][] {
+function parseHeadersJson(headersJson: string): HeaderPair[] {
   const parsed: unknown = JSON.parse(headersJson);
   if (!Array.isArray(parsed)) {
     return [];
   }
-  const entries: [string, string][] = [];
+  const entries: HeaderPair[] = [];
   for (const item of parsed) {
     if (
       Array.isArray(item) &&
@@ -255,14 +257,6 @@ function classifyFetchError(
     message: error instanceof Error ? error.message : String(error),
     ok: false,
   };
-}
-
-function cancelResponseBodySafely(response: Response): void {
-  if (response.body && typeof response.body.cancel === "function") {
-    response.body.cancel().catch(() => {
-      /* ignore cancel errors on stale or blocked responses */
-    });
-  }
 }
 
 interface ActiveRunState {
@@ -898,7 +892,7 @@ export class QuickJSEngineAdapter {
       return true;
     }
     for (const entry of this.#activeTimers.values()) {
-      if (!entry.isUnref) {
+      if (entry.isReferenced) {
         return true;
       }
     }
@@ -1367,7 +1361,7 @@ export class QuickJSEngineAdapter {
           isCleared: false,
           isExecuting: false,
           isInterval,
-          isUnref: false,
+          isReferenced: true,
           nestingLevel: nextNestingLevel,
         };
 
@@ -1392,14 +1386,14 @@ export class QuickJSEngineAdapter {
       }
     );
 
-    const setTimerRefHandle = ctx.newFunction(
+    const setTimerReferencedHandle = ctx.newFunction(
       "__glyphide_set_timer_ref__",
-      (timerIdHandle, isRefHandle) => {
+      (timerIdHandle, isReferencedHandle) => {
         const timerId = ctx.getNumber(timerIdHandle);
-        const isRef = ctx.dump(isRefHandle) === true;
+        const isReferenced = ctx.dump(isReferencedHandle) === true;
         const entry = this.#activeTimers.get(timerId);
         if (entry) {
-          entry.isUnref = !isRef;
+          entry.isReferenced = isReferenced;
         }
       }
     );
@@ -1475,14 +1469,18 @@ export class QuickJSEngineAdapter {
 
     ctx.setProp(ctx.global, "__glyphide_schedule_timer__", scheduleTimerHandle);
     ctx.setProp(ctx.global, "__glyphide_clear_timer__", clearTimerHandle);
-    ctx.setProp(ctx.global, "__glyphide_set_timer_ref__", setTimerRefHandle);
+    ctx.setProp(
+      ctx.global,
+      "__glyphide_set_timer_ref__",
+      setTimerReferencedHandle
+    );
     ctx.setProp(ctx.global, "__glyphide_utf8_encode__", utf8EncodeHandle);
     ctx.setProp(ctx.global, "__glyphide_utf8_decode__", utf8DecodeHandle);
     ctx.setProp(ctx.global, "__glyphide_abort_fetch__", abortFetchHandle);
     ctx.setProp(ctx.global, "__glyphide_fetch__", fetchHandle);
     scheduleTimerHandle.dispose();
     clearTimerHandle.dispose();
-    setTimerRefHandle.dispose();
+    setTimerReferencedHandle.dispose();
     utf8EncodeHandle.dispose();
     utf8DecodeHandle.dispose();
     abortFetchHandle.dispose();
@@ -1562,10 +1560,12 @@ export class QuickJSEngineAdapter {
       return;
     }
 
+    let activeResponse: Response | null = null;
     const onAbort = () => {
       if (entry.controller.signal.reason instanceof FetchPolicyError) {
         return;
       }
+      cancelStreamSafely(activeResponse?.body);
       queueMicrotask(() => {
         if (this.#isFetchEntryActive(entry)) {
           this.#settleFetchEntry(entry, {
@@ -1599,16 +1599,17 @@ export class QuickJSEngineAdapter {
       }
 
       const response = await globalThis.fetch(validatedUrl.href, requestInit);
+      activeResponse = response;
 
       if (!this.#isFetchEntryActive(entry)) {
-        cancelResponseBodySafely(response);
+        cancelStreamSafely(response.body);
         return;
       }
 
       try {
         assertFetchResponseUrlAllowed(response.url, policyOptions);
       } catch (redirectError) {
-        cancelResponseBodySafely(response);
+        cancelStreamSafely(response.body);
         entry.controller.abort(redirectError);
         throw redirectError;
       }

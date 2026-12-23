@@ -11,12 +11,14 @@ const BLOCKED_RESPONSE_HEADERS = new Set(["set-cookie", "set-cookie2"]);
 const BLOCKED_HOSTNAME_SUFFIXES = [".localhost", ".local", ".internal"];
 
 const IPV4_REGEX =
-  /^(?<o1>\d{1,3})\.(?<o2>\d{1,3})\.(?<o3>\d{1,3})\.(?<o4>\d{1,3})$/u;
+  /^(?<octet1>\d{1,3})\.(?<octet2>\d{1,3})\.(?<octet3>\d{1,3})\.(?<octet4>\d{1,3})$/u;
 const DIGITS_ONLY_REGEX = /^\d+$/u;
 const TRAILING_DOTS_REGEX = /\.+$/u;
 const IPV6_HEX_GROUP_REGEX = /^[0-9a-f]{1,4}$/u;
 
 const sharedTextEncoder = new TextEncoder();
+
+export type HeaderPair = [name: string, value: string];
 
 export interface FetchPolicyOptions {
   allowPrivateNetwork: boolean;
@@ -41,10 +43,10 @@ function parseIpv4Octets(
     return null;
   }
   const octets = [
-    Number.parseInt(match.groups.o1, 10),
-    Number.parseInt(match.groups.o2, 10),
-    Number.parseInt(match.groups.o3, 10),
-    Number.parseInt(match.groups.o4, 10),
+    Number.parseInt(match.groups.octet1, 10),
+    Number.parseInt(match.groups.octet2, 10),
+    Number.parseInt(match.groups.octet3, 10),
+    Number.parseInt(match.groups.octet4, 10),
   ];
   if (octets.some((octet) => octet < 0 || octet > 255)) {
     return null;
@@ -185,12 +187,11 @@ function isBlockedIpv6Literal(hostname: string): boolean {
     return true;
   }
 
-  // Block IPv4-compatible addresses targeting non-public IPv4 space.
+  // Check embedded IPv4 prefixes so attackers cannot tunnel to private IPv4 hosts over IPv6.
   if (isPrefixZero && groups[5] === 0) {
     return isBlockedIpv4Octets(extractTrailingIpv4Octets(groups[6], groups[7]));
   }
 
-  // Block NAT64 well-known prefix (64:ff9b::/96) targeting non-public IPv4 space.
   if (
     groups[0] === 0x00_64 &&
     groups[1] === 0xff_9b &&
@@ -215,7 +216,7 @@ function isBlockedHostname(normalizedHostname: string): boolean {
 }
 
 /**
- * Validates that a request URL obeys the QuickJS `fetch` network policy.
+ * Checks that a request URL obeys the QuickJS `fetch` network policy.
  * Always enforces `http:` / `https:` schemes and rejects embedded credentials,
  * even when `allowPrivateNetwork` is `true`.
  */
@@ -274,7 +275,7 @@ export function assertFetchUrlAllowed(
 }
 
 /**
- * Validates a final redirected `Response.url` when non-empty.
+ * Checks a final redirected `Response.url` when non-empty.
  */
 export function assertFetchResponseUrlAllowed(
   responseUrl: string | undefined,
@@ -289,8 +290,8 @@ export function assertFetchResponseUrlAllowed(
  * Removes sensitive credentials headers from outgoing `fetch` requests.
  */
 export function sanitizeRequestHeaders(
-  entries: readonly [string, string][]
-): [string, string][] {
+  entries: readonly HeaderPair[]
+): HeaderPair[] {
   return entries.filter(
     ([name]) => !BLOCKED_REQUEST_HEADERS.has(name.toLowerCase())
   );
@@ -301,31 +302,35 @@ export function sanitizeRequestHeaders(
  */
 export function sanitizeResponseHeaders(
   headers: Headers | undefined
-): [string, string][] {
+): HeaderPair[] {
   if (!headers) {
     return [];
   }
-  const sanitized: [string, string][] = [];
-  if (typeof headers.forEach === "function") {
-    headers.forEach((value, name) => {
-      if (!BLOCKED_RESPONSE_HEADERS.has(name.toLowerCase())) {
-        sanitized.push([name, value]);
-      }
-    });
-    return sanitized;
-  }
-  for (const [name, value] of headers) {
+  const sanitized: HeaderPair[] = [];
+  const pushIfAllowed = (value: string, name: string) => {
     if (!BLOCKED_RESPONSE_HEADERS.has(name.toLowerCase())) {
       sanitized.push([name, value]);
     }
+  };
+  if (typeof headers.forEach === "function") {
+    headers.forEach(pushIfAllowed);
+    return sanitized;
+  }
+  for (const [name, value] of headers) {
+    pushIfAllowed(value, name);
   }
   return sanitized;
 }
 
-function createSizeLimitError(maxBytes: number): FetchPolicyError {
-  return new FetchPolicyError(
+function abortWithSizeLimitError(
+  controller: AbortController,
+  maxBytes: number
+): never {
+  const sizeError = new FetchPolicyError(
     `response size exceeds maximum limit of ${maxBytes} bytes.`
   );
+  controller.abort(sizeError);
+  throw sizeError;
 }
 
 function concatUint8Chunks(
@@ -347,7 +352,10 @@ function concatUint8Chunks(
   return merged;
 }
 
-function cancelStreamSafely(
+/**
+ * Cancels a response stream when present and ignores post-abort cancel errors.
+ */
+export function cancelStreamSafely(
   body: ReadableStream<Uint8Array> | null | undefined
 ): void {
   if (body && typeof body.cancel === "function") {
@@ -371,9 +379,7 @@ function assertContentLengthAllowed(
   }
   if (Number(rawContentLength.trim()) > maxBytes) {
     cancelStreamSafely(response.body);
-    const sizeError = createSizeLimitError(maxBytes);
-    controller.abort(sizeError);
-    throw sizeError;
+    abortWithSizeLimitError(controller, maxBytes);
   }
 }
 
@@ -401,9 +407,7 @@ async function readStreamChunks(
         reader.cancel().catch(() => {
           /* ignore cancel errors after abort */
         });
-        const sizeError = createSizeLimitError(maxBytes);
-        controller.abort(sizeError);
-        throw sizeError;
+        abortWithSizeLimitError(controller, maxBytes);
       }
       chunks.push(value);
     }
@@ -426,9 +430,7 @@ async function readFallbackResponseBody(
   if (typeof response.arrayBuffer === "function") {
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > maxBytes) {
-      const sizeError = createSizeLimitError(maxBytes);
-      controller.abort(sizeError);
-      throw sizeError;
+      abortWithSizeLimitError(controller, maxBytes);
     }
     return new Uint8Array(buffer);
   }
@@ -436,9 +438,7 @@ async function readFallbackResponseBody(
   if (typeof response.text === "function") {
     const bytes = sharedTextEncoder.encode(await response.text());
     if (bytes.byteLength > maxBytes) {
-      const sizeError = createSizeLimitError(maxBytes);
-      controller.abort(sizeError);
-      throw sizeError;
+      abortWithSizeLimitError(controller, maxBytes);
     }
     return bytes;
   }

@@ -47,56 +47,40 @@ export const FETCH_APIS_PRELUDE_BODY = `
   STANDARD_HTTP_METHODS.PUT = true;
 
   var DOM_EXCEPTION_CODES = ObjectCreate(null);
-  DOM_EXCEPTION_CODES.IndexSizeError = 1;
-  DOM_EXCEPTION_CODES.HierarchyRequestError = 3;
-  DOM_EXCEPTION_CODES.WrongDocumentError = 4;
-  DOM_EXCEPTION_CODES.InvalidCharacterError = 5;
-  DOM_EXCEPTION_CODES.NoModificationAllowedError = 7;
-  DOM_EXCEPTION_CODES.NotFoundError = 8;
-  DOM_EXCEPTION_CODES.NotSupportedError = 9;
-  DOM_EXCEPTION_CODES.InUseAttributeError = 10;
-  DOM_EXCEPTION_CODES.InvalidStateError = 11;
-  DOM_EXCEPTION_CODES.SyntaxError = 12;
-  DOM_EXCEPTION_CODES.InvalidModificationError = 13;
-  DOM_EXCEPTION_CODES.NamespaceError = 14;
-  DOM_EXCEPTION_CODES.InvalidAccessError = 15;
-  DOM_EXCEPTION_CODES.TypeMismatchError = 17;
-  DOM_EXCEPTION_CODES.SecurityError = 18;
-  DOM_EXCEPTION_CODES.NetworkError = 19;
-  DOM_EXCEPTION_CODES.AbortError = 20;
-  DOM_EXCEPTION_CODES.URLMismatchError = 21;
-  DOM_EXCEPTION_CODES.QuotaExceededError = 22;
-  DOM_EXCEPTION_CODES.TimeoutError = 23;
-  DOM_EXCEPTION_CODES.InvalidNodeTypeError = 24;
-  DOM_EXCEPTION_CODES.DataCloneError = 25;
-
-  var DOM_EXCEPTION_CONSTANTS = [
-    ["INDEX_SIZE_ERR", 1],
-    ["DOMSTRING_SIZE_ERR", 2],
-    ["HIERARCHY_REQUEST_ERR", 3],
-    ["WRONG_DOCUMENT_ERR", 4],
-    ["INVALID_CHARACTER_ERR", 5],
-    ["NO_DATA_ALLOWED_ERR", 6],
-    ["NO_MODIFICATION_ALLOWED_ERR", 7],
-    ["NOT_FOUND_ERR", 8],
-    ["NOT_SUPPORTED_ERR", 9],
-    ["INUSE_ATTRIBUTE_ERR", 10],
-    ["INVALID_STATE_ERR", 11],
-    ["SYNTAX_ERR", 12],
-    ["INVALID_MODIFICATION_ERR", 13],
-    ["NAMESPACE_ERR", 14],
-    ["INVALID_ACCESS_ERR", 15],
-    ["VALIDATION_ERR", 16],
-    ["TYPE_MISMATCH_ERR", 17],
-    ["SECURITY_ERR", 18],
-    ["NETWORK_ERR", 19],
-    ["ABORT_ERR", 20],
-    ["URL_MISMATCH_ERR", 21],
-    ["QUOTA_EXCEEDED_ERR", 22],
-    ["TIMEOUT_ERR", 23],
-    ["INVALID_NODE_TYPE_ERR", 24],
-    ["DATA_CLONE_ERR", 25],
+  var DOM_EXCEPTION_ENTRIES = [
+    ["INDEX_SIZE_ERR", "IndexSizeError", 1],
+    ["DOMSTRING_SIZE_ERR", null, 2],
+    ["HIERARCHY_REQUEST_ERR", "HierarchyRequestError", 3],
+    ["WRONG_DOCUMENT_ERR", "WrongDocumentError", 4],
+    ["INVALID_CHARACTER_ERR", "InvalidCharacterError", 5],
+    ["NO_DATA_ALLOWED_ERR", null, 6],
+    ["NO_MODIFICATION_ALLOWED_ERR", "NoModificationAllowedError", 7],
+    ["NOT_FOUND_ERR", "NotFoundError", 8],
+    ["NOT_SUPPORTED_ERR", "NotSupportedError", 9],
+    ["INUSE_ATTRIBUTE_ERR", "InUseAttributeError", 10],
+    ["INVALID_STATE_ERR", "InvalidStateError", 11],
+    ["SYNTAX_ERR", "SyntaxError", 12],
+    ["INVALID_MODIFICATION_ERR", "InvalidModificationError", 13],
+    ["NAMESPACE_ERR", "NamespaceError", 14],
+    ["INVALID_ACCESS_ERR", "InvalidAccessError", 15],
+    ["VALIDATION_ERR", null, 16],
+    ["TYPE_MISMATCH_ERR", "TypeMismatchError", 17],
+    ["SECURITY_ERR", "SecurityError", 18],
+    ["NETWORK_ERR", "NetworkError", 19],
+    ["ABORT_ERR", "AbortError", 20],
+    ["URL_MISMATCH_ERR", "URLMismatchError", 21],
+    ["QUOTA_EXCEEDED_ERR", "QuotaExceededError", 22],
+    ["TIMEOUT_ERR", "TimeoutError", 23],
+    ["INVALID_NODE_TYPE_ERR", "InvalidNodeTypeError", 24],
+    ["DATA_CLONE_ERR", "DataCloneError", 25],
   ];
+
+  for (var entryIndex = 0; entryIndex < DOM_EXCEPTION_ENTRIES.length; entryIndex++) {
+    var domEntry = DOM_EXCEPTION_ENTRIES[entryIndex];
+    if (domEntry[1] !== null) {
+      DOM_EXCEPTION_CODES[domEntry[1]] = domEntry[2];
+    }
+  }
 
   class DOMException extends NativeError {
     constructor(message, name) {
@@ -125,18 +109,18 @@ export const FETCH_APIS_PRELUDE_BODY = `
     }
   }
 
-  for (var c = 0; c < DOM_EXCEPTION_CONSTANTS.length; c++) {
-    var constantPair = DOM_EXCEPTION_CONSTANTS[c];
-    ObjectDefineProperty(DOMException, constantPair[0], {
+  for (var c = 0; c < DOM_EXCEPTION_ENTRIES.length; c++) {
+    var constantEntry = DOM_EXCEPTION_ENTRIES[c];
+    ObjectDefineProperty(DOMException, constantEntry[0], {
       configurable: false,
       enumerable: true,
-      value: constantPair[1],
+      value: constantEntry[2],
       writable: false,
     });
-    ObjectDefineProperty(DOMException.prototype, constantPair[0], {
+    ObjectDefineProperty(DOMException.prototype, constantEntry[0], {
       configurable: false,
       enumerable: true,
-      value: constantPair[1],
+      value: constantEntry[2],
       writable: false,
     });
   }
@@ -367,11 +351,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
 
     values() {
       var pairs = getSortedHeaderEntries(getHeaderMap(this));
-      var vals = [];
+      var values = [];
       for (var i = 0; i < pairs.length; i++) {
-        vals[i] = pairs[i][1];
+        values[i] = pairs[i][1];
       }
-      return createArrayIterator(vals);
+      return createArrayIterator(values);
     }
 
     forEach(callback, thisArg) {
@@ -610,7 +594,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         );
       }
       state.timeoutTimerId = timerId;
-      // Keep the timeout timer unref'd until user code attaches an abort listener
+      // Keep the timeout timer unreferenced until user code attaches an abort listener
       // so fast fetch calls finish without waiting for an unused timeout window.
       setTimerRefBridge(timerId, false);
       return signal;
@@ -724,17 +708,12 @@ export const FETCH_APIS_PRELUDE_BODY = `
       var bodyBuffer = null;
 
       if (body !== undefined && body !== null) {
-        if (typeof body === "string") {
-          bodyBuffer = encodeUtf8ToBuffer(body);
-          if (!headers.has("content-type")) {
-            headers.set("content-type", "text/plain;charset=UTF-8");
-          }
-        } else if (body instanceof NativeArrayBuffer) {
+        if (body instanceof NativeArrayBuffer) {
           bodyBuffer = copyArrayBuffer(body);
         } else if (arrayBufferIsView(body)) {
           bodyBuffer = copyArrayBufferView(body);
         } else {
-          bodyBuffer = encodeUtf8ToBuffer(String(body));
+          bodyBuffer = encodeUtf8ToBuffer(typeof body === "string" ? body : String(body));
           if (!headers.has("content-type")) {
             headers.set("content-type", "text/plain;charset=UTF-8");
           }

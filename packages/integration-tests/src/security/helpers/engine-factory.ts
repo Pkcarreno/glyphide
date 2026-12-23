@@ -34,7 +34,7 @@ export interface EngineOutput {
  */
 export interface SecurityEngineOptions {
   /**
-   * Constructor-only override for QuickJS probes that verify header stripping
+   * Constructor-only override for QuickJS probes that check header stripping
    * and body caps against the local test server. Never sent over RPC.
    */
   allowPrivateNetwork?: boolean;

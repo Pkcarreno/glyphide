@@ -30,7 +30,7 @@ import {
 /**
  * QuickJS network security probes.
  *
- * Verifies that the `fetch` Host Bridge blocks dangerous targets
+ * Checks that the `fetch` Host Bridge blocks dangerous targets
  * (loopback, RFC1918, cloud metadata, `file://`), strips sensitive
  * headers, and enforces the response byte cap independent of loopback
  * rejection.
