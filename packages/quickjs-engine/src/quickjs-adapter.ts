@@ -28,11 +28,148 @@ import type {
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
 import type { QuickJSEngineConfig } from "./types.ts";
-import { defaultCapabilities } from "./types.ts";
+import {
+  DEFAULT_MAX_TIMERS,
+  defaultCapabilities,
+  MAX_MAX_TIMERS,
+  MIN_MAX_TIMERS,
+} from "./types.ts";
+import { buildWebApisPreludeSource } from "./web-apis-prelude.ts";
 
 const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
 const BATCH_FLUSH_INTERVAL_MS = 16;
 const BATCH_CLOCK_CHECK_STRIDE = 32;
+const MIN_CLAMPED_TIMER_DELAY_MS = 4;
+const MAX_UNCLAMPED_NESTING_DEPTH = 5;
+const MAX_HOST_TIMER_DELAY_MS = 2_147_483_647;
+
+interface ActiveTimerEntry {
+  callbackHandle: QuickJSHandle;
+  generation: number;
+  hostTimerId: ReturnType<typeof setTimeout> | null;
+  id: number;
+  isCleared: boolean;
+  isExecuting: boolean;
+  isInterval: boolean;
+  nestingLevel: number;
+}
+
+interface ActiveRunState {
+  deadlineMs: number;
+  deadlineTimerId: ReturnType<typeof setTimeout> | null;
+  generation: number;
+  id: JsonRpcId;
+  returnValue: unknown;
+  timeoutMs: number;
+}
+
+interface GuestRuntimeHooks {
+  flushUnhandledRejections: QuickJSHandle;
+  reportError: QuickJSHandle;
+  trackPromise: QuickJSHandle;
+}
+
+function formatErrorHandle(
+  ctx: QuickJSContext,
+  errorHandle: QuickJSHandle
+): string {
+  const errorVal: unknown = ctx.dump(errorHandle);
+  if (typeof errorVal === "object" && errorVal !== null) {
+    const record = errorVal as Record<string, unknown>;
+    const name = record.name || "Error";
+    const message = record.message || JSON.stringify(errorVal);
+    return `${String(name)}: ${String(message)}`;
+  }
+  return String(errorVal);
+}
+
+function disposeCallResult(
+  result: ReturnType<QuickJSContext["callFunction"]>
+): void {
+  if (result.error) {
+    result.error.dispose();
+  } else {
+    result.value.dispose();
+  }
+}
+
+function stopTimerEntry(entry: ActiveTimerEntry): void {
+  entry.isCleared = true;
+  if (entry.hostTimerId !== null) {
+    if (entry.isInterval) {
+      clearInterval(entry.hostTimerId);
+    } else {
+      clearTimeout(entry.hostTimerId);
+    }
+    entry.hostTimerId = null;
+  }
+  // Defer disposal until callFunction returns if a timer clears itself while running.
+  if (!entry.isExecuting && entry.callbackHandle.alive) {
+    entry.callbackHandle.dispose();
+  }
+}
+
+function resolveNextConfig(
+  baseConfig: Required<QuickJSEngineConfig>,
+  params?: EngineInitParams
+): Required<QuickJSEngineConfig> {
+  const nextConfig: Required<QuickJSEngineConfig> = { ...baseConfig };
+  if (params) {
+    if (params.timeout !== undefined) {
+      nextConfig.timeout = params.timeout;
+    }
+    if (params.maxOutputMemory !== undefined) {
+      nextConfig.maxOutputMemory = params.maxOutputMemory;
+    }
+    if (params.memoryLimit !== undefined) {
+      nextConfig.memoryLimit = params.memoryLimit;
+    }
+    if (Object.hasOwn(params, "maxTimers")) {
+      const rawMaxTimers: unknown = Reflect.get(params, "maxTimers");
+      if (rawMaxTimers !== undefined) {
+        nextConfig.maxTimers = rawMaxTimers as number;
+      }
+    }
+  }
+
+  if (
+    typeof nextConfig.timeout !== "number" ||
+    !Number.isFinite(nextConfig.timeout) ||
+    nextConfig.timeout <= 0
+  ) {
+    throw new Error("Invalid timeout");
+  }
+
+  if (
+    typeof nextConfig.maxOutputMemory !== "number" ||
+    !Number.isFinite(nextConfig.maxOutputMemory) ||
+    nextConfig.maxOutputMemory <= 0 ||
+    nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
+  ) {
+    throw new Error("Invalid maxOutputMemory");
+  }
+
+  if (
+    typeof nextConfig.maxTimers !== "number" ||
+    !Number.isInteger(nextConfig.maxTimers) ||
+    nextConfig.maxTimers < MIN_MAX_TIMERS ||
+    nextConfig.maxTimers > MAX_MAX_TIMERS
+  ) {
+    throw new Error("Invalid maxTimers");
+  }
+
+  if (
+    typeof nextConfig.memoryLimit !== "number" ||
+    !Number.isFinite(nextConfig.memoryLimit) ||
+    nextConfig.memoryLimit < 0 ||
+    nextConfig.memoryLimit > 1024 * 1024 * 1024
+  ) {
+    // Max 1GB
+    throw new Error("Invalid memory limit");
+  }
+
+  return nextConfig;
+}
 
 type NotificationHandler = (
   method: string,
@@ -173,11 +310,18 @@ export class QuickJSEngineAdapter {
   readonly #outputBatchWriter = new OutputBatchWriter();
   #batchStartTimeMs: number | null = null;
   #emitsSinceClockCheck = 0;
+  #contextGeneration = 0;
+  readonly #activeTimers = new Map<number, ActiveTimerEntry>();
+  #nextTimerId = 1;
+  #currentTimerNestingLevel = 0;
+  #activeRun: ActiveRunState | null = null;
+  #runtimeHooks: GuestRuntimeHooks | null = null;
 
   constructor(config: QuickJSEngineConfig = {}) {
     this.#config = {
       maxOutputMemory:
         config.maxOutputMemory ?? DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+      maxTimers: config.maxTimers ?? DEFAULT_MAX_TIMERS,
       memoryLimit: config.memoryLimit ?? 1024 * 1024 * 100, // 100MB default
       timeout: config.timeout ?? 30_000,
     };
@@ -204,6 +348,10 @@ export class QuickJSEngineAdapter {
    * Disposes the engine and frees WebAssembly memory.
    */
   dispose(): void {
+    this.#contextGeneration += 1;
+    this.#clearActiveRun();
+    this.#cancelAllAsyncWork();
+    this.#disposeRuntimeHooks();
     this.#resetOutputBatch();
     this.#context?.dispose();
     this.#context = null;
@@ -278,47 +426,9 @@ export class QuickJSEngineAdapter {
 
   async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
-      const nextConfig: Required<QuickJSEngineConfig> = { ...this.#config };
-      if (params) {
-        if (params.timeout !== undefined) {
-          nextConfig.timeout = params.timeout;
-        }
-        if (params.maxOutputMemory !== undefined) {
-          nextConfig.maxOutputMemory = params.maxOutputMemory;
-        }
-        if (params.memoryLimit !== undefined) {
-          nextConfig.memoryLimit = params.memoryLimit;
-        }
-      }
-
-      if (
-        typeof nextConfig.timeout !== "number" ||
-        !Number.isFinite(nextConfig.timeout) ||
-        nextConfig.timeout <= 0
-      ) {
-        throw new Error("Invalid timeout");
-      }
-
-      if (
-        typeof nextConfig.maxOutputMemory !== "number" ||
-        !Number.isFinite(nextConfig.maxOutputMemory) ||
-        nextConfig.maxOutputMemory <= 0 ||
-        nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
-      ) {
-        throw new Error("Invalid maxOutputMemory");
-      }
-
-      if (
-        typeof nextConfig.memoryLimit !== "number" ||
-        !Number.isFinite(nextConfig.memoryLimit) ||
-        nextConfig.memoryLimit < 0 ||
-        nextConfig.memoryLimit > 1024 * 1024 * 1024
-      ) {
-        // Max 1GB
-        throw new Error("Invalid memory limit");
-      }
-
+      const nextConfig = resolveNextConfig(this.#config, params);
       const qjs = await loadQuickJSModule();
+      this.#rejectActiveRun("A new init stopped the active run.");
       this.dispose();
       this.#config = nextConfig;
 
@@ -327,16 +437,14 @@ export class QuickJSEngineAdapter {
         this.#runtime.setMemoryLimit(this.#config.memoryLimit);
       }
 
-      this.#context = this.#runtime.newContext();
-      this.#injectSecurityPrelude();
-      this.#injectConsole();
-      this.#injectFetch();
+      this.#initializeContext();
 
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: {
           maxOutputMemory: this.#config.maxOutputMemory,
+          maxTimers: this.#config.maxTimers,
           timeout: this.#config.timeout,
           ...defaultCapabilities,
         },
@@ -353,6 +461,36 @@ export class QuickJSEngineAdapter {
     }
   }
 
+  #failSyncRun(id: JsonRpcId, message: string): void {
+    this.#cancelAllAsyncWork();
+    this.#clearActiveRun();
+    this.#flushOutputBatch();
+    this.#sendResponse({
+      error: { code: RpcErrorCode.InternalError, message },
+      id,
+      jsonrpc: "2.0",
+    });
+  }
+
+  #armActiveRunDeadline(generation: number, deadlineMs: number): void {
+    if (!this.#activeRun) {
+      return;
+    }
+    const remainingMs = Math.max(0, deadlineMs - Date.now());
+    if (remainingMs <= 0) {
+      this.#failActiveRunWithTimeout();
+      return;
+    }
+    this.#activeRun.deadlineTimerId = setTimeout(() => {
+      if (
+        this.#activeRun?.generation === generation &&
+        this.#contextGeneration === generation
+      ) {
+        this.#failActiveRunWithTimeout();
+      }
+    }, remainingMs);
+  }
+
   #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
     if (!(this.#context && this.#runtime)) {
       this.#sendResponse({
@@ -366,67 +504,98 @@ export class QuickJSEngineAdapter {
       return;
     }
 
-    const executionTimeoutMs = this.#config.timeout;
-    const executionStartTime = Date.now();
-    this.#runtime.setInterruptHandler(
-      () => Date.now() - executionStartTime >= executionTimeoutMs
-    );
+    if (this.#activeRun !== null) {
+      this.#sendResponse({
+        error: {
+          code: RpcErrorCode.ServerError,
+          message: "An execution is active.",
+        },
+        id,
+        jsonrpc: "2.0",
+      });
+      return;
+    }
 
-    const code = params?.code ?? "";
+    const executionTimeoutMs = this.#config.timeout;
+    const deadlineMs = Date.now() + executionTimeoutMs;
+    const generation = this.#contextGeneration;
+    let wasInterruptedByDeadline = false;
+    let valueMsg: unknown;
+
+    this.#activeRun = {
+      deadlineMs,
+      deadlineTimerId: null,
+      generation,
+      id,
+      returnValue: undefined,
+      timeoutMs: executionTimeoutMs,
+    };
+
+    this.#armDeadlineInterrupt(deadlineMs, () => {
+      wasInterruptedByDeadline = true;
+    });
 
     try {
-      const result = this.#context.evalCode(code);
+      const result = this.#context.evalCode(params?.code ?? "");
 
-      if (result.error) {
-        const errorVal: unknown = this.#context.dump(result.error);
-        result.error.dispose();
-
-        const errorMsg =
-          typeof errorVal === "object" && errorVal !== null
-            ? `${(errorVal as Record<string, unknown>).name || "Error"}: ${(errorVal as Record<string, unknown>).message || JSON.stringify(errorVal)}`
-            : String(errorVal);
-
-        this.#flushOutputBatch();
-        this.#sendResponse({
-          error: { code: RpcErrorCode.InternalError, message: errorMsg },
-          id,
-          jsonrpc: "2.0",
-        });
+      if (result.error || wasInterruptedByDeadline) {
+        const errorMsg = result.error
+          ? formatErrorHandle(this.#context, result.error)
+          : "InternalError: interrupted";
+        disposeCallResult(result);
+        this.#failSyncRun(id, errorMsg);
         return;
       }
 
-      const valueMsg = this.#safeDump(result.value);
+      this.#trackIfPromise(result.value);
+      valueMsg = this.#safeDump(result.value);
       result.value.dispose();
+      this.#activeRun.returnValue = valueMsg;
 
-      // QuickJS handles async jobs separately. We execute any pending promises.
-      this.#runtime.executePendingJobs();
+      const drainStatus = this.#drainMicrotasksUnderInterrupt(
+        generation,
+        () => wasInterruptedByDeadline
+      );
+      if (drainStatus === "timeout") {
+        this.#failActiveRunWithTimeout("InternalError: interrupted");
+        return;
+      }
+    } catch (error) {
+      this.#failSyncRun(
+        id,
+        `Execution failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    } finally {
+      this.#runtime?.removeInterruptHandler();
+    }
 
-      this.#flushOutputBatch();
+    if (
+      generation !== this.#contextGeneration ||
+      this.#activeRun?.generation !== generation
+    ) {
+      return;
+    }
+
+    this.#flushOutputBatch();
+    if (!this.#hasActiveAsyncWork()) {
+      this.#clearActiveRun();
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: { executed: true, value: valueMsg },
       });
-    } catch (error) {
-      this.#flushOutputBatch();
-      this.#sendResponse({
-        error: {
-          code: RpcErrorCode.InternalError,
-          message: `Execution failed: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        id,
-        jsonrpc: "2.0",
-      });
-    } finally {
-      this.#runtime.removeInterruptHandler();
+      return;
     }
+
+    this.#armActiveRunDeadline(generation, deadlineMs);
   }
 
   /**
    * Resets the execution context within the existing runtime.
-   * Disposes the current QuickJSContext and creates a fresh one
-   * with console and fetch re-injected. The WASM module and
-   * runtime memory pool persist across resets.
+   * Advances the context generation, cancels pending async work, rejects any
+   * awaiting run, disposes the current QuickJSContext, and creates a fresh one
+   * with all preludes re-injected.
    *
    * @param id - JSON-RPC request ID for the response.
    */
@@ -444,12 +613,14 @@ export class QuickJSEngineAdapter {
     }
 
     try {
+      this.#contextGeneration += 1;
+      this.#rejectActiveRun("A reset stopped the active run.");
+      this.#cancelAllAsyncWork();
+      this.#disposeRuntimeHooks();
       this.#resetOutputBatch();
       this.#context?.dispose();
-      this.#context = this.#runtime.newContext();
-      this.#injectSecurityPrelude();
-      this.#injectConsole();
-      this.#injectFetch();
+      this.#context = null;
+      this.#initializeContext();
 
       this.#sendResponse({
         id,
@@ -465,6 +636,314 @@ export class QuickJSEngineAdapter {
         id,
         jsonrpc: "2.0",
       });
+    }
+  }
+
+  #initializeContext(): void {
+    if (!this.#runtime) {
+      return;
+    }
+    this.#nextTimerId = 1;
+    this.#currentTimerNestingLevel = 0;
+    this.#context = this.#runtime.newContext();
+    this.#injectSecurityPrelude();
+    this.#injectConsole();
+    this.#injectWebApis();
+    this.#injectFetch();
+  }
+
+  #armDeadlineInterrupt(deadlineMs: number, onInterrupt: () => void): void {
+    this.#runtime?.setInterruptHandler(() => {
+      if (Date.now() >= deadlineMs) {
+        onInterrupt();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  #hasActiveAsyncWork(): boolean {
+    return this.#activeTimers.size > 0;
+  }
+
+  #clearActiveRun(): void {
+    const deadlineTimerId = this.#activeRun?.deadlineTimerId;
+    if (deadlineTimerId !== null && deadlineTimerId !== undefined) {
+      clearTimeout(deadlineTimerId);
+    }
+    this.#activeRun = null;
+  }
+
+  #rejectActiveRun(message: string): void {
+    const run = this.#activeRun;
+    if (!run) {
+      return;
+    }
+    this.#clearActiveRun();
+    this.#sendResponse({
+      error: {
+        code: RpcErrorCode.ServerError,
+        message,
+      },
+      id: run.id,
+      jsonrpc: "2.0",
+    });
+  }
+
+  #settleActiveRunIfIdle(): void {
+    const run = this.#activeRun;
+    if (
+      !run ||
+      run.generation !== this.#contextGeneration ||
+      this.#hasActiveAsyncWork()
+    ) {
+      return;
+    }
+    this.#clearActiveRun();
+    this.#flushOutputBatch();
+    this.#sendResponse({
+      id: run.id,
+      jsonrpc: "2.0",
+      result: { executed: true, value: run.returnValue },
+    });
+  }
+
+  #failActiveRunWithTimeout(customMessage?: string): void {
+    const run = this.#activeRun;
+    this.#clearActiveRun();
+    this.#cancelAllAsyncWork();
+    this.#flushOutputBatch();
+    if (!run) {
+      return;
+    }
+    const message =
+      customMessage ??
+      `Execution interrupted: timed out after ${run.timeoutMs} ms.`;
+    this.#sendResponse({
+      error: {
+        code: RpcErrorCode.InternalError,
+        message,
+      },
+      id: run.id,
+      jsonrpc: "2.0",
+    });
+  }
+
+  #clearTimerById(timerId: number): void {
+    const entry = this.#activeTimers.get(timerId);
+    if (!entry) {
+      return;
+    }
+    this.#activeTimers.delete(timerId);
+    stopTimerEntry(entry);
+  }
+
+  #cancelAllAsyncWork(): void {
+    const entries = Array.from(this.#activeTimers.values());
+    this.#activeTimers.clear();
+    for (const entry of entries) {
+      stopTimerEntry(entry);
+    }
+  }
+
+  #disposeRuntimeHooks(): void {
+    if (!this.#runtimeHooks) {
+      return;
+    }
+    const { flushUnhandledRejections, reportError, trackPromise } =
+      this.#runtimeHooks;
+    if (flushUnhandledRejections.alive) {
+      flushUnhandledRejections.dispose();
+    }
+    if (reportError.alive) {
+      reportError.dispose();
+    }
+    if (trackPromise.alive) {
+      trackPromise.dispose();
+    }
+    this.#runtimeHooks = null;
+  }
+
+  #trackIfPromise(handle: QuickJSHandle): void {
+    if (!(this.#context && this.#runtimeHooks?.trackPromise.alive)) {
+      return;
+    }
+    const state = this.#context.getPromiseState(handle);
+    if ((state as { notAPromise?: boolean }).notAPromise) {
+      return;
+    }
+    if (state.type === "fulfilled") {
+      state.value.dispose();
+    } else if (state.type === "rejected") {
+      state.error.dispose();
+    }
+    const trackResult = this.#context.callFunction(
+      this.#runtimeHooks.trackPromise,
+      this.#context.undefined,
+      handle
+    );
+    disposeCallResult(trackResult);
+  }
+
+  #reportGuestError(errorHandle: QuickJSHandle): void {
+    if (!this.#context) {
+      return;
+    }
+    if (this.#runtimeHooks?.reportError.alive) {
+      const reportResult = this.#context.callFunction(
+        this.#runtimeHooks.reportError,
+        this.#context.undefined,
+        errorHandle
+      );
+      const didFail = Boolean(reportResult.error);
+      disposeCallResult(reportResult);
+      if (!didFail) {
+        return;
+      }
+    }
+    const message = formatErrorHandle(this.#context, errorHandle);
+    this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
+    this.#maybeFlushOutputBatch();
+  }
+
+  #flushUnhandledRejections(): void {
+    if (
+      !(this.#context && this.#runtimeHooks?.flushUnhandledRejections.alive)
+    ) {
+      return;
+    }
+    const flushResult = this.#context.callFunction(
+      this.#runtimeHooks.flushUnhandledRejections,
+      this.#context.undefined
+    );
+    disposeCallResult(flushResult);
+  }
+
+  #drainMicrotasksUnderInterrupt(
+    generation: number,
+    wasInterrupted: () => boolean
+  ): "ok" | "timeout" {
+    while (
+      generation === this.#contextGeneration &&
+      this.#runtime?.hasPendingJob()
+    ) {
+      const jobResult = this.#runtime.executePendingJobs();
+      if (jobResult.error) {
+        if (wasInterrupted()) {
+          jobResult.error.dispose();
+          return "timeout";
+        }
+        this.#reportGuestError(jobResult.error);
+        jobResult.error.dispose();
+      } else {
+        break;
+      }
+    }
+
+    if (generation !== this.#contextGeneration) {
+      return "ok";
+    }
+
+    this.#flushUnhandledRejections();
+    if (wasInterrupted()) {
+      return "timeout";
+    }
+    return "ok";
+  }
+
+  #handleTimerCallResult(
+    entry: ActiveTimerEntry,
+    callResult: ReturnType<QuickJSContext["callFunction"]>,
+    wasInterruptedByDeadline: boolean
+  ): boolean {
+    if (entry.generation !== this.#contextGeneration) {
+      disposeCallResult(callResult);
+      return false;
+    }
+
+    if (wasInterruptedByDeadline) {
+      disposeCallResult(callResult);
+      this.#failActiveRunWithTimeout("InternalError: interrupted");
+      return false;
+    }
+
+    if (callResult.error) {
+      this.#reportGuestError(callResult.error);
+      callResult.error.dispose();
+    } else {
+      this.#trackIfPromise(callResult.value);
+      callResult.value.dispose();
+    }
+    return true;
+  }
+
+  #invokeTimerCallback(entry: ActiveTimerEntry): void {
+    if (
+      entry.generation !== this.#contextGeneration ||
+      entry.isCleared ||
+      !(this.#context && this.#runtime)
+    ) {
+      return;
+    }
+
+    if (!entry.isInterval) {
+      this.#activeTimers.delete(entry.id);
+      entry.isCleared = true;
+    }
+
+    entry.isExecuting = true;
+    const previousNestingLevel = this.#currentTimerNestingLevel;
+    this.#currentTimerNestingLevel = entry.nestingLevel;
+    const deadlineMs = this.#activeRun
+      ? this.#activeRun.deadlineMs
+      : Date.now() + this.#config.timeout;
+    let wasInterruptedByDeadline = false;
+
+    this.#armDeadlineInterrupt(deadlineMs, () => {
+      wasInterruptedByDeadline = true;
+    });
+
+    try {
+      const callResult = this.#context.callFunction(
+        entry.callbackHandle,
+        this.#context.global
+      );
+      if (
+        !this.#handleTimerCallResult(
+          entry,
+          callResult,
+          wasInterruptedByDeadline
+        )
+      ) {
+        return;
+      }
+
+      const drainStatus = this.#drainMicrotasksUnderInterrupt(
+        entry.generation,
+        () => wasInterruptedByDeadline
+      );
+      if (drainStatus === "timeout") {
+        this.#failActiveRunWithTimeout("InternalError: interrupted");
+        return;
+      }
+
+      if (entry.generation === this.#contextGeneration) {
+        this.#flushOutputBatch();
+      }
+    } catch (error) {
+      if (entry.generation === this.#contextGeneration) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
+        this.#flushOutputBatch();
+      }
+    } finally {
+      this.#currentTimerNestingLevel = previousNestingLevel;
+      this.#runtime?.removeInterruptHandler();
+      entry.isExecuting = false;
+      if (entry.isCleared && entry.callbackHandle.alive) {
+        entry.callbackHandle.dispose();
+      }
+      this.#settleActiveRunIfIdle();
     }
   }
 
@@ -594,6 +1073,102 @@ export class QuickJSEngineAdapter {
     } else {
       result.value.dispose();
     }
+  }
+
+  #injectWebApis(): void {
+    if (!this.#context) {
+      return;
+    }
+    const ctx = this.#context;
+
+    const scheduleTimerHandle = ctx.newFunction(
+      "__glyphide_schedule_timer__",
+      (callbackHandle, delayHandle, isIntervalHandle) => {
+        if (ctx.typeof(callbackHandle) !== "function") {
+          return ctx.newNumber(-1);
+        }
+        if (this.#activeTimers.size >= this.#config.maxTimers) {
+          return ctx.newNumber(-1);
+        }
+
+        const rawDelay = ctx.getNumber(delayHandle);
+        const isInterval = ctx.dump(isIntervalHandle) === true;
+        const normalizedDelay =
+          Number.isFinite(rawDelay) && rawDelay > 0 ? rawDelay : 0;
+        const nextNestingLevel = this.#currentTimerNestingLevel + 1;
+        const shouldClamp =
+          isInterval || nextNestingLevel > MAX_UNCLAMPED_NESTING_DEPTH;
+        const effectiveDelayMs = Math.min(
+          shouldClamp
+            ? Math.max(normalizedDelay, MIN_CLAMPED_TIMER_DELAY_MS)
+            : normalizedDelay,
+          MAX_HOST_TIMER_DELAY_MS
+        );
+
+        const timerId = this.#nextTimerId;
+        this.#nextTimerId += 1;
+        const generation = this.#contextGeneration;
+        const duplicatedCallback = callbackHandle.dup();
+
+        const entry: ActiveTimerEntry = {
+          callbackHandle: duplicatedCallback,
+          generation,
+          hostTimerId: null,
+          id: timerId,
+          isCleared: false,
+          isExecuting: false,
+          isInterval,
+          nestingLevel: nextNestingLevel,
+        };
+
+        entry.hostTimerId = isInterval
+          ? setInterval(() => {
+              this.#invokeTimerCallback(entry);
+            }, effectiveDelayMs)
+          : setTimeout(() => {
+              this.#invokeTimerCallback(entry);
+            }, effectiveDelayMs);
+
+        this.#activeTimers.set(timerId, entry);
+        return ctx.newNumber(timerId);
+      }
+    );
+
+    const clearTimerHandle = ctx.newFunction(
+      "__glyphide_clear_timer__",
+      (timerIdHandle) => {
+        const timerId = ctx.getNumber(timerIdHandle);
+        this.#clearTimerById(timerId);
+      }
+    );
+
+    ctx.setProp(ctx.global, "__glyphide_schedule_timer__", scheduleTimerHandle);
+    ctx.setProp(ctx.global, "__glyphide_clear_timer__", clearTimerHandle);
+    scheduleTimerHandle.dispose();
+    clearTimerHandle.dispose();
+
+    const result = ctx.evalCode(
+      buildWebApisPreludeSource(this.#config.maxTimers)
+    );
+    if (result.error) {
+      const message = formatErrorHandle(ctx, result.error);
+      result.error.dispose();
+      throw new Error(`Web API prelude failed: ${message}`);
+    }
+
+    const flushUnhandledRejections = ctx.getProp(
+      result.value,
+      "flushUnhandledRejections"
+    );
+    const reportError = ctx.getProp(result.value, "reportError");
+    const trackPromise = ctx.getProp(result.value, "trackPromise");
+    result.value.dispose();
+
+    this.#runtimeHooks = {
+      flushUnhandledRejections,
+      reportError,
+      trackPromise,
+    };
   }
 
   #injectFetch(): void {

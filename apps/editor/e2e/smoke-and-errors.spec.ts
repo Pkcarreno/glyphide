@@ -93,6 +93,62 @@ test.describe("Glyphide real-browser smoke and error gates", () => {
     });
   });
 
+  it("awaits setTimeout output and interrupts endless setInterval via Stop button", async ({
+    page,
+  }) => {
+    await disableAutoRun(page);
+    const errors = attachStrictErrorGuards(page);
+
+    await page.goto("/");
+    await waitForEngineReady(page);
+
+    await clickClearOutput(page);
+    await replaceEditorCode(
+      page,
+      'setTimeout(() => console.log("E2E_TIMER_OK"), 60);'
+    );
+    await clickRunAndWait(page);
+
+    await expect(
+      getOutputSection(page).getByText("E2E_TIMER_OK")
+    ).toBeVisible();
+
+    await clickClearOutput(page);
+    await replaceEditorCode(
+      page,
+      'setInterval(() => console.log("E2E_INTERVAL_TICK"), 50);'
+    );
+    await page.getByRole("button", { name: RUN_BUTTON_NAME }).click();
+
+    const stopButton = page.getByRole("button", { name: STOP_BUTTON_NAME });
+    await expect(stopButton).toBeVisible({ timeout: 10_000 });
+    await expect(
+      getOutputSection(page).getByText("E2E_INTERVAL_TICK").first()
+    ).toBeVisible({ timeout: 10_000 });
+    await stopButton.click();
+
+    await expect(
+      getOutputSection(page).getByText("Execution interrupted")
+    ).toBeVisible({ timeout: 15_000 });
+
+    await clickClearOutput(page);
+    await replaceEditorCode(page, 'console.log("E2E_AFTER_INTERVAL_OK");');
+    await clickRunAndWait(page);
+
+    await expect(
+      getOutputSection(page).getByText("E2E_AFTER_INTERVAL_OK")
+    ).toBeVisible();
+
+    const snapshot = errors.getSnapshot();
+    errors.detach();
+    expect(snapshot).toEqual({
+      consoleErrors: [],
+      failedRequests: [],
+      httpErrors: [],
+      pageErrors: [],
+    });
+  });
+
   it("switches to MicroPython and executes Python code", async ({ page }) => {
     await disableAutoRun(page);
     const errors = attachStrictErrorGuards(page);
