@@ -12,7 +12,8 @@ interface UtilityHostBridgeOptions {
 }
 
 /**
- * Returns an exact-length `ArrayBuffer` view copy suitable for QuickJS FFI.
+ * Returns `bytes.buffer` directly when it matches `bytes` in offset and length.
+ * Otherwise copies `bytes` into a new exact-length `ArrayBuffer`.
  */
 export function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   if (
@@ -42,14 +43,14 @@ export function readGuestArrayBufferCopy(
   }
 }
 
-function bytesToLatin1BinaryString(bytes: Uint8Array): string {
+function codeUnitsToBinaryString(units: Uint8Array | Uint16Array): string {
   let result = "";
   for (
     let offset = 0;
-    offset < bytes.length;
+    offset < units.length;
     offset += BINARY_STRING_CHUNK_SIZE
   ) {
-    const chunk = bytes.subarray(offset, offset + BINARY_STRING_CHUNK_SIZE);
+    const chunk = units.subarray(offset, offset + BINARY_STRING_CHUNK_SIZE);
     result += String.fromCharCode(...chunk);
   }
   return result;
@@ -62,16 +63,7 @@ function utf16BufferToString(bytes: Uint8Array): string {
     bytes.byteOffset,
     evenByteLength / 2
   );
-  let result = "";
-  for (
-    let offset = 0;
-    offset < units.length;
-    offset += BINARY_STRING_CHUNK_SIZE
-  ) {
-    const chunk = units.subarray(offset, offset + BINARY_STRING_CHUNK_SIZE);
-    result += String.fromCharCode(...chunk);
-  }
-  return result;
+  return codeUnitsToBinaryString(units);
 }
 
 function stringToUtf16Buffer(text: string): ArrayBuffer {
@@ -164,8 +156,8 @@ function bindHostBridge(
 }
 
 /**
- * Registers temporary primitive-only Host Bridge functions for `URL`,
- * `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `performance`, and `crypto`.
+ * Registers temporary Host Bridge functions for `URL`, `TextEncoder`,
+ * `TextDecoder`, `atob`, `btoa`, `performance`, and `crypto`.
  * The guest prelude captures and deletes every `__glyphide_*__` binding before
  * user code runs.
  */
@@ -173,9 +165,11 @@ export function registerUtilityHostBridges(
   ctx: QuickJSContext,
   options: UtilityHostBridgeOptions
 ): void {
-  bindHostBridge(ctx, "__glyphide_url_parse__", (argsJsonHandle) => {
+  bindHostBridge(ctx, "__glyphide_url_parse__", (serializedArgumentsHandle) => {
     try {
-      const parsed: unknown = JSON.parse(ctx.getString(argsJsonHandle));
+      const parsed: unknown = JSON.parse(
+        ctx.getString(serializedArgumentsHandle)
+      );
       if (!Array.isArray(parsed) || parsed.length < 1) {
         return ctx.null;
       }
@@ -195,29 +189,35 @@ export function registerUtilityHostBridges(
     }
   });
 
-  bindHostBridge(ctx, "__glyphide_url_update__", (argsJsonHandle) => {
-    try {
-      const parsed: unknown = JSON.parse(ctx.getString(argsJsonHandle));
-      if (!Array.isArray(parsed) || parsed.length !== 3) {
+  bindHostBridge(
+    ctx,
+    "__glyphide_url_update__",
+    (serializedArgumentsHandle) => {
+      try {
+        const parsed: unknown = JSON.parse(
+          ctx.getString(serializedArgumentsHandle)
+        );
+        if (!Array.isArray(parsed) || parsed.length !== 3) {
+          return ctx.null;
+        }
+        const [href, propertyName, value]: unknown[] = parsed;
+        if (
+          typeof href !== "string" ||
+          typeof propertyName !== "string" ||
+          typeof value !== "string"
+        ) {
+          return ctx.null;
+        }
+        const url = new URL(href);
+        if (!applyUrlProperty(url, propertyName, value)) {
+          return ctx.null;
+        }
+        return ctx.newString(serializeUrlParts(url));
+      } catch {
         return ctx.null;
       }
-      const [href, propertyName, value]: unknown[] = parsed;
-      if (
-        typeof href !== "string" ||
-        typeof propertyName !== "string" ||
-        typeof value !== "string"
-      ) {
-        return ctx.null;
-      }
-      const url = new URL(href);
-      if (!applyUrlProperty(url, propertyName, value)) {
-        return ctx.null;
-      }
-      return ctx.newString(serializeUrlParts(url));
-    } catch {
-      return ctx.null;
     }
-  });
+  );
 
   bindHostBridge(ctx, "__glyphide_utf8_encode__", (inputHandle) => {
     if (!inputHandle || ctx.typeof(inputHandle) === "undefined") {
@@ -241,8 +241,8 @@ export function registerUtilityHostBridges(
         Number.isFinite(rawMaxBytes) && rawMaxBytes > 0
           ? Math.trunc(rawMaxBytes)
           : 0;
-      const allocLength = Math.min(maxBytes, text.length * 3);
-      const destination = new Uint8Array(allocLength);
+      const allocatedLength = Math.min(maxBytes, text.length * 3);
+      const destination = new Uint8Array(allocatedLength);
       const { read, written } = sharedTextEncoder.encodeInto(text, destination);
 
       const resultHandle = ctx.newObject();
@@ -321,7 +321,7 @@ export function registerUtilityHostBridges(
     }
     try {
       const bytes = readGuestArrayBufferCopy(ctx, bufferHandle);
-      return ctx.newString(globalThis.btoa(bytesToLatin1BinaryString(bytes)));
+      return ctx.newString(globalThis.btoa(codeUnitsToBinaryString(bytes)));
     } catch {
       return ctx.null;
     }

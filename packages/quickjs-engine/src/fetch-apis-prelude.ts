@@ -38,6 +38,8 @@ export const FETCH_APIS_PRELUDE_BODY = `
   var HEADER_NAME_REGEX = /^[!#$%&'*+\\-.^_\`|~0-9A-Za-z]+$/;
   var HEADER_TRIM_REGEX = /^[\\t\\n\\r ]+|[\\t\\n\\r ]+$/g;
   var HEADER_INVALID_VALUE_REGEX = /[\\0\\r\\n]/;
+  var FORM_URL_ENCODED_CONTENT_TYPE =
+    "application/x-www-form-urlencoded;charset=UTF-8";
   var STANDARD_HTTP_METHODS = ObjectCreate(null);
   STANDARD_HTTP_METHODS.DELETE = true;
   STANDARD_HTTP_METHODS.GET = true;
@@ -152,7 +154,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
     if (text.length === 0) {
       return null;
     }
-    var encoded = utf8EncodeBridge(encodeTextBridgeArg(text));
+    var encoded = utf8EncodeBridge(encodeTextBridgeInput(text));
     return encoded instanceof NativeArrayBuffer ? encoded : null;
   }
 
@@ -719,10 +721,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         } else if (isURLSearchParams(body)) {
           bodyBuffer = encodeUtf8ToBuffer(serializeURLSearchParams(body));
           if (!headers.has("content-type")) {
-            headers.set(
-              "content-type",
-              "application/x-www-form-urlencoded;charset=UTF-8"
-            );
+            headers.set("content-type", FORM_URL_ENCODED_CONTENT_TYPE);
           }
         } else {
           bodyBuffer = encodeUtf8ToBuffer(typeof body === "string" ? body : String(body));
@@ -880,7 +879,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       return {
         bodyKind: "text",
         bodyPayload: serializeURLSearchParams(rawBody),
-        defaultContentType: "application/x-www-form-urlencoded;charset=UTF-8",
+        defaultContentType: FORM_URL_ENCODED_CONTENT_TYPE,
       };
     }
     if (rawBody instanceof NativeArrayBuffer) {

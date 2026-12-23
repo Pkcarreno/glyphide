@@ -4132,6 +4132,20 @@ describe("QuickJSEngineAdapter", () => {
               const searchWhenEmpty = base.search;
 
               const malformed = new URLSearchParams("?plus=a+b&bad=%ZZ&trunc=%2&utf8=%E2%82%AC&empty");
+              const loneSurrogate = new URLSearchParams([["a", "\\uD800"]]);
+              const mutated = new URLSearchParams([["a", "1"], ["b", "2"], ["c", "3"]]);
+              const visitedDuringDelete = [];
+              mutated.forEach((value, key) => {
+                visitedDuringDelete.push(key + "=" + value);
+                if (key === "a") {
+                  mutated.delete("a");
+                }
+              });
+              const liveIterParams = new URLSearchParams([["x", "1"], ["y", "2"]]);
+              const liveIter = liveIterParams.entries();
+              const liveFirst = liveIter.next().value;
+              liveIterParams.delete("x");
+              const liveSecond = liveIter.next().value;
               const fromPairs = new URLSearchParams([["k", "1"], ["k", "2"]]);
               const fromObj = new URLSearchParams({ p: "v", q: "w" });
               const fromMap = new URLSearchParams(new Map([["x", "y"]]));
@@ -4176,6 +4190,10 @@ describe("QuickJSEngineAdapter", () => {
                   malformedTrunc: malformed.get("trunc"),
                   malformedUtf8: malformed.get("utf8"),
                   malformedEmpty: malformed.get("empty"),
+                  loneSurrogateCode: loneSurrogate.get("a").charCodeAt(0),
+                  visitedDuringDelete,
+                  liveFirst,
+                  liveSecond,
                   fromPairsAll: fromPairs.getAll("k"),
                   fromMapStr: fromMap.toString(),
                   fromCopyStr: fromCopy.toString(),
@@ -4224,6 +4242,9 @@ describe("QuickJSEngineAdapter", () => {
           invalidPairTypeError: true,
           invalidUrlTypeError: true,
           keys: ["k", "k"],
+          liveFirst: ["x", "1"],
+          liveSecond: ["y", "2"],
+          loneSurrogateCode: 0xff_fd,
           malformedBad: "%ZZ",
           malformedEmpty: "",
           malformedPlus: "a b",
@@ -4250,6 +4271,7 @@ describe("QuickJSEngineAdapter", () => {
           toJson: "https://other.test/path",
           toStr: "https://other.test/path",
           values: ["1", "2"],
+          visitedDuringDelete: ["a=1", "b=2", "c=3"],
         });
       } finally {
         globalThis.fetch = originalFetch;
@@ -4697,9 +4719,19 @@ describe("QuickJSEngineAdapter", () => {
 
             const typeErr = new TypeError("boom");
             typeErr.cause = circular;
+            const renamedTypeErr = new TypeError("renamed");
+            renamedTypeErr.name = "CustomType";
+            const spoofedPlainErr = new Error("plain");
+            spoofedPlainErr.name = "TypeError";
+            const spoofedDate = { [Symbol.toStringTag]: "Date", ok: true };
+            const spoofedPromise = { [Symbol.toStringTag]: "Promise", ok: true };
             const aggErr = new AggregateError([new RangeError("inner")], "outer");
             const domErr = new DOMException("nope", "AbortError");
             const clonedTypeErr = structuredClone(typeErr);
+            const clonedRenamedTypeErr = structuredClone(renamedTypeErr);
+            const clonedSpoofedPlainErr = structuredClone(spoofedPlainErr);
+            const clonedSpoofedDate = structuredClone(spoofedDate);
+            const clonedSpoofedPromise = structuredClone(spoofedPromise);
             const clonedAggErr = structuredClone(aggErr);
             const clonedDomErr = structuredClone(domErr);
 
@@ -4745,6 +4777,18 @@ describe("QuickJSEngineAdapter", () => {
                 clonedTypeErr.message === "boom" &&
                 clonedTypeErr.cause.self === clonedTypeErr.cause &&
                 clonedTypeErr.cause !== circular,
+              renamedTypeErrOk:
+                clonedRenamedTypeErr instanceof TypeError &&
+                clonedRenamedTypeErr.name === "CustomType",
+              spoofedPlainErrOk:
+                !(clonedSpoofedPlainErr instanceof TypeError) &&
+                clonedSpoofedPlainErr instanceof Error &&
+                clonedSpoofedPlainErr.name === "TypeError",
+              spoofedTagsOk:
+                clonedSpoofedDate.ok === true &&
+                !(clonedSpoofedDate instanceof Date) &&
+                clonedSpoofedPromise.ok === true &&
+                !(clonedSpoofedPromise instanceof Promise),
               aggErrOk:
                 clonedAggErr instanceof AggregateError &&
                 clonedAggErr.message === "outer" &&
@@ -4799,11 +4843,14 @@ describe("QuickJSEngineAdapter", () => {
         ownToStringSafe: true,
         promiseErr: dataCloneErr,
         regexOk: true,
+        renamedTypeErrOk: true,
         selfCycle: true,
         setCycleOk: true,
         sharedBufferOk: true,
         sharedIdentity: true,
         sparseOk: true,
+        spoofedPlainErrOk: true,
+        spoofedTagsOk: true,
         symErr: dataCloneErr,
         typeErrOk: true,
         urlErr: dataCloneErr,
