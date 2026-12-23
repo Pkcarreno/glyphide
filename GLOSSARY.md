@@ -27,3 +27,13 @@ _Avoid_: Cancel, Abort
 **Abort**:
 Cooperative cancellation of a single in-flight request without destroying the execution engine.
 _Avoid_: Interrupt, Kill
+
+**Reset**:
+Recreation of the guest execution context inside an existing engine runtime, clearing guest state and pending async work without destroying the Transport or WASM module.
+_Avoid_: Restart, Reload, Clear
+
+### Sandboxing
+
+**Host Bridge**:
+A controlled binding that exposes a Worker host API to guest code under sandbox policies and context-generation tracking.
+_Avoid_: Polyfill, Shim, Global injection
