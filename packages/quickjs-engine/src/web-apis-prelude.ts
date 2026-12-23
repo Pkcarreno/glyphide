@@ -1,16 +1,19 @@
 import { FETCH_APIS_PRELUDE_BODY } from "./fetch-apis-prelude.ts";
+import { buildUtilityApisPreludeBody } from "./utility-apis-prelude.ts";
 
 /**
- * Builds the guest JavaScript prelude that installs timers, microtasks,
- * HTTP/abort primitives, `fetch`, and unhandled promise rejection tracking
- * inside a QuickJS context.
+ * Builds the guest prelude that installs timers, microtasks, fetch APIs,
+ * Web utility globals, `structuredClone`, and rejection tracking.
  *
  * The adapter binds all `__glyphide_*__` Host Bridge functions on `globalThis`
  * before evaluating this source. The prelude captures and deletes every binding
  * before guest code runs. It returns internal hooks directly to the host
  * without adding private properties to `globalThis`.
  */
-export function buildWebApisPreludeSource(maxTimers: number): string {
+export function buildWebApisPreludeSource(
+  maxTimers: number,
+  contextTimeOrigin: number
+): string {
   return `
 (function() {
   "use strict";
@@ -293,6 +296,8 @@ export function buildWebApisPreludeSource(maxTimers: number): string {
   };
 
   ${FETCH_APIS_PRELUDE_BODY}
+
+  ${buildUtilityApisPreludeBody(contextTimeOrigin)}
 
   return {
     flushUnhandledRejections: flushUnhandledRejections,
