@@ -9,6 +9,25 @@ import { describe, expect, it } from "vitest";
 import { ExpandableScope } from "../../atoms/ExpandableNode.tsx";
 import { ConsoleTokenView } from "./ConsoleTokenView.tsx";
 
+const NON_FINITE_OBJECT_TOKEN: ConsoleToken = {
+  properties: {
+    inf: { type: "number", value: "Infinity" },
+    nan: { type: "number", value: "NaN" },
+    negInf: { type: "number", value: "-Infinity" },
+  },
+  type: "object",
+};
+
+const NON_FINITE_ARRAY_TOKEN: ConsoleToken = {
+  elements: [
+    { type: "number", value: "NaN" },
+    { type: "number", value: "Infinity" },
+    { type: "number", value: "-Infinity" },
+  ],
+  length: 3,
+  type: "array",
+};
+
 describe("ConsoleTokenView", () => {
   describe("string token", () => {
     it("renders with surrounding quotes", () => {
@@ -26,6 +45,87 @@ describe("ConsoleTokenView", () => {
         <ConsoleTokenView tokens={[{ type: "number", value: 42 }]} />
       ));
       expect(container.textContent).toContain("42");
+    });
+
+    it("renders non-finite string number tokens unquoted with warn color", () => {
+      const { container } = render(() => (
+        <ConsoleTokenView
+          tokens={[
+            { type: "number", value: "NaN" },
+            { type: "number", value: "Infinity" },
+            { type: "number", value: "-Infinity" },
+          ]}
+        />
+      ));
+      const spans = container.querySelectorAll(".text-log-warn");
+      expect(spans).toHaveLength(3);
+      expect(spans[0]?.textContent).toBe("NaN");
+      expect(spans[1]?.textContent).toBe("Infinity");
+      expect(spans[2]?.textContent).toBe("-Infinity");
+      expect(container.textContent).not.toContain('"');
+    });
+
+    it("renders non-finite number tokens inside object, array, map, and set previews and expanded views", () => {
+      const tokens: ConsoleToken[] = [
+        NON_FINITE_OBJECT_TOKEN,
+        NON_FINITE_ARRAY_TOKEN,
+        {
+          entries: [
+            [
+              { type: "number", value: "NaN" },
+              { type: "number", value: "Infinity" },
+            ],
+            [
+              { type: "string", value: "neg" },
+              { type: "number", value: "-Infinity" },
+            ],
+          ],
+          size: 2,
+          type: "map",
+        },
+        {
+          elements: [
+            { type: "number", value: "NaN" },
+            { type: "number", value: "Infinity" },
+            { type: "number", value: "-Infinity" },
+          ],
+          size: 3,
+          type: "set",
+        },
+      ];
+
+      const { container } = render(() => <ConsoleTokenView tokens={tokens} />);
+      expect(container.textContent).toContain("nan: NaN");
+      expect(container.textContent).toContain("inf: Infinity");
+      expect(container.textContent).toContain("negInf: -Infinity");
+      expect(container.textContent).toContain(
+        "Array(3) [NaN, Infinity, -Infinity]"
+      );
+      expect(container.textContent).toContain(
+        'Map(2) {NaN => Infinity, "neg" => -Infinity}'
+      );
+      expect(container.textContent).toContain(
+        "Set(3) {NaN, Infinity, -Infinity}"
+      );
+
+      const expanders = container.querySelectorAll("button");
+      expect(expanders).toHaveLength(4);
+      for (const expander of expanders) {
+        fireEvent.click(expander);
+      }
+
+      const regions = Array.from(expanders, (expander) =>
+        container.querySelector(`#${expander.getAttribute("aria-controls")}`)
+      );
+      expect(regions[0]?.textContent).toContain("nan:NaN");
+      expect(regions[1]?.textContent).toContain("0:NaN");
+      expect(regions[2]?.textContent).toContain("NaN=>Infinity");
+      expect(
+        Array.from(
+          regions[3]?.querySelectorAll(".text-log-warn") ?? [],
+          (span) => span.textContent
+        )
+      ).toEqual(["NaN", "Infinity", "-Infinity"]);
     });
   });
 
@@ -465,6 +565,15 @@ describe("ConsoleTokenView", () => {
       ));
       expect(container.textContent).toContain("2020-01-01T00:00:00.000Z");
     });
+
+    it("renders Invalid Date unquoted with text-on-surface class", () => {
+      const { container } = render(() => (
+        <ConsoleTokenView tokens={[{ type: "date", value: "Invalid Date" }]} />
+      ));
+      const span = container.querySelector(".text-on-surface");
+      expect(span?.textContent).toBe("Invalid Date");
+      expect(container.textContent).not.toContain('"');
+    });
   });
 
   describe("regexp token", () => {
@@ -748,5 +857,35 @@ describe("ConsoleTokenView binary primitive round-trip fidelity", () => {
     expect(decodedView.container.querySelector(".text-log-warn")).toBeTruthy();
     expect(decodedView.container.querySelector(".text-primary")).toBeTruthy();
     expect(decodedView.container.querySelector(".italic")).toBeTruthy();
+  });
+
+  it("renders Invalid Date and non-finite numbers cleanly after RawQuickJsJsonTokens round-trip", () => {
+    const writer = new OutputBatchWriter();
+    writer.appendRawJsonTokens(
+      "log",
+      JSON.stringify([
+        { type: "date", value: "Invalid Date" },
+        NON_FINITE_OBJECT_TOKEN,
+        NON_FINITE_ARRAY_TOKEN,
+      ])
+    );
+    const payload = writer.flush();
+    if (!payload) {
+      throw new Error("Expected an encoded batch payload");
+    }
+
+    const decodedTokens = decodeOutputBatch(payload)[0].data as ConsoleToken[];
+    const { container } = render(() => (
+      <ConsoleTokenView tokens={decodedTokens} />
+    ));
+
+    expect(container.textContent).toContain("Invalid Date");
+    expect(container.textContent).toContain("nan: NaN");
+    expect(container.textContent).toContain("inf: Infinity");
+    expect(container.textContent).toContain("negInf: -Infinity");
+    expect(container.textContent).toContain(
+      "Array(3) [NaN, Infinity, -Infinity]"
+    );
+    expect(container.querySelectorAll(".text-log-warn")).toHaveLength(6);
   });
 });

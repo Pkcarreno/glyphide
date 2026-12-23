@@ -36,6 +36,9 @@ export const consoleAstSource = `
   delete globalThis.__glyphide_emit_primitives__;
   delete globalThis.__glyphide_emit_json__;
 
+  var numberIsFinite = Number.isFinite;
+  var numberIsNaN = Number.isNaN;
+
   function truncateString(value) {
     if (value.length <= MAX_STRING_LENGTH) return value;
     var end = MAX_STRING_LENGTH;
@@ -52,7 +55,12 @@ export const consoleAstSource = `
     var t = typeof value;
 
     if (t === "string") return { type: "string", value: truncateString(value) };
-    if (t === "number") return { type: "number", value: value };
+    if (t === "number") {
+      return {
+        type: "number",
+        value: numberIsFinite(value) ? value : String(value)
+      };
+    }
     if (t === "boolean") return { type: "boolean", value: value };
     if (t === "bigint") {
       var bigintText = String(value);
@@ -81,7 +89,17 @@ export const consoleAstSource = `
 
     if (classTag === "[object Date]") {
       seen.delete(value);
-      return { type: "date", value: value.toISOString ? value.toISOString() : String(value) };
+      try {
+        if (typeof value.getTime !== "function" || !numberIsNaN(value.getTime())) {
+          return {
+            type: "date",
+            value: typeof value.toISOString === "function" ? value.toISOString() : String(value)
+          };
+        }
+      } catch (error) {
+        // Fall through to emit "Invalid Date" when Date getters throw.
+      }
+      return { type: "date", value: "Invalid Date" };
     }
     if (classTag === "[object RegExp]") {
       seen.delete(value);
@@ -347,6 +365,9 @@ export const consoleAstSource = `
     error: createLogger("error"),
     info: createLogger("info"),
     debug: createLogger("debug"),
+    dir: function(value) {
+      emitFormatted("log", [value]);
+    },
     table: createLogger("table"),
     group: createLogger("group"),
     groupCollapsed: createLogger("groupCollapsed"),

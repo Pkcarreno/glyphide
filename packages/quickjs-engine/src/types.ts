@@ -23,7 +23,7 @@ export interface QuickJSEngineConfig {
 /** AST token representing a single JS value serialized for transport. */
 export type ConsoleToken =
   | { type: "string"; value: string }
-  | { type: "number"; value: number }
+  | { type: "number"; value: number | "NaN" | "Infinity" | "-Infinity" }
   | { type: "bigint"; value: string }
   | { type: "boolean"; value: boolean }
   | { type: "null" }

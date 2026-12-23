@@ -106,6 +106,77 @@ function sendInitAndWait(
 
 const TIME_LOG_REGEX = /^foo: \d+ ms$/u;
 
+interface AdapterHarness {
+  onNotification: (
+    method: string,
+    params?: object,
+    transfer?: Transferable[]
+  ) => void;
+  onResponse: (response: CapturedResponse) => void;
+  pending: Map<number | string | null, (response: CapturedResponse) => void>;
+}
+
+const adapterHarnesses = new WeakMap<QuickJSEngineAdapter, AdapterHarness>();
+
+function wireAdapter(
+  target: QuickJSEngineAdapter,
+  responses: CapturedResponse[],
+  notifications: CapturedNotification[],
+  eventOrder?: string[]
+): void {
+  const harness: AdapterHarness = {
+    onNotification: (method, params, transfer) => {
+      eventOrder?.push("batch");
+      captureDecodedNotification(notifications, method, params, transfer);
+    },
+    onResponse: (response) => {
+      responses.push(response);
+      eventOrder?.push(
+        `response:${response.error ? "error" : "ok"}:${String(response.id)}`
+      );
+      const resolver = harness.pending.get(response.id);
+      if (resolver) {
+        harness.pending.delete(response.id);
+        resolver(response);
+      }
+    },
+    pending: new Map(),
+  };
+  adapterHarnesses.set(target, harness);
+  target.setup(
+    (response) =>
+      harness.onResponse({
+        error: response.error,
+        id: response.id,
+        result: response.result,
+      }),
+    harness.onNotification
+  );
+}
+
+function sendRequest(
+  target: QuickJSEngineAdapter,
+  request: {
+    id: number | string;
+    method: EngineMethod;
+    params?: object;
+  }
+): Promise<CapturedResponse> {
+  const harness = adapterHarnesses.get(target);
+  if (!harness) {
+    throw new Error("Adapter harness not wired");
+  }
+  return new Promise<CapturedResponse>((resolveResponse) => {
+    harness.pending.set(request.id, resolveResponse);
+    target.handleMessage({
+      id: request.id,
+      jsonrpc: "2.0",
+      method: request.method,
+      ...(request.params ? { params: request.params } : {}),
+    } as never);
+  });
+}
+
 describe("QuickJSEngineAdapter", () => {
   let adapter: QuickJSEngineAdapter;
 
@@ -627,83 +698,6 @@ describe("QuickJSEngineAdapter", () => {
   });
 
   describe("timers, microtasks, await-until-idle, and async errors", () => {
-    interface AdapterHarness {
-      onNotification: (
-        method: string,
-        params?: object,
-        transfer?: Transferable[]
-      ) => void;
-      onResponse: (response: CapturedResponse) => void;
-      pending: Map<
-        number | string | null,
-        (response: CapturedResponse) => void
-      >;
-    }
-
-    const adapterHarnesses = new WeakMap<
-      QuickJSEngineAdapter,
-      AdapterHarness
-    >();
-
-    function wireAdapter(
-      target: QuickJSEngineAdapter,
-      responses: CapturedResponse[],
-      notifications: CapturedNotification[],
-      eventOrder?: string[]
-    ): void {
-      const harness: AdapterHarness = {
-        onNotification: (method, params, transfer) => {
-          eventOrder?.push("batch");
-          captureDecodedNotification(notifications, method, params, transfer);
-        },
-        onResponse: (response) => {
-          responses.push(response);
-          eventOrder?.push(
-            `response:${response.error ? "error" : "ok"}:${String(response.id)}`
-          );
-          const resolver = harness.pending.get(response.id);
-          if (resolver) {
-            harness.pending.delete(response.id);
-            resolver(response);
-          }
-        },
-        pending: new Map(),
-      };
-      adapterHarnesses.set(target, harness);
-      target.setup(
-        (response) =>
-          harness.onResponse({
-            error: response.error,
-            id: response.id,
-            result: response.result,
-          }),
-        harness.onNotification
-      );
-    }
-
-    function sendRequest(
-      target: QuickJSEngineAdapter,
-      request: {
-        id: number | string;
-        method: EngineMethod;
-        params?: object;
-      }
-    ): Promise<CapturedResponse> {
-      const harness = adapterHarnesses.get(target);
-      if (!harness) {
-        throw new Error("Adapter harness not wired");
-      }
-      return new Promise<CapturedResponse>((resolveResponse) => {
-        harness.pending.set(request.id, resolveResponse);
-        target.handleMessage({
-          id: request.id,
-          jsonrpc: "2.0",
-          method: request.method,
-          ...(request.params ? { params: request.params } : {}),
-        } as never);
-      });
-    }
-
     it("validates maxTimers during INIT and echoes confirmed value without poisoning prior config", async () => {
       const responses: CapturedResponse[] = [];
       const notifications: CapturedNotification[] = [];
@@ -2025,6 +2019,279 @@ describe("QuickJSEngineAdapter", () => {
       expect(traceData[0].value).toContain("myTrace");
 
       expect(notifications[2].params?.type).toBe("groupEnd");
+    });
+  });
+
+  describe("console edge cases (Invalid Date, non-finite numbers, console.dir)", () => {
+    let responses: CapturedResponse[];
+    let notifications: CapturedNotification[];
+
+    beforeEach(async () => {
+      responses = [];
+      notifications = [];
+      wireAdapter(adapter, responses, notifications);
+      const initResponse = await sendRequest(adapter, {
+        id: "init-console-edge",
+        method: EngineMethod.Init,
+      });
+      if (initResponse.error) {
+        throw new Error(initResponse.error.message);
+      }
+    });
+
+    it("emits Invalid Date token for invalid Date values instead of throwing RangeError", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-invalid-date",
+        method: EngineMethod.Run,
+        params: {
+          code: 'console.log(new Date("invalid"), new Date(NaN));',
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(runResponse.result).toMatchObject({ executed: true });
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].params?.type).toBe("log");
+      expect(notifications[0].params?.data).toEqual([
+        { type: "date", value: "Invalid Date" },
+        { type: "date", value: "Invalid Date" },
+      ]);
+    });
+
+    it("emits Invalid Date token for invalid Date nested in collections", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-nested-invalid-date",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            const bad = new Date("not-a-date");
+            console.log({ d: bad }, [bad], new Map([["d", bad]]), new Set([bad]));
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(runResponse.result).toMatchObject({ executed: true });
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].params?.data).toEqual([
+        {
+          properties: { d: { type: "date", value: "Invalid Date" } },
+          type: "object",
+        },
+        {
+          elements: [{ type: "date", value: "Invalid Date" }],
+          length: 1,
+          type: "array",
+        },
+        {
+          entries: [
+            [
+              { type: "string", value: "d" },
+              { type: "date", value: "Invalid Date" },
+            ],
+          ],
+          size: 1,
+          type: "map",
+        },
+        {
+          elements: [{ type: "date", value: "Invalid Date" }],
+          size: 1,
+          type: "set",
+        },
+      ]);
+    });
+
+    it("continues to emit ISO timestamp strings for valid Date instances", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-valid-date",
+        method: EngineMethod.Run,
+        params: {
+          code: 'console.log(new Date("2020-01-01T00:00:00.000Z"), new Date(0));',
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].params?.data).toEqual([
+        { type: "date", value: "2020-01-01T00:00:00.000Z" },
+        { type: "date", value: "1970-01-01T00:00:00.000Z" },
+      ]);
+    });
+
+    it("preserves NaN, Infinity, and -Infinity inside objects, arrays, maps, and sets in RawQuickJsJsonTokens encoding", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-non-finite-collections",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.log(
+              { nan: NaN, inf: Infinity, negInf: -Infinity, finite: 42 },
+              [NaN, Infinity, -Infinity],
+              new Map([[NaN, Infinity], ["neg", -Infinity]]),
+              new Set([NaN, Infinity, -Infinity])
+            );
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].encoding).toBe(
+        OutputEncoding.RawQuickJsJsonTokens
+      );
+      expect(notifications[0].params?.data).toEqual([
+        {
+          properties: {
+            finite: { type: "number", value: 42 },
+            inf: { type: "number", value: "Infinity" },
+            nan: { type: "number", value: "NaN" },
+            negInf: { type: "number", value: "-Infinity" },
+          },
+          type: "object",
+        },
+        {
+          elements: [
+            { type: "number", value: "NaN" },
+            { type: "number", value: "Infinity" },
+            { type: "number", value: "-Infinity" },
+          ],
+          length: 3,
+          type: "array",
+        },
+        {
+          entries: [
+            [
+              { type: "number", value: "NaN" },
+              { type: "number", value: "Infinity" },
+            ],
+            [
+              { type: "string", value: "neg" },
+              { type: "number", value: "-Infinity" },
+            ],
+          ],
+          size: 2,
+          type: "map",
+        },
+        {
+          elements: [
+            { type: "number", value: "NaN" },
+            { type: "number", value: "Infinity" },
+            { type: "number", value: "-Infinity" },
+          ],
+          size: 3,
+          type: "set",
+        },
+      ]);
+    });
+
+    it("preserves mixed top-level non-finite numbers when serialized with an object", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-non-finite-mixed",
+        method: EngineMethod.Run,
+        params: {
+          code: "console.log(NaN, Infinity, -Infinity, { ok: true });",
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].encoding).toBe(
+        OutputEncoding.RawQuickJsJsonTokens
+      );
+      expect(notifications[0].params?.data).toEqual([
+        { type: "number", value: "NaN" },
+        { type: "number", value: "Infinity" },
+        { type: "number", value: "-Infinity" },
+        {
+          properties: {
+            ok: { type: "boolean", value: true },
+          },
+          type: "object",
+        },
+      ]);
+    });
+
+    it("emits structured tokens from console.dir after INIT", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-dir-object",
+        method: EngineMethod.Run,
+        params: {
+          code: "console.dir({ a: 1, list: [2, 3] });",
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].params?.type).toBe("log");
+      expect(notifications[0].params?.data).toEqual([
+        {
+          properties: {
+            a: { type: "number", value: 1 },
+            list: {
+              elements: [
+                { type: "number", value: 2 },
+                { type: "number", value: 3 },
+              ],
+              length: 2,
+              type: "array",
+            },
+          },
+          type: "object",
+        },
+      ]);
+    });
+
+    it("console.dir emits only the first argument without format-specifier substitution", async () => {
+      const runResponse = await sendRequest(adapter, {
+        id: "run-dir-no-format",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.dir("%s %d", "hello", 42);
+            console.dir({ a: 1 }, { depth: null });
+            console.dir();
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(3);
+      expect(notifications[0].params?.type).toBe("log");
+      expect(notifications[0].params?.data).toEqual([
+        { type: "string", value: "%s %d" },
+      ]);
+      expect(notifications[1].params?.type).toBe("log");
+      expect(notifications[1].params?.data).toEqual([
+        {
+          properties: { a: { type: "number", value: 1 } },
+          type: "object",
+        },
+      ]);
+      expect(notifications[2].params?.type).toBe("log");
+      expect(notifications[2].params?.data).toEqual([{ type: "undefined" }]);
+    });
+
+    it("keeps console.dir available after RESET without format-specifier substitution", async () => {
+      const resetResponse = await sendRequest(adapter, {
+        id: "reset-dir",
+        method: EngineMethod.Reset,
+      });
+      expect(resetResponse.error).toBeUndefined();
+
+      const runResponse = await sendRequest(adapter, {
+        id: "run-dir-after-reset",
+        method: EngineMethod.Run,
+        params: {
+          code: 'console.dir("%s %i", "ignored", 99);',
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].params?.type).toBe("log");
+      expect(notifications[0].params?.data).toEqual([
+        { type: "string", value: "%s %i" },
+      ]);
     });
   });
 
