@@ -1,19 +1,137 @@
 import type { ConsoleToken } from "@glyphide/quickjs-engine/types";
-import { createRoot, createSignal, flush } from "solid-js";
+import { OutputTypeCode } from "@glyphide/rpc-protocol/output-batch";
+import { createEffect, createRoot, createSignal, flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ConsoleVariant,
   OutputFormatter,
 } from "../core/engine/output-formatter.ts";
-import type { OutputEntry } from "../core/models/output.ts";
-import { createConsoleProjection } from "./console-projection.ts";
+import type { OutputEntry, OutputRowResult } from "../core/models/output.ts";
+import { createOutputModel } from "../core/models/output.ts";
+import type {
+  ConsoleProjectionItem,
+  OutputRowSource,
+  ReadyConsoleItem,
+} from "./console-projection.ts";
+import {
+  CONSOLE_PROJECTION_CACHE_CAPACITY,
+  createConsoleProjection,
+} from "./console-projection.ts";
 
-function makeEntry(id: number, type: string, data: unknown): OutputEntry {
+interface MockRowSpec {
+  data: unknown;
+  id: number;
+  repeatCount?: number;
+  status?: "loading" | "ready";
+  timestamp?: number;
+  type: string;
+}
+
+function resolveMockTypeCode(type: string): number {
+  switch (type) {
+    case "log":
+      return OutputTypeCode.Log;
+    case "warn":
+      return OutputTypeCode.Warn;
+    case "error":
+      return OutputTypeCode.Error;
+    case "info":
+      return OutputTypeCode.Info;
+    case "debug":
+      return OutputTypeCode.Debug;
+    case "table":
+      return OutputTypeCode.Table;
+    case "group":
+      return OutputTypeCode.Group;
+    case "groupCollapsed":
+      return OutputTypeCode.GroupCollapsed;
+    case "groupEnd":
+      return OutputTypeCode.GroupEnd;
+    case "system":
+      return OutputTypeCode.System;
+    default:
+      return OutputTypeCode.Custom;
+  }
+}
+
+function createMockOutputSource(initialRows: MockRowSpec[] = []) {
+  let rows = [...initialRows];
+  let generation = 0;
+  const [rowCount, setRowCount] = createSignal(rows.length);
+  const [version, setVersion] = createSignal(0);
+  const [pageReadyVersion, setPageReadyVersion] = createSignal(0);
+  const readRowSpy = vi.fn((index: number): OutputRowResult | undefined => {
+    const row = rows[index];
+    if (!row) {
+      return undefined;
+    }
+    if (row.status === "loading") {
+      return { id: row.id, status: "loading" };
+    }
+    return {
+      data: row.data,
+      id: row.id,
+      repeatCount: row.repeatCount ?? 1,
+      status: "ready",
+      timestamp: row.timestamp ?? row.id * 10,
+      type: row.type,
+    };
+  });
+
+  const source: OutputRowSource = {
+    getGeneration: () => generation,
+    getRowId: (index) => rows[index]?.id ?? -1,
+    getRowRepeatCount: (index) => rows[index]?.repeatCount ?? 0,
+    getRowTypeCode: (index) => {
+      const row = rows[index];
+      return row ? resolveMockTypeCode(row.type) : -1;
+    },
+    pageReadyVersion,
+    readRow: readRowSpy,
+    rowCount,
+    version,
+  };
+
+  function setRows(nextRows: MockRowSpec[]) {
+    rows = [...nextRows];
+    setRowCount(rows.length);
+    setVersion((prev) => prev + 1);
+    flush();
+  }
+
+  function clear() {
+    generation += 1;
+    rows = [];
+    setRowCount(0);
+    setVersion((prev) => prev + 1);
+    flush();
+  }
+
+  function bumpPageReady(nextRows?: MockRowSpec[]) {
+    if (nextRows) {
+      rows = [...nextRows];
+    }
+    setPageReadyVersion((prev) => prev + 1);
+    flush();
+  }
+
+  function bumpRepeatCount(index: number, repeatCount: number) {
+    const target = rows[index];
+    if (!target) {
+      return;
+    }
+    rows[index] = { ...target, repeatCount };
+    setVersion((prev) => prev + 1);
+    flush();
+  }
+
   return {
-    data,
-    id,
-    timestamp: id * 10,
-    type,
+    bumpPageReady,
+    bumpRepeatCount,
+    clear,
+    readRowSpy,
+    setRows,
+    source,
   };
 }
 
@@ -37,39 +155,102 @@ function createTokenFormatter(
   };
 }
 
-function setupProjection(
-  initialEntries: readonly OutputEntry[],
-  formatter?: OutputFormatter
-) {
-  const [entries, setEntries] =
-    createSignal<readonly OutputEntry[]>(initialEntries);
-  let dispose!: () => void;
-  const projection = createRoot((disposeRoot) => {
-    dispose = disposeRoot;
-    return createConsoleProjection({
-      entries,
-      formatter: formatter ? () => formatter : undefined,
-    });
-  });
+function expectReady(
+  item: ConsoleProjectionItem | undefined
+): ReadyConsoleItem {
+  if (item?.status !== "ready") {
+    throw new Error(`Expected ready item, got ${JSON.stringify(item)}`);
+  }
+  return item;
+}
 
-  return { dispose, projection, setEntries };
+function readAllVisible(projection: {
+  getVisibleItem: (index: number) => ConsoleProjectionItem | undefined;
+  visibleCount: () => number;
+}): ConsoleProjectionItem[] {
+  const result: ConsoleProjectionItem[] = [];
+  const count = projection.visibleCount();
+  for (let index = 0; index < count; index += 1) {
+    const item = projection.getVisibleItem(index);
+    if (item) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function waitForFrame(): Promise<void> {
+  return new Promise((resolveFrame) => {
+    requestAnimationFrame(() => resolveFrame());
+  });
 }
 
 describe("createConsoleProjection", () => {
-  it("formats entries with defaultFormat when no formatter is provided and bypasses formatter for system and string error entries", () => {
+  it("exports a 256-row default LRU cache capacity", () => {
+    expect(CONSOLE_PROJECTION_CACHE_CAPACITY).toBe(256);
+  });
+
+  it("maps flat rows in O(1) and decodes/formats only requested visible rows lazily", async () => {
     const formatSpy = vi.fn();
     const formatter = createTokenFormatter(formatSpy);
-    const initialEntries = [
-      makeEntry(0, "system", "Engine ready."),
-      makeEntry(1, "error", "ReferenceError: x is not defined"),
-      makeEntry(2, "error", [
-        { message: "Boom", name: "TypeError", type: "error" },
-      ]),
-      makeEntry(3, "log", [{ type: "number", value: 42 }]),
-    ];
+    const model = createOutputModel();
 
-    const custom = setupProjection(initialEntries, formatter);
-    const items = custom.projection.visibleItems();
+    for (let index = 0; index < 1000; index += 1) {
+      model.appendEntry("log", `row-${index}`);
+    }
+    await waitForFrame();
+    flush();
+
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: model,
+      });
+    });
+
+    expect(projection.visibleCount()).toBe(1000);
+    expect(formatSpy).not.toHaveBeenCalled();
+    expect(projection.getVisibleKey(750)).toBe(750);
+    expect(projection.getVisibleKey(-1)).toBe(-1);
+    expect(projection.getVisibleKey(1000)).toBe(-1);
+    expect(formatSpy).not.toHaveBeenCalled();
+
+    const item = expectReady(projection.getVisibleItem(750));
+    expect(item.id).toBe(750);
+    expect(item.depth).toBe(0);
+    expect(item.rendered).toEqual({ text: "row-750", variant: "log" });
+    expect(formatSpy).toHaveBeenCalledTimes(1);
+
+    dispose();
+    model.dispose();
+  });
+
+  it("bypasses formatter for system and string error entries and falls back to defaultFormat when no formatter is provided", () => {
+    const formatSpy = vi.fn();
+    const formatter = createTokenFormatter(formatSpy);
+    const { source } = createMockOutputSource([
+      { data: "Engine ready.", id: 0, type: "system" },
+      { data: "ReferenceError: x is not defined", id: 1, type: "error" },
+      {
+        data: [{ message: "Boom", name: "TypeError", type: "error" }],
+        id: 2,
+        type: "error",
+      },
+      { data: [{ type: "number", value: 42 }], id: 3, type: "log" },
+    ]);
+
+    let disposeCustom!: () => void;
+    const custom = createRoot((disposeRoot) => {
+      disposeCustom = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: source,
+      });
+    });
+
+    const items = readAllVisible(custom).map(expectReady);
     expect(items).toHaveLength(4);
     expect(items[0].rendered).toEqual({
       text: "Engine ready.",
@@ -88,267 +269,375 @@ describe("createConsoleProjection", () => {
       variant: "log",
     });
     expect(formatSpy).toHaveBeenCalledTimes(2);
-    custom.dispose();
+    disposeCustom();
 
-    const fallback = setupProjection(initialEntries);
-    expect(fallback.projection.visibleItems()[3].rendered).toEqual({
+    let disposeFallback!: () => void;
+    const fallback = createRoot((disposeRoot) => {
+      disposeFallback = disposeRoot;
+      return createConsoleProjection({ output: source });
+    });
+    expect(expectReady(fallback.getVisibleItem(3)).rendered).toEqual({
       text: "[object Object]",
       variant: "log",
     });
-    fallback.dispose();
+    disposeFallback();
   });
 
-  it("incrementally formats and flattens only appended entries without mutating prior arrays", () => {
+  it("caches formatted rows in a bounded LRU cache and refreshes recency on reads", () => {
     const formatSpy = vi.fn();
     const formatter = createTokenFormatter(formatSpy);
+    const { source } = createMockOutputSource([
+      { data: "zero", id: 0, type: "log" },
+      { data: "one", id: 1, type: "log" },
+      { data: "two", id: 2, type: "log" },
+      { data: "three", id: 3, type: "log" },
+    ]);
 
-    const entry0 = makeEntry(0, "group", [{ type: "string", value: "Batch" }]);
-    const entry1 = makeEntry(1, "log", "first");
-    const entry2 = makeEntry(2, "log", "second");
-    const entry3 = makeEntry(3, "groupEnd", undefined);
-    const entry4 = makeEntry(4, "log", "outside");
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        cacheCapacity: 3,
+        formatter: () => formatter,
+        output: source,
+      });
+    });
 
-    const { dispose, projection, setEntries } = setupProjection(
-      [entry0, entry1],
-      formatter
-    );
-
-    const firstItems = projection.visibleItems();
-    expect(firstItems).toHaveLength(2);
-    expect(firstItems[0].depth).toBe(0);
-    expect(firstItems[1].depth).toBe(1);
-    expect(formatSpy).toHaveBeenCalledTimes(2);
-
-    formatSpy.mockClear();
-    setEntries([entry0, entry1, entry2, entry3, entry4]);
-    flush();
-
-    const secondItems = projection.visibleItems();
-    // Previous array snapshot must remain untouched.
-    expect(firstItems).toHaveLength(2);
-    expect(secondItems).toHaveLength(4);
-    expect(secondItems[0]).toBe(firstItems[0]);
-    expect(secondItems[1]).toBe(firstItems[1]);
-    expect(secondItems[2].depth).toBe(1);
-    expect(secondItems[2].rendered.text).toBe("second");
-    expect(secondItems[3].depth).toBe(0);
-    expect(secondItems[3].rendered.text).toBe("outside");
-    // Only the 3 newly appended entries should be formatted.
+    const firstZero = expectReady(projection.getVisibleItem(0));
+    const firstOne = expectReady(projection.getVisibleItem(1));
+    expectReady(projection.getVisibleItem(2));
     expect(formatSpy).toHaveBeenCalledTimes(3);
 
-    dispose();
-  });
+    // Repeat read hits cache and refreshes row 0 as most recently used.
+    const cachedZero = expectReady(projection.getVisibleItem(0));
+    expect(cachedZero.rendered).toBe(firstZero.rendered);
+    expect(formatSpy).toHaveBeenCalledTimes(3);
 
-  it("omits incremental appends inside a collapsed group while updating stack on groupEnd", () => {
-    const formatter = createTokenFormatter();
+    // Adding row 3 evicts row 1 (least recently used), keeping row 0 cached.
+    expectReady(projection.getVisibleItem(3));
+    expect(formatSpy).toHaveBeenCalledTimes(4);
 
-    const group = makeEntry(0, "groupCollapsed", [
-      { type: "string", value: "Collapsed" },
-    ]);
-    const inside1 = makeEntry(1, "log", "hidden-1");
-    const inside2 = makeEntry(2, "log", "hidden-2");
-    const end = makeEntry(3, "groupEnd", undefined);
-    const after = makeEntry(4, "log", "visible-after");
-
-    const { dispose, projection, setEntries } = setupProjection(
-      [group, inside1],
-      formatter
+    expect(expectReady(projection.getVisibleItem(0)).rendered).toBe(
+      firstZero.rendered
     );
+    expect(formatSpy).toHaveBeenCalledTimes(4);
 
-    const beforeAppend = projection.visibleItems();
-    expect(beforeAppend).toHaveLength(1);
-    expect(beforeAppend[0].isCollapsed).toBe(true);
-
-    setEntries([group, inside1, inside2]);
-    flush();
-    expect(projection.visibleItems()).toBe(beforeAppend);
-
-    setEntries([group, inside1, inside2, end, after]);
-    flush();
-    const afterEnd = projection.visibleItems();
-    expect(afterEnd).toHaveLength(2);
-    expect(afterEnd[1].depth).toBe(0);
-    expect(afterEnd[1].rendered.text).toBe("visible-after");
+    const refetchedOne = expectReady(projection.getVisibleItem(1));
+    expect(refetchedOne.rendered).not.toBe(firstOne.rendered);
+    expect(formatSpy).toHaveBeenCalledTimes(5);
 
     dispose();
   });
 
-  it("handles buffer clear, tail truncation, and front truncation without leaking stale toggles", () => {
+  it("propagates live repeatCount updates without re-decoding or replacing cached rendered identity", () => {
     const formatSpy = vi.fn();
     const formatter = createTokenFormatter(formatSpy);
-
-    const groupA = makeEntry(0, "group", [{ type: "string", value: "A" }]);
-    const logA = makeEntry(1, "log", "inside-a");
-    const endA = makeEntry(2, "groupEnd", undefined);
-    const groupB = makeEntry(3, "group", [{ type: "string", value: "B" }]);
-    const logB = makeEntry(4, "log", "inside-b");
-
-    const { dispose, projection, setEntries } = setupProjection(
-      [groupA, logA, endA, groupB, logB],
-      formatter
-    );
-
-    expect(projection.visibleItems()).toHaveLength(4);
-    projection.toggleGroup(0);
-    flush();
-    expect(projection.visibleItems().map((item) => item.entry)).toEqual([
-      groupA,
-      groupB,
-      logB,
+    const mock = createMockOutputSource([
+      { data: "ping", id: 0, repeatCount: 1, type: "log" },
     ]);
 
-    // Front truncation drops groupA..endA; stale toggle on index 0 must not collapse groupB.
-    formatSpy.mockClear();
-    const logAfterB = makeEntry(5, "log", "after-b");
-    setEntries([groupB, logB, logAfterB]);
-    flush();
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: mock.source,
+      });
+    });
 
-    const afterFrontTrim = projection.visibleItems();
-    expect(afterFrontTrim.map((item) => item.entry)).toEqual([
-      groupB,
-      logB,
-      logAfterB,
-    ]);
-    expect(afterFrontTrim[0].isCollapsed).toBe(false);
-    expect(afterFrontTrim[1].depth).toBe(1);
-    // Surviving entries reuse formatted cache; only logAfterB is newly formatted.
+    const initial = expectReady(projection.getVisibleItem(0));
+    expect(initial.repeatCount).toBe(1);
+    expect(mock.readRowSpy).toHaveBeenCalledTimes(1);
     expect(formatSpy).toHaveBeenCalledTimes(1);
 
-    // Tail truncation reuses prefix without reformatting.
-    formatSpy.mockClear();
-    setEntries([groupB, logB]);
-    flush();
-    expect(projection.visibleItems()).toHaveLength(2);
-    expect(formatSpy).not.toHaveBeenCalled();
+    mock.bumpRepeatCount(0, 7);
 
-    // Clear produces empty output.
-    setEntries([]);
-    flush();
-    expect(projection.visibleItems()).toEqual([]);
+    const updated = expectReady(projection.getVisibleItem(0));
+    expect(updated.repeatCount).toBe(7);
+    expect(updated.rendered).toBe(initial.rendered);
+    expect(mock.readRowSpy).toHaveBeenCalledTimes(1);
+    expect(formatSpy).toHaveBeenCalledTimes(1);
 
     dispose();
   });
 
-  it("toggles groups, preserves sibling item identity, and restores defaults on reset", () => {
+  it("returns loading sentinels without caching them and resolves reactively on pageReadyVersion", () => {
     const formatter = createTokenFormatter();
+    const mock = createMockOutputSource([
+      { data: "cold", id: 0, status: "loading", type: "log" },
+    ]);
 
-    const group = makeEntry(0, "group", [{ type: "string", value: "Section" }]);
-    const child = makeEntry(1, "log", "child");
-    const end = makeEntry(2, "groupEnd", undefined);
-    const sibling = makeEntry(3, "log", "sibling");
+    const observed: Array<ConsoleProjectionItem | undefined> = [];
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      const created = createConsoleProjection({
+        formatter: () => formatter,
+        output: mock.source,
+      });
+      createEffect(
+        () => created.getVisibleItem(0),
+        (item) => {
+          observed.push(item);
+        }
+      );
+      return created;
+    });
 
-    const { dispose, projection } = setupProjection(
-      [group, child, end, sibling],
-      formatter
-    );
-
-    const initialItems = projection.visibleItems();
-    expect(initialItems).toHaveLength(3);
-    expect(initialItems[0].isCollapsed).toBe(false);
-    const [, , siblingItem] = initialItems;
-
-    projection.toggleGroup(0);
     flush();
-    const collapsedItems = projection.visibleItems();
-    expect(collapsedItems).toHaveLength(2);
-    expect(collapsedItems[0].isCollapsed).toBe(true);
-    expect(collapsedItems[1]).toBe(siblingItem);
+    expect(observed[0]).toEqual({ depth: 0, id: 0, status: "loading" });
+
+    mock.bumpPageReady([
+      { data: "warmed", id: 0, status: "ready", type: "log" },
+    ]);
+
+    const latest = expectReady(observed.at(-1));
+    expect(latest.rendered).toEqual({ text: "warmed", variant: "log" });
+    expect(expectReady(projection.getVisibleItem(0)).rendered).toEqual({
+      text: "warmed",
+      variant: "log",
+    });
+
+    dispose();
+  });
+
+  it("handles sparse groups, groupCollapsed, nested toggles, sibling identity, and reset", () => {
+    const formatter = createTokenFormatter();
+    const mock = createMockOutputSource([
+      { data: [{ type: "string", value: "Outer" }], id: 10, type: "group" },
+      { data: "outer-log", id: 11, type: "log" },
+      { data: [{ type: "string", value: "Inner" }], id: 12, type: "group" },
+      { data: "inner-log", id: 13, type: "log" },
+      { data: undefined, id: 14, type: "groupEnd" },
+      { data: undefined, id: 15, type: "groupEnd" },
+      {
+        data: [{ type: "string", value: "Collapsed" }],
+        id: 16,
+        type: "groupCollapsed",
+      },
+      { data: "secret", id: 17, type: "log" },
+      { data: undefined, id: 18, type: "groupEnd" },
+      { data: "top-log", id: 19, type: "log" },
+    ]);
+
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: mock.source,
+      });
+    });
+
+    const initial = readAllVisible(projection).map(expectReady);
+    expect(
+      initial.map((item) => [item.id, item.depth, item.isCollapsed])
+    ).toEqual([
+      [10, 0, false],
+      [11, 1, false],
+      [12, 1, false],
+      [13, 2, false],
+      [16, 0, true],
+      [19, 0, false],
+    ]);
+
+    const topLogRendered = initial[5].rendered;
+
+    // Collapse inner group.
+    projection.toggleGroup(12);
+    flush();
+    expect(readAllVisible(projection).map((item) => item.id)).toEqual([
+      10, 11, 12, 16, 19,
+    ]);
+
+    // Collapse outer group; inner hides too.
+    projection.toggleGroup(10);
+    flush();
+    expect(readAllVisible(projection).map((item) => item.id)).toEqual([
+      10, 16, 19,
+    ]);
+
+    // Expand outer group; inner stays collapsed.
+    projection.toggleGroup(10);
+    flush();
+    const afterOuterReopen = readAllVisible(projection).map(expectReady);
+    expect(afterOuterReopen.map((item) => item.id)).toEqual([
+      10, 11, 12, 16, 19,
+    ]);
+    expect(afterOuterReopen[2].isCollapsed).toBe(true);
+    expect(afterOuterReopen[4].rendered).toBe(topLogRendered);
+
+    // Expand groupCollapsed.
+    projection.toggleGroup(16);
+    flush();
+    expect(readAllVisible(projection).map((item) => item.id)).toEqual([
+      10, 11, 12, 16, 17, 19,
+    ]);
 
     // Unknown id is a safe no-op.
-    projection.toggleGroup(99);
+    projection.toggleGroup(999);
     flush();
-    expect(projection.visibleItems()).toHaveLength(2);
+    expect(projection.visibleCount()).toBe(6);
 
+    // Reset restores defaults.
     projection.reset();
     flush();
-    const resetItems = projection.visibleItems();
-    expect(resetItems).toHaveLength(3);
-    expect(resetItems[0].isCollapsed).toBe(false);
-    expect(resetItems[2]).toBe(siblingItem);
+    expect(
+      readAllVisible(projection)
+        .map(expectReady)
+        .map((item) => [item.id, item.isCollapsed])
+    ).toEqual([
+      [10, false],
+      [11, false],
+      [12, false],
+      [13, false],
+      [16, true],
+      [19, false],
+    ]);
 
     dispose();
   });
 
-  it("handles nested groups and preserves inner toggle state when outer group collapses and expands", () => {
+  it("tolerates orphaned groupEnd markers at depth 0 after front eviction and prevents leaked toggles", () => {
     const formatter = createTokenFormatter();
-
-    const outer = makeEntry(0, "group", [{ type: "string", value: "Outer" }]);
-    const outerLog = makeEntry(1, "log", "outer-log");
-    const inner = makeEntry(2, "group", [{ type: "string", value: "Inner" }]);
-    const innerLog = makeEntry(3, "log", "inner-log");
-    const innerEnd = makeEntry(4, "groupEnd", undefined);
-    const outerEnd = makeEntry(5, "groupEnd", undefined);
-    const topLog = makeEntry(6, "log", "top-log");
-
-    const { dispose, projection } = setupProjection(
-      [outer, outerLog, inner, innerLog, innerEnd, outerEnd, topLog],
-      formatter
-    );
-
-    expect(projection.visibleItems().map((item) => item.depth)).toEqual([
-      0, 1, 1, 2, 0,
+    const mock = createMockOutputSource([
+      { data: [{ type: "string", value: "A" }], id: 0, type: "group" },
+      { data: "inside-a", id: 1, type: "log" },
+      { data: undefined, id: 2, type: "groupEnd" },
+      { data: [{ type: "string", value: "B" }], id: 3, type: "group" },
+      { data: "inside-b", id: 4, type: "log" },
+      { data: undefined, id: 5, type: "groupEnd" },
     ]);
 
-    // Collapse inner group first.
-    projection.toggleGroup(2);
-    flush();
-    expect(projection.visibleItems().map((item) => item.entry)).toEqual([
-      outer,
-      outerLog,
-      inner,
-      topLog,
-    ]);
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: mock.source,
+      });
+    });
 
-    // Collapse outer group; inner and outerLog both hide.
     projection.toggleGroup(0);
     flush();
-    expect(projection.visibleItems().map((item) => item.entry)).toEqual([
-      outer,
-      topLog,
+    expect(readAllVisible(projection).map((item) => item.id)).toEqual([
+      0, 3, 4,
     ]);
 
-    // Re-expand outer group; inner remains collapsed.
-    projection.toggleGroup(0);
-    flush();
-    expect(projection.visibleItems().map((item) => item.entry)).toEqual([
-      outer,
-      outerLog,
-      inner,
-      topLog,
+    // Evict group A and its log, leaving orphaned groupEnd (id: 2) before group B.
+    mock.setRows([
+      { data: undefined, id: 2, type: "groupEnd" },
+      { data: [{ type: "string", value: "B" }], id: 3, type: "group" },
+      { data: "inside-b", id: 4, type: "log" },
+      { data: undefined, id: 5, type: "groupEnd" },
+      { data: "after-b", id: 6, type: "log" },
     ]);
-    expect(projection.visibleItems()[2].isCollapsed).toBe(true);
+
+    const afterEvict = readAllVisible(projection).map(expectReady);
+    expect(
+      afterEvict.map((item) => [item.id, item.depth, item.isCollapsed])
+    ).toEqual([
+      [3, 0, false],
+      [4, 1, false],
+      [6, 0, false],
+    ]);
 
     dispose();
   });
 
-  it("supports groupCollapsed initial state, expansion on toggle, and re-collapse on reset", () => {
+  it("omits incremental appends inside collapsed groups and appends outside after groupEnd", () => {
     const formatter = createTokenFormatter();
-
-    const collapsedGroup = makeEntry(0, "groupCollapsed", [
-      { type: "string", value: "Details" },
+    const mock = createMockOutputSource([
+      {
+        data: [{ type: "string", value: "Collapsed" }],
+        id: 0,
+        type: "groupCollapsed",
+      },
+      { data: "hidden-1", id: 1, type: "log" },
     ]);
-    const hiddenChild = makeEntry(1, "log", "secret");
-    const end = makeEntry(2, "groupEnd", undefined);
 
-    const { dispose, projection } = setupProjection(
-      [collapsedGroup, hiddenChild, end],
-      formatter
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter: () => formatter,
+        output: mock.source,
+      });
+    });
+
+    expect(projection.visibleCount()).toBe(1);
+
+    mock.setRows([
+      {
+        data: [{ type: "string", value: "Collapsed" }],
+        id: 0,
+        type: "groupCollapsed",
+      },
+      { data: "hidden-1", id: 1, type: "log" },
+      { data: "hidden-2", id: 2, type: "log" },
+    ]);
+    expect(projection.visibleCount()).toBe(1);
+
+    mock.setRows([
+      {
+        data: [{ type: "string", value: "Collapsed" }],
+        id: 0,
+        type: "groupCollapsed",
+      },
+      { data: "hidden-1", id: 1, type: "log" },
+      { data: "hidden-2", id: 2, type: "log" },
+      { data: undefined, id: 3, type: "groupEnd" },
+      { data: "visible-after", id: 4, type: "log" },
+    ]);
+    const items = readAllVisible(projection).map(expectReady);
+    expect(items.map((item) => [item.id, item.depth])).toEqual([
+      [0, 0],
+      [4, 0],
+    ]);
+
+    dispose();
+  });
+
+  it("invalidates LRU cache on arena clear + repopulate and when the formatter changes", () => {
+    const firstFormatter = createTokenFormatter();
+    const secondFormatter: OutputFormatter = {
+      format: (entry) => ({
+        text: `ALT:${String(entry.data)}`,
+        variant: entry.type as ConsoleVariant,
+      }),
+    };
+    const [formatter, setFormatter] =
+      createSignal<OutputFormatter>(firstFormatter);
+    const mock = createMockOutputSource([
+      { data: "old-zero", id: 0, type: "log" },
+    ]);
+
+    let dispose!: () => void;
+    const projection = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createConsoleProjection({
+        formatter,
+        output: mock.source,
+      });
+    });
+
+    expect(expectReady(projection.getVisibleItem(0)).rendered.text).toBe(
+      "old-zero"
     );
 
-    expect(projection.visibleItems()).toHaveLength(1);
-    expect(projection.visibleItems()[0].isCollapsed).toBe(true);
+    // Clear and repopulate with the same rowId = 0; generation bump prevents stale cache hit.
+    mock.clear();
+    mock.setRows([{ data: "new-zero", id: 0, type: "log" }]);
+    expect(expectReady(projection.getVisibleItem(0)).rendered.text).toBe(
+      "new-zero"
+    );
 
-    projection.toggleGroup(0);
+    // Swapping formatter invalidates cache.
+    setFormatter(secondFormatter);
     flush();
-    expect(projection.visibleItems()).toHaveLength(2);
-    expect(projection.visibleItems()[0].isCollapsed).toBe(false);
-    expect(projection.visibleItems()[1].depth).toBe(1);
-    expect(projection.visibleItems()[1].rendered.text).toBe("secret");
-
-    projection.reset();
-    flush();
-    expect(projection.visibleItems()).toHaveLength(1);
-    expect(projection.visibleItems()[0].isCollapsed).toBe(true);
+    expect(expectReady(projection.getVisibleItem(0)).rendered.text).toBe(
+      "ALT:new-zero"
+    );
 
     dispose();
   });

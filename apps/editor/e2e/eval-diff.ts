@@ -248,6 +248,55 @@ function evaluateTimingEntry(
   });
 }
 
+function formatBytes(bytes: number): string {
+  if (Math.abs(bytes) >= 1_000_000) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} kB`;
+}
+
+function evaluateBytesEntry(
+  metric: string,
+  baselineValue: number,
+  candidateValue: number,
+  evaluation: DiffEvaluation
+): void {
+  const absoluteDelta = candidateValue - baselineValue;
+  let status: DiffStatus = "OK";
+  if (candidateValue > baselineValue * 1.25 && absoluteDelta > 2_000_000) {
+    status = "REGRESS";
+    evaluation.failures.push(
+      `${metric}: bytes regressed ${formatBytes(baselineValue)} -> ${formatBytes(candidateValue)} (${formatPercent(baselineValue, candidateValue)})`
+    );
+  } else if (
+    candidateValue < baselineValue * 0.75 &&
+    baselineValue - candidateValue > 2_000_000
+  ) {
+    status = "IMPROVED";
+  }
+
+  evaluation.rows.push({
+    baseline: formatBytes(baselineValue),
+    candidate: formatBytes(candidateValue),
+    delta: `${absoluteDelta >= 0 ? "+" : ""}${formatBytes(absoluteDelta)} (${formatPercent(baselineValue, candidateValue)})`,
+    metric,
+    status,
+  });
+}
+
+function formatCandidateMetricValue(key: string, value: number): string {
+  if (key.endsWith("Bytes")) {
+    return formatBytes(value);
+  }
+  if (key.endsWith("LoafCount")) {
+    return String(value);
+  }
+  if (key === "cls") {
+    return value.toFixed(3);
+  }
+  return `${value.toFixed(1)} ms`;
+}
+
 function evaluateBrowserEntry(
   key: string,
   baseSummary: MetricSummary | undefined,
@@ -255,6 +304,16 @@ function evaluateBrowserEntry(
   out: DiffEvaluation
 ): void {
   const metric = `browser.${key}`;
+  if (!baseSummary && candSummary) {
+    out.rows.push({
+      baseline: "-",
+      candidate: formatCandidateMetricValue(key, candSummary.median),
+      delta: "new",
+      metric,
+      status: "NEW",
+    });
+    return;
+  }
   if (!(baseSummary && candSummary)) {
     out.rows.push({
       baseline: baseSummary ? String(baseSummary.median) : "-",
@@ -276,6 +335,11 @@ function evaluateBrowserEntry(
 
   if (key.endsWith("LoafCount")) {
     evaluateLoafEntry(metric, baseVal, candVal, out);
+    return;
+  }
+
+  if (key.endsWith("Bytes")) {
+    evaluateBytesEntry(metric, baseVal, candVal, out);
     return;
   }
 

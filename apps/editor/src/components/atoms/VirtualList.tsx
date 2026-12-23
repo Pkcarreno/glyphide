@@ -5,44 +5,86 @@ import {
   createMemo,
   createSignal,
   For,
-  merge,
   onSettled,
   untrack,
 } from "solid-js";
+import {
+  computeScrollMapping,
+  MAX_PHYSICAL_SCROLL_HEIGHT,
+  reanchorScaledScroll,
+  SparseHeightIndex,
+} from "../../helpers/virtual-list-layout.ts";
+
+const DIRECT_SCROLL_RECENCY_MS = 300;
 
 type ItemKey<T> = T | string | number;
 
-/**
- * Configuration props for the VirtualList component.
- *
- * Intent: Describes the item collection, rendering strategy, and dimensions required
- * for layout computation.
- *
- * Edge cases: If `items` is empty, it renders an empty container.
- *
- * Side effects: None.
- */
-interface VirtualListProps<T> {
-  /** CSS classes for the scroll container */
+interface VirtualListBaseProps<T> {
+  /** Keeps the viewport pinned to the bottom during streaming appends. */
+  autoTail?: boolean;
+  /** CSS classes for the scroll container. */
   class?: string;
-  /** Optional key resolver for stable item identity across reference changes */
-  getKey?: (item: T) => string | number;
-  /** Estimated height for unmeasured items */
+  /** Estimated height in pixels for unmeasured items. */
   itemHeight?: number;
-  /** The full array of items */
-  items: T[];
-  /** Number of items to render outside the visible window */
+  /** Number of items to render outside the visible window. */
   overscan?: number;
-  /** Render callback for each item */
+  /** Render callback for each visible item. */
   renderItem: (item: T, index: Accessor<number>) => JSX.Element;
 }
 
+interface VirtualListArrayProps<T> extends VirtualListBaseProps<T> {
+  count?: never;
+  getItem?: never;
+  /** Optional key resolver for stable item identity across reference changes. */
+  getKey?: (item: NoInfer<T>) => string | number;
+  /** Full array of items for legacy array-backed lists. */
+  items: readonly T[];
+}
+
+interface VirtualListIndexedProps<T> extends VirtualListBaseProps<T> {
+  /** Total item count in the indexed data source. */
+  count: number;
+  /** Lazy accessor returning the item at `index`. */
+  getItem: (index: number) => T;
+  /** Optional key resolver returning a stable row key at `index`. */
+  getKey?: (index: number) => string | number;
+  items?: never;
+}
+
+/**
+ * Configuration props for the `VirtualList` component.
+ * Supports either indexed lazy access (`count`, `getItem`, `getKey`) or a raw
+ * `items` array.
+ */
+type VirtualListProps<T> =
+  VirtualListIndexedProps<T> | VirtualListArrayProps<T>;
+
+interface RowElementMetadata<T> {
+  getIndex: Accessor<number>;
+  key: ItemKey<T>;
+}
+
 interface VirtualRowProps<T> {
-  elementToKeyMap: WeakMap<Element, ItemKey<T>>;
-  itemHeights: Map<ItemKey<T>, number>;
+  elementMetadataMap: WeakMap<Element, RowElementMetadata<T>>;
+  index: Accessor<number>;
   itemKey: ItemKey<T>;
   observer?: ResizeObserver;
   offset: number;
+}
+
+function areKeyArraysEqual<T>(
+  previous: readonly ItemKey<T>[],
+  next: readonly ItemKey<T>[]
+): boolean {
+  if (previous.length !== next.length) {
+    return false;
+  }
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index] !== next[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function VirtualRow<T>(props: FlowProps<VirtualRowProps<T>>) {
@@ -50,15 +92,14 @@ function VirtualRow<T>(props: FlowProps<VirtualRowProps<T>>) {
 
   onSettled(() => {
     if (element) {
-      props.elementToKeyMap.set(element, props.itemKey);
-      const height = element.offsetHeight;
-      if (height > 0 && props.itemHeights.get(props.itemKey) !== height) {
-        props.itemHeights.set(props.itemKey, height);
-      }
+      props.elementMetadataMap.set(element, {
+        getIndex: props.index,
+        key: props.itemKey,
+      });
     }
     return () => {
       if (element) {
-        props.elementToKeyMap.delete(element);
+        props.elementMetadataMap.delete(element);
       }
     };
   });
@@ -93,201 +134,556 @@ function VirtualRow<T>(props: FlowProps<VirtualRowProps<T>>) {
 }
 
 /**
- * A highly optimized, dependency-free Virtual List for dynamic height items.
- * Uses Prefix Sums for O(N) layout calculations and Binary Search for O(log N) scroll positioning.
+ * Dependency-free virtual list with O(1) appends via a sparse index of
+ * measured height deltas, O(log M) scroll lookup (where M is the number of
+ * rows whose height differs from `itemHeight`), scroll scaling capped at
+ * 10,000,000 px, and optional sticky `autoTail`.
  */
 export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
-  const props = merge({ class: "", itemHeight: 24, overscan: 10 }, rawProps);
   let scrollContainerElement: HTMLDivElement | undefined;
   const [scrollTop, setScrollTop] = createSignal(0);
+  const [scrollOffset, setScrollOffset] = createSignal(0);
+  const [isScrollAnchored, setIsScrollAnchored] = createSignal(false);
   const [clientHeight, setClientHeight] = createSignal(0);
-
-  // Mutable map for ultra-fast, reference-stable height caching.
-  // We use a version signal to tell Solid when it needs to recalculate layout.
-  const itemHeights = new Map<ItemKey<T>, number>();
   const [itemHeightsVersion, setItemHeightsVersion] = createSignal(0);
-
-  const resolveKey = (item: T): ItemKey<T> =>
-    props.getKey ? props.getKey(item) : item;
-
-  const computedLayout = createMemo(() => {
-    itemHeightsVersion(); // Recompute when item heights change
-    const { items } = props;
-
-    if (items.length === 0) {
-      itemHeights.clear();
-    }
-
-    const defaultSize = props.itemHeight;
-    const itemVerticalOffsets = new Float64Array(items.length);
-    const activeKeys =
-      itemHeights.size > 0 && items.length > 0
-        ? new Set<ItemKey<T>>()
-        : undefined;
-    let totalScrollHeight = 0;
-
-    for (let i = 0; i < items.length; i += 1) {
-      itemVerticalOffsets[i] = totalScrollHeight;
-      const key = resolveKey(items[i]);
-      activeKeys?.add(key);
-      const cachedHeight = itemHeights.get(key);
-      totalScrollHeight +=
-        cachedHeight !== undefined && cachedHeight > 0
-          ? cachedHeight
-          : defaultSize;
-    }
-
-    if (activeKeys) {
-      for (const cachedKey of itemHeights.keys()) {
-        if (!activeKeys.has(cachedKey)) {
-          itemHeights.delete(cachedKey);
-        }
-      }
-    }
-
-    return { itemVerticalOffsets, totalScrollHeight };
-  });
-
-  // Binary search to find the first item index that is visible at the current scrollTop
-  function findStartIndex(
-    itemVerticalOffsets: Float64Array,
-    currentScrollTop: number
-  ) {
-    let low = 0;
-    let high = itemVerticalOffsets.length - 1;
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      if (itemVerticalOffsets[mid] < currentScrollTop) {
-        low = mid + 1;
-      } else if (itemVerticalOffsets[mid] > currentScrollTop) {
-        high = mid - 1;
-      } else {
-        return mid;
-      }
-    }
-    return low > 0 ? low - 1 : 0;
-  }
-
-  const visibleRange = createMemo(() => {
-    const { itemVerticalOffsets } = computedLayout();
-    const currentScrollTop = scrollTop();
-    const viewportHeight = clientHeight();
-    const totalItemsCount = props.items.length;
-
-    if (totalItemsCount === 0) {
-      return { end: 0, start: 0 };
-    }
-
-    const start = findStartIndex(itemVerticalOffsets, currentScrollTop);
-    let end = start;
-
-    while (
-      end < totalItemsCount &&
-      itemVerticalOffsets[end] < currentScrollTop + viewportHeight
-    ) {
-      end += 1;
-    }
-
-    return {
-      end: Math.min(totalItemsCount, end + props.overscan),
-      start: Math.max(0, start - props.overscan),
-    };
-  });
-
-  const elementToKeyMap = new WeakMap<Element, ItemKey<T>>();
+  const [isPinnedToBottom, setIsPinnedToBottom] = createSignal(true);
   const [itemHeightObserver, setItemHeightObserver] =
     createSignal<ResizeObserver>();
 
-  onSettled(() => {
-    if (!scrollContainerElement) {
+  const heightIndex = new SparseHeightIndex<ItemKey<T>>();
+  const elementMetadataMap = new WeakMap<Element, RowElementMetadata<T>>();
+
+  let lastScrollTop = 0;
+  let lastMaxPhysicalScrollTop = 0;
+  let programmaticScrollTarget: number | null = null;
+  let autoTailFrameId: number | null = null;
+  let lastDirectScrollTimestamp = 0;
+  let isDraggingScrollbar = false;
+  let lastTouchY: number | null = null;
+
+  const isIndexed = () => typeof rawProps.count === "number";
+  const defaultItemHeight = () => rawProps.itemHeight ?? 24;
+  const overscan = () => rawProps.overscan ?? 10;
+  const isAutoTail = () => rawProps.autoTail ?? false;
+  const containerClass = () => rawProps.class ?? "";
+
+  const totalCount = () => {
+    if (isIndexed()) {
+      return rawProps.count ?? 0;
+    }
+    return rawProps.items?.length ?? 0;
+  };
+
+  function getKeyAt(index: number): ItemKey<T> {
+    if (isIndexed()) {
+      const keyResolver = rawProps.getKey as
+        | ((rowIndex: number) => string | number)
+        | undefined;
+      return keyResolver ? keyResolver(index) : index;
+    }
+    const item = rawProps.items?.[index] as T;
+    const keyResolver = rawProps.getKey as
+      | ((value: T) => string | number)
+      | undefined;
+    return keyResolver ? keyResolver(item) : item;
+  }
+
+  function getItemAt(index: number): T {
+    if (isIndexed()) {
+      return (rawProps.getItem as (rowIndex: number) => T)(index);
+    }
+    return rawProps.items?.[index] as T;
+  }
+
+  const layoutState = createMemo(() => {
+    const version = itemHeightsVersion();
+    const count = totalCount();
+    const rowDefaultHeight = defaultItemHeight();
+
+    heightIndex.reconcile(count, getKeyAt, rowDefaultHeight);
+    const totalLogicalHeight = heightIndex.getTotalLogicalHeight(
+      count,
+      rowDefaultHeight
+    );
+
+    return { count, rowDefaultHeight, totalLogicalHeight, version };
+  });
+
+  const scrollMapping = createMemo(() => {
+    const { totalLogicalHeight } = layoutState();
+    const viewportHeight = clientHeight();
+    if (isAutoTail() && isPinnedToBottom()) {
+      const effectivePhysicalScrollTop = Math.max(
+        0,
+        Math.min(totalLogicalHeight, MAX_PHYSICAL_SCROLL_HEIGHT) -
+          viewportHeight
+      );
+      return computeScrollMapping(
+        totalLogicalHeight,
+        viewportHeight,
+        effectivePhysicalScrollTop
+      );
+    }
+    return computeScrollMapping(
+      totalLogicalHeight,
+      viewportHeight,
+      scrollTop(),
+      isScrollAnchored() ? scrollOffset() : undefined
+    );
+  });
+
+  const physicalScrollHeight = () => scrollMapping().physicalScrollHeight;
+  const logicalScrollOffset = createMemo(() => scrollMapping().scrollOffset);
+
+  const visibleRange = createMemo(() => {
+    const { count, rowDefaultHeight } = layoutState();
+    const { logicalScrollTop } = scrollMapping();
+    return heightIndex.findVisibleRange(
+      count,
+      logicalScrollTop,
+      clientHeight(),
+      rowDefaultHeight,
+      overscan()
+    );
+  });
+
+  const visibleKeys = createMemo(
+    () => {
+      const { start, end } = visibleRange();
+      layoutState();
+      const keys: ItemKey<T>[] = [];
+      for (let index = start; index < end; index += 1) {
+        keys.push(getKeyAt(index));
+      }
+      return keys;
+    },
+    { equals: areKeyArraysEqual }
+  );
+
+  function cancelAutoTailFrame(): void {
+    if (autoTailFrameId !== null) {
+      cancelAnimationFrame(autoTailFrameId);
+      autoTailFrameId = null;
+    }
+  }
+
+  function scheduleAutoTailScroll(): void {
+    if (autoTailFrameId !== null) {
+      return;
+    }
+    autoTailFrameId = requestAnimationFrame(() => {
+      autoTailFrameId = null;
+      if (
+        !(scrollContainerElement && isAutoTail() && untrack(isPinnedToBottom))
+      ) {
+        return;
+      }
+      const targetTop = Math.max(
+        0,
+        untrack(physicalScrollHeight) - untrack(clientHeight)
+      );
+      // Skip redundant DOM writes at the ceiling so compositor scroll animations are not aborted.
+      if (Math.abs(scrollContainerElement.scrollTop - targetTop) <= 0.5) {
+        lastScrollTop = scrollContainerElement.scrollTop;
+        lastMaxPhysicalScrollTop = targetTop;
+        if (Math.abs(untrack(scrollTop) - targetTop) > 0.5) {
+          setScrollTop(targetTop);
+        }
+        return;
+      }
+      programmaticScrollTarget = targetTop;
+      lastScrollTop = targetTop;
+      lastMaxPhysicalScrollTop = targetTop;
+      scrollContainerElement.scrollTop = targetTop;
+      setScrollTop(targetTop);
+    });
+  }
+
+  function anchorCurrentOffset(): void {
+    if (!untrack(isScrollAnchored)) {
+      setScrollOffset(untrack(logicalScrollOffset));
+      setIsScrollAnchored(true);
+    }
+  }
+
+  function detachAutoTailNow(): void {
+    if (!untrack(isPinnedToBottom)) {
+      return;
+    }
+    setScrollOffset(untrack(logicalScrollOffset));
+    setIsScrollAnchored(true);
+    setIsPinnedToBottom(false);
+    cancelAutoTailFrame();
+    programmaticScrollTarget = null;
+  }
+
+  function bumpHeightsVersion(): void {
+    setItemHeightsVersion((version) => version + 1);
+  }
+
+  createEffect(
+    () => ({
+      autoTail: isAutoTail(),
+      clientHeight: clientHeight(),
+      count: totalCount(),
+      physicalHeight: physicalScrollHeight(),
+    }),
+    (state) => {
+      if (!scrollContainerElement) {
+        return;
+      }
+
+      if (state.count === 0) {
+        cancelAutoTailFrame();
+        programmaticScrollTarget = null;
+        lastScrollTop = 0;
+        lastMaxPhysicalScrollTop = 0;
+        setScrollOffset(0);
+        setIsScrollAnchored(false);
+        setIsPinnedToBottom(true);
+        scrollContainerElement.scrollTop = 0;
+        setScrollTop(0);
+        return;
+      }
+
+      if (state.autoTail && untrack(isPinnedToBottom)) {
+        scheduleAutoTailScroll();
+      }
+    }
+  );
+
+  function updateAutoTailPinState(
+    nextScrollTop: number,
+    currentMax: number,
+    nextLogicalScrollTop: number,
+    maxLogicalScrollTop: number
+  ): void {
+    if (
+      programmaticScrollTarget !== null &&
+      Math.abs(nextScrollTop - programmaticScrollTarget) <= 1
+    ) {
+      programmaticScrollTarget = null;
       return;
     }
 
-    // ResizeObserver tracks dynamic changes in item heights
+    programmaticScrollTarget = null;
+    // Keep autoTail pinned when the browser clamps scrollTop downward after eviction shrinks the spacer.
+    const isShrinkClampedAtBottom =
+      untrack(isPinnedToBottom) &&
+      currentMax < lastMaxPhysicalScrollTop &&
+      currentMax - nextScrollTop <= 1;
+
+    if (nextScrollTop < lastScrollTop && !isShrinkClampedAtBottom) {
+      detachAutoTailNow();
+      return;
+    }
+
+    // Require explicit downward scroll to re-pin so gentle upward scrolls near the bottom do not snap back.
+    if (
+      nextScrollTop > lastScrollTop &&
+      maxLogicalScrollTop - nextLogicalScrollTop <= untrack(defaultItemHeight)
+    ) {
+      setIsScrollAnchored(false);
+      setIsPinnedToBottom(true);
+    }
+  }
+
+  function resolveScaledScrollState(
+    nextScrollTop: number,
+    isDirectViewportScroll: boolean
+  ): {
+    effectiveScrollTop: number;
+    nextLogicalScrollTop: number;
+    didReanchor: boolean;
+  } {
+    const mappingBefore = untrack(scrollMapping);
+    if (!mappingBefore.isScaled) {
+      return {
+        didReanchor: false,
+        effectiveScrollTop: nextScrollTop,
+        nextLogicalScrollTop: nextScrollTop,
+      };
+    }
+
+    if (!isDirectViewportScroll) {
+      setIsScrollAnchored(false);
+      const nextMapping = computeScrollMapping(
+        untrack(layoutState).totalLogicalHeight,
+        untrack(clientHeight),
+        nextScrollTop
+      );
+      return {
+        didReanchor: false,
+        effectiveScrollTop: nextScrollTop,
+        nextLogicalScrollTop: nextMapping.logicalScrollTop,
+      };
+    }
+
+    const currentOffset = untrack(isScrollAnchored)
+      ? untrack(scrollOffset)
+      : mappingBefore.scrollOffset;
+    let direction: "down" | "up" | null = null;
+    if (nextScrollTop < lastScrollTop) {
+      direction = "up";
+    } else if (nextScrollTop > lastScrollTop) {
+      direction = "down";
+    }
+
+    const reanchored = direction
+      ? reanchorScaledScroll(
+          nextScrollTop,
+          currentOffset,
+          mappingBefore.maxPhysicalScrollTop,
+          mappingBefore.maxLogicalScrollTop,
+          direction
+        )
+      : null;
+
+    if (reanchored && scrollContainerElement) {
+      setScrollOffset(reanchored.scrollOffset);
+      setIsScrollAnchored(true);
+      programmaticScrollTarget = reanchored.physicalScrollTop;
+      scrollContainerElement.scrollTop = reanchored.physicalScrollTop;
+      return {
+        didReanchor: true,
+        effectiveScrollTop: reanchored.physicalScrollTop,
+        nextLogicalScrollTop: Math.min(
+          mappingBefore.maxLogicalScrollTop,
+          Math.max(0, reanchored.physicalScrollTop + reanchored.scrollOffset)
+        ),
+      };
+    }
+
+    setScrollOffset(currentOffset);
+    setIsScrollAnchored(true);
+    return {
+      didReanchor: false,
+      effectiveScrollTop: nextScrollTop,
+      nextLogicalScrollTop: Math.min(
+        mappingBefore.maxLogicalScrollTop,
+        Math.max(0, nextScrollTop + currentOffset)
+      ),
+    };
+  }
+
+  onSettled(() => {
+    const container = scrollContainerElement;
+    if (!container) {
+      return;
+    }
+
     const observer = new ResizeObserver((entries) => {
       let hasHeightChanged = false;
+      const rowDefaultHeight = untrack(defaultItemHeight);
       for (const entry of entries) {
-        const key = elementToKeyMap.get(entry.target);
-        if (key !== undefined) {
+        const metadata = elementMetadataMap.get(entry.target);
+        if (metadata !== undefined) {
           const height =
             entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
-          if (itemHeights.get(key) !== height) {
-            itemHeights.set(key, height);
+          if (
+            heightIndex.recordHeight(
+              metadata.key,
+              untrack(metadata.getIndex),
+              height,
+              rowDefaultHeight
+            )
+          ) {
             hasHeightChanged = true;
           }
         }
       }
       if (hasHeightChanged) {
-        setItemHeightsVersion((version) => version + 1);
+        bumpHeightsVersion();
       }
     });
     setItemHeightObserver(observer);
 
-    const handleScroll = () => {
-      if (scrollContainerElement) {
-        setScrollTop(scrollContainerElement.scrollTop);
+    const handleWheel = (event: WheelEvent) => {
+      lastDirectScrollTimestamp = performance.now();
+      isDraggingScrollbar = false;
+      if (event.deltaY !== 0) {
+        anchorCurrentOffset();
       }
+      if (isAutoTail() && event.deltaY < 0) {
+        detachAutoTailNow();
+      }
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      lastTouchY = event.touches[0]?.clientY ?? null;
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      const currentTouchY = event.touches[0]?.clientY;
+      if (currentTouchY === undefined || lastTouchY === null) {
+        lastTouchY = currentTouchY ?? null;
+        return;
+      }
+      const delta = currentTouchY - lastTouchY;
+      lastTouchY = currentTouchY;
+      if (delta === 0) {
+        return;
+      }
+      lastDirectScrollTimestamp = performance.now();
+      isDraggingScrollbar = false;
+      anchorCurrentOffset();
+      // Dragging finger downward scrolls content upward.
+      if (isAutoTail() && delta > 0) {
+        detachAutoTailNow();
+      }
+    };
+
+    const markDirectScroll = (shouldDetach: boolean) => {
+      lastDirectScrollTimestamp = performance.now();
+      isDraggingScrollbar = false;
+      anchorCurrentOffset();
+      if (shouldDetach && isAutoTail()) {
+        detachAutoTailNow();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      switch (event.key) {
+        case "ArrowUp":
+        case "PageUp":
+          markDirectScroll(true);
+          break;
+        case "ArrowDown":
+        case "PageDown":
+          markDirectScroll(false);
+          break;
+        case "Home":
+          lastDirectScrollTimestamp = 0;
+          isDraggingScrollbar = false;
+          setIsScrollAnchored(false);
+          if (isAutoTail()) {
+            detachAutoTailNow();
+          }
+          break;
+        case "End":
+          lastDirectScrollTimestamp = 0;
+          isDraggingScrollbar = false;
+          setIsScrollAnchored(false);
+          break;
+        default:
+          break;
+      }
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target === container) {
+        isDraggingScrollbar = true;
+        lastDirectScrollTimestamp = 0;
+        setIsScrollAnchored(false);
+      }
+    };
+
+    const handlePointerEnd = () => {
+      isDraggingScrollbar = false;
+    };
+
+    const handleScroll = () => {
+      const nextScrollTop = container.scrollTop;
+      const mappingBefore = untrack(scrollMapping);
+      const currentMax = mappingBefore.maxPhysicalScrollTop;
+      const isDirectViewportScroll =
+        !isDraggingScrollbar &&
+        performance.now() - lastDirectScrollTimestamp <
+          DIRECT_SCROLL_RECENCY_MS;
+
+      const resolved = resolveScaledScrollState(
+        nextScrollTop,
+        isDirectViewportScroll
+      );
+
+      if (isAutoTail() && !resolved.didReanchor) {
+        updateAutoTailPinState(
+          nextScrollTop,
+          currentMax,
+          resolved.nextLogicalScrollTop,
+          mappingBefore.maxLogicalScrollTop
+        );
+      }
+
+      lastScrollTop = resolved.effectiveScrollTop;
+      lastMaxPhysicalScrollTop = currentMax;
+      setScrollTop(resolved.effectiveScrollTop);
     };
 
     const handleResize = () => {
-      if (scrollContainerElement) {
-        setClientHeight(scrollContainerElement.clientHeight);
-      }
+      setClientHeight(container.clientHeight);
     };
 
-    scrollContainerElement.addEventListener("scroll", handleScroll, {
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    container.addEventListener("wheel", handleWheel, { passive: true });
+    container.addEventListener("touchstart", handleTouchStart, {
       passive: true,
     });
+    container.addEventListener("touchmove", handleTouchMove, { passive: true });
+    container.addEventListener("keydown", handleKeyDown);
+    container.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
 
-    // Initial measure
     handleResize();
 
-    // Observe container resizes
     const containerResizeObserver = new ResizeObserver(handleResize);
-    containerResizeObserver.observe(scrollContainerElement);
+    containerResizeObserver.observe(container);
 
     return () => {
-      scrollContainerElement?.removeEventListener("scroll", handleScroll);
+      cancelAutoTailFrame();
+      container.removeEventListener("scroll", handleScroll);
+      container.removeEventListener("wheel", handleWheel);
+      container.removeEventListener("touchstart", handleTouchStart);
+      container.removeEventListener("touchmove", handleTouchMove);
+      container.removeEventListener("keydown", handleKeyDown);
+      container.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
       containerResizeObserver.disconnect();
       observer.disconnect();
     };
   });
 
-  // Return the raw slice to maintain referential stability for Solid's <For>
-  const visibleItems = createMemo(() => {
-    const { start, end } = visibleRange();
-    return props.items.slice(start, end);
-  });
-
   return (
     <div
-      class={`relative overflow-x-hidden overflow-y-auto ${props.class}`}
+      class={`relative overflow-x-hidden overflow-y-auto ${containerClass()}`}
       ref={(containerElement) => {
         scrollContainerElement = containerElement;
       }}
     >
       <div
         class="relative w-full"
-        style={{ height: `${computedLayout().totalScrollHeight}px` }}
+        style={{ height: `${physicalScrollHeight()}px` }}
       >
-        <For each={visibleItems()} keyed={resolveKey}>
-          {(item, reactiveVisibleIndex) => {
-            const absoluteItemIndex = () =>
-              visibleRange().start + reactiveVisibleIndex();
+        <For each={visibleKeys()}>
+          {(itemKey, reactiveVisibleIndex) => {
+            const absoluteItemIndex = createMemo(
+              () => visibleRange().start + reactiveVisibleIndex()
+            );
             // Read once on mount so object replacement with the same key preserves row state.
-            const initialItem = untrack(item);
+            const initialItem = untrack(() =>
+              getItemAt(untrack(absoluteItemIndex))
+            );
+            const rowOffset = () => {
+              const { rowDefaultHeight } = layoutState();
+              return (
+                heightIndex.getLogicalOffset(
+                  absoluteItemIndex(),
+                  rowDefaultHeight
+                ) - logicalScrollOffset()
+              );
+            };
 
             return (
               <VirtualRow
-                elementToKeyMap={elementToKeyMap}
-                itemHeights={itemHeights}
-                itemKey={resolveKey(initialItem)}
+                elementMetadataMap={elementMetadataMap}
+                index={absoluteItemIndex}
+                itemKey={itemKey}
                 observer={itemHeightObserver()}
-                offset={
-                  computedLayout().itemVerticalOffsets[absoluteItemIndex()] ?? 0
-                }
+                offset={rowOffset()}
               >
-                {props.renderItem(initialItem, absoluteItemIndex)}
+                {rawProps.renderItem(initialItem, absoluteItemIndex)}
               </VirtualRow>
             );
           }}

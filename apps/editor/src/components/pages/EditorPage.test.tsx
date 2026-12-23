@@ -74,12 +74,20 @@ vi.mock("../../core/context", () => ({
     output: {
       clearEntries: vi.fn(),
       entries: () => [],
+      getGeneration: () => 0,
+      getRowId: () => -1,
+      getRowRepeatCount: () => 0,
+      getRowTypeCode: () => -1,
+      pageReadyVersion: () => 0,
+      readRow: () => undefined,
+      rowCount: () => 0,
       stats: () => ({
         evictedEntries: 0,
         maxMemoryBytes: 64 * 1024 * 1024,
         retainedEntries: 0,
         usedBytes: 0,
       }),
+      version: () => 0,
     },
     overlays: {
       close: closeOverlayMock,

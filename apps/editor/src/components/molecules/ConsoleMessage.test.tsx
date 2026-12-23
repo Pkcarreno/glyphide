@@ -130,4 +130,17 @@ describe("ConsoleMessage", () => {
     expect(queryByText("Fallback text")).toBeNull();
     expect(getByText("Resolved child")).toBeDefined();
   });
+
+  it("renders a repeat badge when repeatCount is greater than 1 and omits it otherwise", () => {
+    const { queryByText, getByText } = render(() => (
+      <>
+        <ConsoleMessage message="once" repeatCount={1} />
+        <ConsoleMessage message="many" repeatCount={5} />
+      </>
+    ));
+
+    expect(queryByText("(×1)")).toBeNull();
+    expect(getByText("(×5)")).toBeDefined();
+    expect(getByText("Repeated 5 times")).toBeDefined();
+  });
 });

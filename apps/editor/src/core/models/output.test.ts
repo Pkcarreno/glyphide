@@ -744,6 +744,7 @@ describe("OutputModel (paged binary arena)", () => {
 
   it("keeps lazy entries() references stable for unchanged rows and resets cleanly on clearEntries", async () => {
     const model = createOutputModel();
+    expect(model.getGeneration()).toBe(0);
     model.appendEntry("log", "first");
     await waitFor(() => {
       expect(model.entries()).toHaveLength(1);
@@ -758,6 +759,7 @@ describe("OutputModel (paged binary arena)", () => {
 
     model.clearEntries();
     flush();
+    expect(model.getGeneration()).toBe(1);
     expect(model.entries()).toEqual([]);
     expect(model.rowCount()).toBe(0);
     expect(model.stats().usedBytes).toBe(0);
@@ -771,5 +773,6 @@ describe("OutputModel (paged binary arena)", () => {
     });
 
     model.dispose();
+    expect(model.getGeneration()).toBe(2);
   });
 });

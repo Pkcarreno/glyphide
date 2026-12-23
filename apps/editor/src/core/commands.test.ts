@@ -59,6 +59,7 @@ describe("createEditorCommands", () => {
       clearEntries: vi.fn(),
       dispose: vi.fn(),
       entries: vi.fn(() => []),
+      getGeneration: vi.fn(() => 0),
       getRowId: vi.fn(() => -1),
       getRowRepeatCount: vi.fn(() => 0),
       getRowTypeCode: vi.fn(() => -1),

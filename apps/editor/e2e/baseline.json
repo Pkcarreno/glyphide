@@ -8,81 +8,117 @@
     },
     "floodLoafCount": {
       "iqr": 0,
-      "median": 2,
-      "p95": 2.8,
-      "samples": [2, 3, 2, 2, 2]
+      "median": 1,
+      "p95": 1,
+      "samples": [0, 1, 1, 1, 1]
     },
     "lcpMs": {
-      "iqr": 8,
-      "median": 596,
-      "p95": 600,
-      "samples": [592, 588, 596, 600, 600]
+      "iqr": 4,
+      "median": 428,
+      "p95": 434.4,
+      "samples": [424, 428, 424, 436, 428]
     },
     "micropythonColdInitMs": {
-      "iqr": 1,
-      "median": 55.6,
-      "p95": 60.26,
-      "samples": [53.8, 55.6, 55.1, 56.1, 61.3]
+      "iqr": 3.6,
+      "median": 45,
+      "p95": 48.54,
+      "samples": [43.1, 46.7, 45, 49, 42.9]
     },
     "micropythonResetMs": {
-      "iqr": 0.7,
-      "median": 17.3,
-      "p95": 17.5,
-      "samples": [17.5, 16.4, 17.5, 17.3, 16.8]
+      "iqr": 0.1,
+      "median": 16.8,
+      "p95": 18.08,
+      "samples": [16.4, 18.4, 16.8, 16.8, 16.7]
     },
     "micropythonRunMs": {
-      "iqr": 0.8,
+      "iqr": 0.4,
       "median": 2.3,
-      "p95": 3.38,
-      "samples": [2.9, 1.2, 2.3, 2.1, 3.5]
+      "p95": 2.6,
+      "samples": [2.3, 2.6, 2.1, 2.6, 2.2]
     },
     "outputFlushMaxMs": {
-      "iqr": 0.1,
-      "median": 0.7,
-      "p95": 0.8,
-      "samples": [0.7, 0.4, 0.7, 0.8, 0.8]
+      "iqr": 0,
+      "median": 0,
+      "p95": 0,
+      "samples": [0, 0, 0, 0, 0]
     },
     "quickjsColdInitMs": {
-      "iqr": 2.9,
-      "median": 229.8,
-      "p95": 232.82,
-      "samples": [229.6, 222.4, 232.9, 232.5, 229.8]
+      "iqr": 12.5,
+      "median": 176.3,
+      "p95": 182.52,
+      "samples": [176.3, 183.9, 164.5, 177, 163.8]
     },
     "quickjsInterruptRecoverMs": {
-      "iqr": 0.5,
-      "median": 61.4,
-      "p95": 64.22,
-      "samples": [60.1, 61, 61.4, 64.9, 61.5]
+      "iqr": 1,
+      "median": 50.6,
+      "p95": 51.42,
+      "samples": [51.6, 49.7, 49.7, 50.6, 50.7]
     },
     "quickjsLoadFactoryMs": {
       "iqr": 0.1,
-      "median": 0.1,
-      "p95": 0.26,
-      "samples": [0, 0.1, 0.3, 0, 0.1]
+      "median": 0,
+      "p95": 0.1,
+      "samples": [0, 0, 0.1, 0, 0.1]
     },
     "quickjsResetMs": {
-      "iqr": 1.7,
-      "median": 19.4,
-      "p95": 21.12,
-      "samples": [18.7, 18.5, 21.3, 20.4, 19.4]
+      "iqr": 0.1,
+      "median": 15.5,
+      "p95": 16,
+      "samples": [14.4, 16.1, 15.5, 15.5, 15.6]
     },
     "quickjsRunMs": {
-      "iqr": 2,
-      "median": 7.2,
-      "p95": 9.66,
-      "samples": [9.8, 9.1, 7.1, 5.1, 7.2]
+      "iqr": 2.7,
+      "median": 9.5,
+      "p95": 11.9,
+      "samples": [9.2, 11.9, 8.5, 11.9, 9.5]
+    },
+    "stress50kHeapDeltaBytes": {
+      "iqr": 8472,
+      "median": 822412,
+      "p95": 826052,
+      "samples": [822412, 825492, 817020, 826192, 803076]
+    },
+    "stress50kLoafCount": {
+      "iqr": 0,
+      "median": 2,
+      "p95": 2.8,
+      "samples": [2, 2, 2, 3, 2]
+    },
+    "stress50kRunMs": {
+      "iqr": 3.2,
+      "median": 395.8,
+      "p95": 405.88,
+      "samples": [408.3, 393, 396.2, 395.8, 374.4]
+    },
+    "stressFibInterruptMs": {
+      "iqr": 12.91,
+      "median": 357.73,
+      "p95": 379.35,
+      "samples": [357.26, 370.17, 357.73, 348.19, 381.64]
+    },
+    "stressNested5kLoafCount": {
+      "iqr": 0,
+      "median": 3,
+      "p95": 3,
+      "samples": [3, 3, 3, 3, 3]
+    },
+    "stressNested5kRunMs": {
+      "iqr": 2.9,
+      "median": 288.6,
+      "p95": 300.68,
+      "samples": [303.2, 287.7, 288.6, 260.7, 290.6]
     },
     "typingLoafCount": {
-      "iqr": 2,
-      "median": 4,
-      "p95": 6,
-      "samples": [3, 4, 4, 6, 6]
+      "iqr": 1,
+      "median": 1,
+      "p95": 2,
+      "samples": [1, 2, 2, 1, 1]
     },
     "typingMaxEventMs": {
       "iqr": 0,
-      "median": 56,
-      "p95": 62.4,
-      "samples": [64, 56, 56, 56, 48]
+      "median": 48,
+      "p95": 48,
+      "samples": [48, 48, 48, 48, 48]
     },
     "urlSaveMedianMs": {
       "iqr": 0,
@@ -91,18 +127,18 @@
       "samples": [0, 0, 0, 0, 0]
     },
     "warmLoadMs": {
-      "iqr": 31.98,
-      "median": 610.27,
-      "p95": 642.74,
-      "samples": [643.61, 607.27, 610.27, 639.25, 602.5]
+      "iqr": 2.95,
+      "median": 489.99,
+      "p95": 490.52,
+      "samples": [485.59, 489.99, 487.19, 490.61, 490.14]
     }
   },
   "bundleBytes": {
-    "Editor Initial JS Shell": 101447,
-    "Editor Initial CSS": 9033,
+    "Editor Initial JS Shell": 107889,
+    "Editor Initial CSS": 9160,
     "QuickJS WASM Assets": 199016,
     "MicroPython WASM Asset": 169788,
-    "Engine Workers JS": 29381
+    "Engine Workers JS": 33817
   },
   "gates": {
     "consoleErrors": 0,
@@ -114,14 +150,14 @@
     "cycles": 10,
     "domNodesDelta": 0,
     "eventListenersDelta": 0,
-    "jsHeapDeltaBytes": 677312
+    "jsHeapDeltaBytes": 676576
   },
   "meta": {
-    "browser": "chromium-160.0.8195.19",
+    "browser": "chromium-161.0.8219.4",
     "cpuThrottlingRate": 4,
-    "gitSha": "c115e22",
+    "gitSha": "e6217a4",
     "runs": 5,
-    "timestamp": "2026-12-16T15:43:04.357Z"
+    "timestamp": "2026-12-22T22:58:41.455Z"
   },
   "schemaVersion": "1.0.0"
 }

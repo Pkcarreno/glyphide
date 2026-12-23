@@ -139,6 +139,8 @@ export interface OutputModel {
   dispose: () => void;
   /** Lazy compatibility accessor returning materialized `OutputEntry` items. */
   entries: Accessor<readonly OutputEntry[]>;
+  /** Returns the current arena generation, incremented on clear and dispose. */
+  getGeneration: () => number;
   /** Returns the stable monotonic row ID at `index`, or `-1` when out of bounds. */
   getRowId: (index: number) => number;
   /** Returns the repeat count at `index`, or `0` when out of bounds. */
@@ -1098,6 +1100,10 @@ export function createOutputModel(
     scheduleFlush();
   }
 
+  function getGeneration(): number {
+    return arenaGeneration;
+  }
+
   function getRowId(index: number): number {
     const slot = metadata.resolveSlot(index);
     return slot === -1 ? -1 : metadata.rowIds[slot];
@@ -1278,6 +1284,7 @@ export function createOutputModel(
     clearEntries,
     dispose,
     entries,
+    getGeneration,
     getRowId,
     getRowRepeatCount,
     getRowTypeCode,

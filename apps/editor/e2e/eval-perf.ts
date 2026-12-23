@@ -237,6 +237,33 @@ const LARGE_JS_BUFFER = Array.from(
 const FLOOD_JS_CODE =
   'for (let i = 0; i < 2000; i += 1) { console.log("flood-" + i); }\nconsole.log("FLOOD_DONE");';
 
+const BURST_50K_JS_CODE =
+  'for (let i = 0; i < 50000; i += 1) { console.log("burst-" + i); }\nconsole.log("BURST_50K_DONE");';
+
+const NESTED_5K_JS_CODE =
+  'for (let i = 0; i < 5000; i += 1) { console.log({ id: i, meta: { nested: { label: "obj-" + i, tags: [i, i + 1] } } }); }\nconsole.log("NESTED_5K_DONE");';
+
+const FIB_BURST_JS_CODE =
+  'function fib(n) { console.log("inner value", n); if (n <= 1) return n; return fib(n - 1) + fib(n - 2); }\nfib(35);';
+
+const OMITTED_PATTERN = /omitted/iu;
+
+async function assertNoOmittedEntries(
+  page: Awaited<
+    ReturnType<Awaited<ReturnType<typeof chromium.launch>>["newPage"]>
+  >,
+  scenarioLabel: string
+): Promise<void> {
+  const omittedCount = await getOutputSection(page)
+    .getByText(OMITTED_PATTERN)
+    .count();
+  if (omittedCount > 0) {
+    throw new Error(
+      `${scenarioLabel}: expected 0 omitted entries, found ${omittedCount}`
+    );
+  }
+}
+
 async function runSingleIteration(
   browser: Awaited<ReturnType<typeof chromium.launch>>,
   cpuThrottlingRate: number
@@ -315,6 +342,12 @@ async function runSingleIteration(
   let quickjsInterruptRecoverMs = 0;
   let floodLoafCount = 0;
   let outputFlushMaxMs = 0;
+  let stress50kRunMs = 0;
+  let stress50kLoafCount = 0;
+  let stress50kHeapDeltaBytes = 0;
+  let stressNested5kRunMs = 0;
+  let stressNested5kLoafCount = 0;
+  let stressFibInterruptMs = 0;
   let micropythonColdInitMs = 0;
   let micropythonResetMs = 0;
   let micropythonRunMs = 0;
@@ -322,6 +355,8 @@ async function runSingleIteration(
   try {
     const page = await evalContext.newPage();
     const cdp = await evalContext.newCDPSession(page);
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("Performance.enable");
     await cdp.send("Emulation.setCPUThrottlingRate", {
       rate: cpuThrottlingRate,
     });
@@ -404,7 +439,7 @@ async function runSingleIteration(
     await resetPerfMetrics(page);
     await clickRunAndWait(page);
     await getOutputSection(page)
-      .getByText('"flood-0"', { exact: true })
+      .getByText('"FLOOD_DONE"', { exact: true })
       .waitFor({ state: "visible", timeout: 20_000 });
     const floodPerf = await readPerfSnapshot(page);
     floodLoafCount = floodPerf.loafCount;
@@ -414,6 +449,71 @@ async function runSingleIteration(
       .map((m) => m.duration);
     outputFlushMaxMs =
       flushDurations.length > 0 ? Math.max(...flushDurations) : 0;
+
+    // Scenario 4b (QuickJS): 50,000-line unique burst
+    await clickClearOutput(page);
+    await replaceEditorCode(page, BURST_50K_JS_CODE);
+    const heapBefore50k = await sampleCdpMemory(cdp);
+    await resetPerfMetrics(page);
+    await clickRunAndWait(page);
+    await getOutputSection(page)
+      .getByText('"BURST_50K_DONE"', { exact: true })
+      .waitFor({ state: "visible", timeout: 30_000 });
+    const heapAfter50k = await sampleCdpMemory(cdp);
+    await assertNoOmittedEntries(page, "stress50k");
+    const stress50kSnapshot = await readPerfSnapshot(page);
+    stress50kLoafCount = stress50kSnapshot.loafCount;
+    const stress50kMeasures = await readGlyphideMeasures(page);
+    stress50kRunMs =
+      stress50kMeasures.find(
+        (measure) => measure.name === "glyphide:engine:run"
+      )?.duration ?? 0;
+    stress50kHeapDeltaBytes = Math.max(
+      0,
+      heapAfter50k.jsHeapUsedBytes - heapBefore50k.jsHeapUsedBytes
+    );
+
+    // Scenario 4c (QuickJS): 5,000 nested object logs
+    await clickClearOutput(page);
+    await replaceEditorCode(page, NESTED_5K_JS_CODE);
+    await resetPerfMetrics(page);
+    await clickRunAndWait(page);
+    await getOutputSection(page)
+      .getByText('"NESTED_5K_DONE"', { exact: true })
+      .waitFor({ state: "visible", timeout: 30_000 });
+    await assertNoOmittedEntries(page, "stressNested5k");
+    const nested5kSnapshot = await readPerfSnapshot(page);
+    stressNested5kLoafCount = nested5kSnapshot.loafCount;
+    const nested5kMeasures = await readGlyphideMeasures(page);
+    stressNested5kRunMs =
+      nested5kMeasures.find((measure) => measure.name === "glyphide:engine:run")
+        ?.duration ?? 0;
+
+    // Scenario 4d (QuickJS): sustained fibonacci-style burst + Stop interrupt recovery
+    await clickClearOutput(page);
+    await replaceEditorCode(page, FIB_BURST_JS_CODE);
+    await resetPerfMetrics(page);
+    await page.getByRole("button", { name: RUN_BUTTON_NAME }).click();
+    const fibStopButton = page.getByRole("button", { name: STOP_BUTTON_NAME });
+    await fibStopButton.waitFor({ state: "visible", timeout: 10_000 });
+    await getOutputSection(page)
+      .getByText("inner value")
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 });
+    const fibInterruptStart = performance.now();
+    await fibStopButton.click();
+    await getOutputSection(page)
+      .getByText("Execution interrupted")
+      .waitFor({ state: "visible", timeout: 15_000 });
+    stressFibInterruptMs = performance.now() - fibInterruptStart;
+
+    await clickClearOutput(page);
+    await replaceEditorCode(page, 'console.log("FIB_RECOVERED");');
+    await clickRunAndWait(page);
+    await getOutputSection(page)
+      .getByText("FIB_RECOVERED")
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await clickClearOutput(page);
 
     // Scenario 5: MicroPython init + 2 consecutive runs
     await resetPerfMetrics(page);
@@ -470,6 +570,12 @@ async function runSingleIteration(
       quickjsLoadFactoryMs,
       quickjsResetMs,
       quickjsRunMs,
+      stress50kHeapDeltaBytes,
+      stress50kLoafCount,
+      stress50kRunMs,
+      stressFibInterruptMs,
+      stressNested5kLoafCount,
+      stressNested5kRunMs,
       typingLoafCount,
       typingMaxEventMs,
       urlSaveMedianMs,
