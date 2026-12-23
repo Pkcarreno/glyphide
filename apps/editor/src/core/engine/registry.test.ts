@@ -1,3 +1,7 @@
+import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  DEFAULT_MAX_TIMERS,
+} from "@glyphide/quickjs-engine/types";
 import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import { describe, expect, it } from "vitest";
 import { PYTHON_DEFAULT_BUFFER_CODE } from "../data/python-default-buffer-code.ts";
@@ -308,6 +312,87 @@ describe("Engine output formatters", () => {
       expect(
         micropythonDef.paramDescriptors.some((p) => p.key === "maxOutputRate")
       ).toBe(false);
+    });
+
+    it("configures QuickJS-only default maxTimers and maxFetchResponseBytes", () => {
+      const quickjsDefinition = registry.getDefinition("quickjs");
+      const micropythonDefinition = registry.getDefinition("micropython");
+      const mockDefinition = registry.getDefinition("mock");
+
+      expect(quickjsDefinition.defaultInitParams.maxTimers).toBe(
+        DEFAULT_MAX_TIMERS
+      );
+      expect(quickjsDefinition.defaultInitParams.maxTimers).toBe(1024);
+      expect(quickjsDefinition.defaultInitParams.maxFetchResponseBytes).toBe(
+        DEFAULT_MAX_FETCH_RESPONSE_BYTES
+      );
+      expect(quickjsDefinition.defaultInitParams.maxFetchResponseBytes).toBe(
+        4 * 1024 * 1024
+      );
+
+      for (const nonQuickjsDefinition of [
+        micropythonDefinition,
+        mockDefinition,
+      ]) {
+        expect("maxTimers" in nonQuickjsDefinition.defaultInitParams).toBe(
+          false
+        );
+        expect(
+          "maxFetchResponseBytes" in nonQuickjsDefinition.defaultInitParams
+        ).toBe(false);
+      }
+    });
+
+    it("exposes maxTimers and maxFetchResponseBytes descriptors only for QuickJS", () => {
+      const quickjsDefinition = registry.getDefinition("quickjs");
+      const micropythonDefinition = registry.getDefinition("micropython");
+      const mockDefinition = registry.getDefinition("mock");
+
+      const timersDescriptor = quickjsDefinition.paramDescriptors.find(
+        (descriptor) => descriptor.key === "maxTimers"
+      );
+      expect(timersDescriptor).toBeDefined();
+      expect(timersDescriptor?.label).toBe("Max Active Timers");
+      expect(timersDescriptor?.inputType).toBe("compact-number");
+      expect(timersDescriptor?.isEditable).toBe(true);
+      expect(timersDescriptor?.inputProps).toEqual({
+        max: 4096,
+        min: 16,
+        step: 64,
+      });
+      expect(timersDescriptor?.toView).toBeUndefined();
+      expect(timersDescriptor?.toModel).toBeUndefined();
+
+      const fetchResponseDescriptor = quickjsDefinition.paramDescriptors.find(
+        (descriptor) => descriptor.key === "maxFetchResponseBytes"
+      );
+      expect(fetchResponseDescriptor).toBeDefined();
+      expect(fetchResponseDescriptor?.label).toBe("Max Fetch Response (MB)");
+      expect(fetchResponseDescriptor?.inputType).toBe("compact-number");
+      expect(fetchResponseDescriptor?.isEditable).toBe(true);
+      expect(fetchResponseDescriptor?.inputProps).toEqual({
+        max: 64,
+        min: 1,
+        step: 1,
+      });
+      expect(fetchResponseDescriptor?.toView?.(4 * 1024 * 1024)).toBe(4);
+      expect(fetchResponseDescriptor?.toModel?.(8)).toBe(8 * 1024 * 1024);
+
+      for (const nonQuickjsDefinition of [
+        micropythonDefinition,
+        mockDefinition,
+      ]) {
+        expect(
+          nonQuickjsDefinition.paramDescriptors.some(
+            (descriptor) => descriptor.key === "maxTimers"
+          )
+        ).toBe(false);
+        expect(
+          nonQuickjsDefinition.paramDescriptors.some(
+            (descriptor) => descriptor.key === "maxFetchResponseBytes"
+          )
+        ).toBe(false);
+      }
     });
   });
 });

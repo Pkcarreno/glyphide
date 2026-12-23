@@ -1,4 +1,8 @@
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  DEFAULT_MAX_TIMERS,
+} from "@glyphide/quickjs-engine/types";
+import {
   DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
   EngineMethod,
 } from "@glyphide/rpc-protocol/constants";
@@ -10,7 +14,7 @@ import type { CanonicalState } from "@glyphide/url-migration/types";
 import { waitFor } from "@solidjs/testing-library";
 import { createEffect, createRoot, flush, isPending, resolve } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { createEngineRegistry } from "../engine/registry.ts";
+import { createEngineRegistry } from "../engine/registry.ts";
 import type { PersistencePort } from "../ports/persistence.ts";
 import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 import { createEngineModel as baseCreateEngineModel } from "./engine.ts";
@@ -1544,6 +1548,145 @@ describe("EngineModel binary output batch and memory budget sync", () => {
 
     expect(model.activeInitParams()?.maxOutputMemory).toBeUndefined();
     expect(output.stats().maxMemoryBytes).toBe(DEFAULT_MAX_OUTPUT_MEMORY_BYTES);
+
+    model.dispose();
+  });
+
+  it("round-trips confirmed maxTimers and maxFetchResponseBytes across updates and resets on new model", async () => {
+    const realRegistry = createEngineRegistry();
+    const receivedInitParams: Record<string, unknown>[] = [];
+    const quickjsLimitsRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry((params) => {
+        receivedInitParams.push(params);
+        if (params.language !== "javascript") {
+          return {};
+        }
+        return {
+          maxFetchResponseBytes: params.maxFetchResponseBytes,
+          maxTimers: params.maxTimers,
+        };
+      }),
+      getDefinition: realRegistry.getDefinition,
+    };
+
+    const model = createEngineModel({
+      output,
+      registry: quickjsLimitsRegistry,
+      session,
+      settings,
+    });
+
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBe(DEFAULT_MAX_TIMERS);
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBe(
+      DEFAULT_MAX_FETCH_RESPONSE_BYTES
+    );
+
+    await model.updateEngineConfig({
+      maxFetchResponseBytes: 8 * 1024 * 1024,
+      maxTimers: 512,
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBe(512);
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBe(
+      8 * 1024 * 1024
+    );
+
+    model.selectEngineEntry({
+      engineId: "micropython",
+      label: "",
+      language: "python",
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBeUndefined();
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBeUndefined();
+
+    model.dispose();
+
+    // A fresh model instance simulates a page refresh and restores registry defaults.
+    session.selectEngine("quickjs", "javascript");
+    const refreshedModel = createEngineModel({
+      output,
+      registry: quickjsLimitsRegistry,
+      session,
+      settings,
+    });
+    await resolve(() => refreshedModel.engine());
+    flush();
+
+    expect(refreshedModel.activeInitParams()?.maxTimers).toBe(
+      DEFAULT_MAX_TIMERS
+    );
+    expect(refreshedModel.activeInitParams()?.maxFetchResponseBytes).toBe(
+      DEFAULT_MAX_FETCH_RESPONSE_BYTES
+    );
+    expect(receivedInitParams.at(-1)?.maxTimers).toBe(DEFAULT_MAX_TIMERS);
+    expect(receivedInitParams.at(-1)?.maxFetchResponseBytes).toBe(
+      DEFAULT_MAX_FETCH_RESPONSE_BYTES
+    );
+
+    refreshedModel.dispose();
+  });
+
+  it("ignores invalid maxTimers and maxFetchResponseBytes and prefers valid confirmed integers", async () => {
+    let responseOverride: Record<string, unknown> = {
+      maxFetchResponseBytes: 2 * 1024 * 1024,
+      maxTimers: 256,
+    };
+    const confirmingRegistry = createBatchAndBudgetRegistry(
+      () => responseOverride
+    );
+
+    const model = createEngineModel({
+      output,
+      registry: confirmingRegistry,
+      session,
+      settings,
+    });
+
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBe(256);
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBe(
+      2 * 1024 * 1024
+    );
+
+    responseOverride = {
+      maxFetchResponseBytes: 1024.5,
+      maxTimers: 0,
+    };
+    await model.updateEngineConfig({
+      maxFetchResponseBytes: 12 * 1024 * 1024,
+      maxTimers: 768,
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBe(768);
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBe(
+      12 * 1024 * 1024
+    );
+
+    responseOverride = {
+      maxFetchResponseBytes: Number.NaN,
+      maxTimers: -5,
+    };
+    await model.updateEngineConfig({
+      maxFetchResponseBytes: Number.NaN,
+      maxTimers: 0,
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    expect(model.activeInitParams()?.maxTimers).toBeUndefined();
+    expect(model.activeInitParams()?.maxFetchResponseBytes).toBeUndefined();
 
     model.dispose();
   });
