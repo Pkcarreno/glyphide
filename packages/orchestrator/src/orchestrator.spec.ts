@@ -648,11 +648,16 @@ describe("EngineOrchestrator", () => {
       }) => void;
 
       const batches: EngineOutputBatchPayload[] = [];
+      let resolveBatchDelivery!: () => void;
+      const batchDelivered = new Promise<void>((resolve) => {
+        resolveBatchDelivery = resolve;
+      });
       const batchOrchestrator = new EngineOrchestrator({
         createTransport: () => createDirectTransport(adapter),
         events: {
           onOutputBatch: (receivedBatch) => {
             batches.push(receivedBatch);
+            resolveBatchDelivery();
           },
         },
       });
@@ -670,25 +675,30 @@ describe("EngineOrchestrator", () => {
         10
       );
       notify(EngineMethod.OutputBatch, batch, [batch.buffer]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await batchDelivered;
 
       expect(batches).toHaveLength(1);
       expect(batches[0].buffer).toBe(batch.buffer);
       batchOrchestrator.terminate();
 
       const decoded: EngineOutputPayload[] = [];
+      let resolveOutputDelivery!: () => void;
+      const outputDelivered = new Promise<void>((resolve) => {
+        resolveOutputDelivery = resolve;
+      });
       const fallbackOrchestrator = new EngineOrchestrator({
         createTransport: () => createDirectTransport(adapter),
         events: {
           onOutput: (payload) => {
             decoded.push(payload);
+            resolveOutputDelivery();
           },
         },
       });
       await fallbackOrchestrator.init();
 
       notify(EngineMethod.OutputBatch, batch, [batch.buffer]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await outputDelivered;
 
       expect(decoded).toEqual([{ data: "in-process", type: "stdout" }]);
       fallbackOrchestrator.terminate();

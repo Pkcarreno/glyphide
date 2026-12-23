@@ -5,7 +5,11 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 import { MessageBus } from "./message-bus.ts";
 import { PromiseRegistry } from "./promise-registry.ts";
-import type { DirectTransportAdapter, RpcTransport } from "./transport.ts";
+import type {
+  DirectTransportAdapter,
+  RpcTransport,
+  RpcTransportMessageEvent,
+} from "./transport.ts";
 import {
   createDirectTransport,
   createWorkerTransport,
@@ -103,6 +107,29 @@ describe("WorkerTransport", () => {
   });
 });
 
+const waitForNextTransportMessage = (
+  transport: RpcTransport
+): Promise<RpcTransportMessageEvent> =>
+  new Promise((resolve) => {
+    const unsubscribe = transport.on((event) => {
+      unsubscribe();
+      resolve(event);
+    });
+  });
+
+const flushDirectTransportQueue = (): Promise<void> =>
+  new Promise((resolve) => {
+    // Match DirectTransport's outbound scheduling phase so assertions run after queued emissions.
+    const scheduleImmediate = (
+      globalThis as { setImmediate?: (callback: () => void) => void }
+    ).setImmediate;
+    if (typeof scheduleImmediate === "function") {
+      scheduleImmediate(resolve);
+      return;
+    }
+    setTimeout(resolve, 0);
+  });
+
 describe("DirectTransport", () => {
   it("forwards postMessage to adapter.handleMessage", async () => {
     const adapter: DirectTransportAdapter = {
@@ -133,17 +160,19 @@ describe("DirectTransport", () => {
     const transport = createDirectTransport(adapter);
     const listener = vi.fn();
     const unsubscribe = transport.on(listener);
+    const firstDelivery = waitForNextTransportMessage(transport);
 
     capturedSendResponse({ id: 1, jsonrpc: "2.0", result: { ready: true } });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await firstDelivery;
 
     expect(listener).toHaveBeenCalledWith({
       data: { id: 1, jsonrpc: "2.0", result: { ready: true } },
     });
 
     unsubscribe();
+    const secondDelivery = waitForNextTransportMessage(transport);
     capturedSendResponse({ id: 2, jsonrpc: "2.0", result: { ready: true } });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await secondDelivery;
 
     expect(listener).toHaveBeenCalledTimes(1);
   });
@@ -160,9 +189,10 @@ describe("DirectTransport", () => {
     const transport = createDirectTransport(adapter);
     const listener = vi.fn();
     transport.on(listener);
+    const delivery = waitForNextTransportMessage(transport);
 
     capturedOnNotification("engine.output", { data: "test", type: "log" });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await delivery;
 
     expect(listener).toHaveBeenCalledWith({
       data: {
@@ -206,12 +236,13 @@ describe("DirectTransport", () => {
     expect(receivedRequest.buffer).toBe(requestBuffer);
 
     const batchBuffer = new ArrayBuffer(24);
+    const delivery = waitForNextTransportMessage(transport);
     capturedOnNotification(
       "ENGINE.OUTPUT_BATCH",
       { buffer: batchBuffer, byteLength: 24, count: 0 },
       [batchBuffer]
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await delivery;
 
     expect(batchBuffer.byteLength).toBe(24);
     const receivedEvent = listener.mock.calls[0][0] as {
@@ -238,9 +269,10 @@ describe("DirectTransport", () => {
     const transport = createDirectTransport(adapter);
     const listener = vi.fn();
     transport.on(listener);
+    const delivery = waitForNextTransportMessage(transport);
 
     capturedSendRequest("engine.input_request", "req-1", { prompt: "Name:" });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await delivery;
 
     expect(listener).toHaveBeenCalledWith({
       data: {
@@ -270,7 +302,7 @@ describe("DirectTransport", () => {
     expect(adapter.dispose).toHaveBeenCalled();
 
     capturedSendResponse({ id: 1, jsonrpc: "2.0", result: { late: true } });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushDirectTransportQueue();
     expect(listener).not.toHaveBeenCalled();
   });
 });
