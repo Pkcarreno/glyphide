@@ -1,6 +1,9 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import { createMicropythonWorker } from "../../orchestrator-micropython/setup/micropython-worker-factory.ts";
-import { createQuickJSWorker } from "../../orchestrator-quickjs/setup/quickjs-worker-factory.ts";
+import {
+  createQuickJSWorker,
+  createQuickJSWorkerFactory,
+} from "../../orchestrator-quickjs/setup/quickjs-worker-factory.ts";
 
 /**
  * Type of engine under test. Each maps to a real engine adapter
@@ -30,6 +33,11 @@ export interface EngineOutput {
  * `MicropythonEngineConfig`.
  */
 export interface SecurityEngineOptions {
+  /**
+   * Constructor-only override for QuickJS probes that check header stripping
+   * and body caps against the local test server. Never sent over RPC.
+   */
+  allowPrivateNetwork?: boolean;
   /** Hard memory ceiling in bytes. Default: 10 MB for QuickJS, 50 MB for MP. */
   memoryLimit?: number;
   /** Hard per-execution timeout in ms. Default: 5 s. */
@@ -63,7 +71,7 @@ export interface SecurityTestContext {
 
 const DEFAULT_OPTIONS: Record<
   SecurityEngine,
-  Required<SecurityEngineOptions>
+  { memoryLimit: number; timeout: number }
 > = {
   micropython: { memoryLimit: 10 * 1024 * 1024, timeout: 5000 },
   quickjs: { memoryLimit: 10 * 1024 * 1024, timeout: 5000 },
@@ -130,16 +138,24 @@ export async function createSecurityContext(
   engine: SecurityEngine,
   options: SecurityEngineOptions = {}
 ): Promise<SecurityTestContext> {
-  const merged: Required<SecurityEngineOptions> = {
+  const merged = {
     memoryLimit: options.memoryLimit ?? DEFAULT_OPTIONS[engine].memoryLimit,
     timeout: options.timeout ?? DEFAULT_OPTIONS[engine].timeout,
   };
 
   const outputs: EngineOutput[] = [];
 
+  let createWorker:
+    | typeof createMicropythonWorker
+    | typeof createQuickJSWorker = createMicropythonWorker;
+  if (engine === "quickjs") {
+    createWorker = options.allowPrivateNetwork
+      ? createQuickJSWorkerFactory({ allowPrivateNetwork: true })
+      : createQuickJSWorker;
+  }
+
   const orchestrator = new EngineOrchestrator({
-    createWorker:
-      engine === "quickjs" ? createQuickJSWorker : createMicropythonWorker,
+    createWorker,
     events: {
       onOutput: (payload) => {
         outputs.push({ data: payload.data, type: String(payload.type) });

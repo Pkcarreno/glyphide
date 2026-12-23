@@ -19,6 +19,7 @@ import RELEASE_SYNC from "@jitl/quickjs-wasmfile-release-sync";
 import type {
   EmscriptenModuleLoader,
   QuickJSContext,
+  QuickJSDeferredPromise,
   QuickJSEmscriptenModule,
   QuickJSHandle,
   QuickJSRuntime,
@@ -27,11 +28,24 @@ import type {
 } from "quickjs-emscripten-core";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
+import type { HeaderPair } from "./fetch-network-policy.ts";
+import {
+  assertFetchResponseUrlAllowed,
+  assertFetchUrlAllowed,
+  cancelStreamSafely,
+  FetchPolicyError,
+  readBoundedResponseBody,
+  sanitizeRequestHeaders,
+  sanitizeResponseHeaders,
+} from "./fetch-network-policy.ts";
 import type { QuickJSEngineConfig } from "./types.ts";
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
   DEFAULT_MAX_TIMERS,
   defaultCapabilities,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
   MAX_MAX_TIMERS,
+  MIN_MAX_FETCH_RESPONSE_BYTES,
   MIN_MAX_TIMERS,
 } from "./types.ts";
 import { buildWebApisPreludeSource } from "./web-apis-prelude.ts";
@@ -43,6 +57,13 @@ const MIN_CLAMPED_TIMER_DELAY_MS = 4;
 const MAX_UNCLAMPED_NESTING_DEPTH = 5;
 const MAX_HOST_TIMER_DELAY_MS = 2_147_483_647;
 
+const sharedTextEncoder = new TextEncoder();
+const sharedTextDecoder = new TextDecoder("utf-8");
+
+type ResolvedQuickJSConfig = Required<
+  Omit<QuickJSEngineConfig, "allowPrivateNetwork">
+>;
+
 interface ActiveTimerEntry {
   callbackHandle: QuickJSHandle;
   generation: number;
@@ -51,7 +72,191 @@ interface ActiveTimerEntry {
   isCleared: boolean;
   isExecuting: boolean;
   isInterval: boolean;
+  isReferenced: boolean;
   nestingLevel: number;
+}
+
+interface ActiveFetchEntry {
+  controller: AbortController;
+  deferred: QuickJSDeferredPromise;
+  generation: number;
+  isSettled: boolean;
+  requestId: number;
+}
+
+interface HostFetchRequest {
+  body?: BodyInit;
+  headers: HeaderPair[];
+  method: string;
+  url: string;
+}
+
+type FetchSettlementOutcome =
+  | {
+      bodyBytes: Uint8Array;
+      headers: HeaderPair[];
+      ok: true;
+      redirected: boolean;
+      status: number;
+      statusText: string;
+      type: string;
+      url: string;
+    }
+  | {
+      errorKind: "AbortError" | "Error" | "TypeError";
+      message: string;
+      ok: false;
+    };
+
+function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+function readGuestArrayBufferCopy(
+  ctx: QuickJSContext,
+  handle: QuickJSHandle
+): Uint8Array<ArrayBuffer> {
+  const lifetime = ctx.getArrayBuffer(handle);
+  try {
+    return new Uint8Array(lifetime.value);
+  } finally {
+    lifetime.dispose();
+  }
+}
+
+function parseHeadersJson(headersJson: string): HeaderPair[] {
+  const parsed: unknown = JSON.parse(headersJson);
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  const entries: HeaderPair[] = [];
+  for (const item of parsed) {
+    if (
+      Array.isArray(item) &&
+      item.length === 2 &&
+      typeof item[0] === "string" &&
+      typeof item[1] === "string"
+    ) {
+      entries.push([item[0], item[1]]);
+    }
+  }
+  return entries;
+}
+
+function decodeFetchRequestBody(
+  ctx: QuickJSContext,
+  bodyKind: string,
+  bodyPayloadHandle: QuickJSHandle | undefined
+): BodyInit | undefined {
+  if (bodyKind === "text" && bodyPayloadHandle) {
+    return ctx.getString(bodyPayloadHandle);
+  }
+  if (bodyKind === "bytes") {
+    if (!bodyPayloadHandle || ctx.typeof(bodyPayloadHandle) === "undefined") {
+      return new Uint8Array(0);
+    }
+    return readGuestArrayBufferCopy(ctx, bodyPayloadHandle);
+  }
+  return undefined;
+}
+
+function buildFetchPayloadHandle(
+  ctx: QuickJSContext,
+  outcome: Extract<FetchSettlementOutcome, { ok: true }>
+): QuickJSHandle {
+  const payloadHandle = ctx.newObject();
+  const headersArrayHandle = ctx.newArray();
+  const statusHandle = ctx.newNumber(outcome.status);
+  const statusTextHandle = ctx.newString(outcome.statusText);
+  const urlHandle = ctx.newString(outcome.url);
+  const typeHandle = ctx.newString(outcome.type);
+
+  try {
+    ctx.setProp(payloadHandle, "status", statusHandle);
+    ctx.setProp(payloadHandle, "statusText", statusTextHandle);
+    ctx.setProp(payloadHandle, "url", urlHandle);
+    ctx.setProp(
+      payloadHandle,
+      "redirected",
+      outcome.redirected ? ctx.true : ctx.false
+    );
+    ctx.setProp(payloadHandle, "type", typeHandle);
+
+    for (let index = 0; index < outcome.headers.length; index += 1) {
+      const [name, value] = outcome.headers[index];
+      const pairHandle = ctx.newArray();
+      const nameHandle = ctx.newString(name);
+      const valueHandle = ctx.newString(value);
+      try {
+        ctx.setProp(pairHandle, 0, nameHandle);
+        ctx.setProp(pairHandle, 1, valueHandle);
+        ctx.setProp(headersArrayHandle, index, pairHandle);
+      } finally {
+        nameHandle.dispose();
+        valueHandle.dispose();
+        pairHandle.dispose();
+      }
+    }
+    ctx.setProp(payloadHandle, "headers", headersArrayHandle);
+
+    if (outcome.bodyBytes.byteLength > 0) {
+      const bodyHandle = ctx.newArrayBuffer(
+        toExactArrayBuffer(outcome.bodyBytes)
+      );
+      try {
+        ctx.setProp(payloadHandle, "body", bodyHandle);
+      } finally {
+        bodyHandle.dispose();
+      }
+    }
+
+    return payloadHandle;
+  } catch (error) {
+    payloadHandle.dispose();
+    throw error;
+  } finally {
+    headersArrayHandle.dispose();
+    statusHandle.dispose();
+    statusTextHandle.dispose();
+    urlHandle.dispose();
+    typeHandle.dispose();
+  }
+}
+
+function classifyFetchError(
+  error: unknown,
+  isAborted: boolean
+): Extract<FetchSettlementOutcome, { ok: false }> {
+  if (error instanceof FetchPolicyError) {
+    return { errorKind: "TypeError", message: error.message, ok: false };
+  }
+  if (isAborted || (error instanceof Error && error.name === "AbortError")) {
+    return {
+      errorKind: "AbortError",
+      message:
+        error instanceof Error && error.message
+          ? error.message
+          : "The operation was aborted.",
+      ok: false,
+    };
+  }
+  if (error instanceof TypeError) {
+    return { errorKind: "TypeError", message: error.message, ok: false };
+  }
+  return {
+    errorKind: "Error",
+    message: error instanceof Error ? error.message : String(error),
+    ok: false,
+  };
 }
 
 interface ActiveRunState {
@@ -109,65 +314,80 @@ function stopTimerEntry(entry: ActiveTimerEntry): void {
   }
 }
 
-function resolveNextConfig(
-  baseConfig: Required<QuickJSEngineConfig>,
-  params?: EngineInitParams
-): Required<QuickJSEngineConfig> {
-  const nextConfig: Required<QuickJSEngineConfig> = { ...baseConfig };
-  if (params) {
-    if (params.timeout !== undefined) {
-      nextConfig.timeout = params.timeout;
-    }
-    if (params.maxOutputMemory !== undefined) {
-      nextConfig.maxOutputMemory = params.maxOutputMemory;
-    }
-    if (params.memoryLimit !== undefined) {
-      nextConfig.memoryLimit = params.memoryLimit;
-    }
-    if (Object.hasOwn(params, "maxTimers")) {
-      const rawMaxTimers: unknown = Reflect.get(params, "maxTimers");
-      if (rawMaxTimers !== undefined) {
-        nextConfig.maxTimers = rawMaxTimers as number;
-      }
-    }
+function applyOptionalInitParam<K extends keyof ResolvedQuickJSConfig>(
+  target: ResolvedQuickJSConfig,
+  params: EngineInitParams,
+  key: K
+): void {
+  if (!Object.hasOwn(params, key)) {
+    return;
   }
+  const value: unknown = Reflect.get(params, key);
+  if (value !== undefined) {
+    target[key] = value as ResolvedQuickJSConfig[K];
+  }
+}
 
+function validateResolvedConfig(config: ResolvedQuickJSConfig): void {
   if (
-    typeof nextConfig.timeout !== "number" ||
-    !Number.isFinite(nextConfig.timeout) ||
-    nextConfig.timeout <= 0
+    typeof config.timeout !== "number" ||
+    !Number.isFinite(config.timeout) ||
+    config.timeout <= 0
   ) {
     throw new Error("Invalid timeout");
   }
 
   if (
-    typeof nextConfig.maxOutputMemory !== "number" ||
-    !Number.isFinite(nextConfig.maxOutputMemory) ||
-    nextConfig.maxOutputMemory <= 0 ||
-    nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
+    typeof config.maxOutputMemory !== "number" ||
+    !Number.isFinite(config.maxOutputMemory) ||
+    config.maxOutputMemory <= 0 ||
+    config.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
   ) {
     throw new Error("Invalid maxOutputMemory");
   }
 
   if (
-    typeof nextConfig.maxTimers !== "number" ||
-    !Number.isInteger(nextConfig.maxTimers) ||
-    nextConfig.maxTimers < MIN_MAX_TIMERS ||
-    nextConfig.maxTimers > MAX_MAX_TIMERS
+    typeof config.maxTimers !== "number" ||
+    !Number.isInteger(config.maxTimers) ||
+    config.maxTimers < MIN_MAX_TIMERS ||
+    config.maxTimers > MAX_MAX_TIMERS
   ) {
     throw new Error("Invalid maxTimers");
   }
 
   if (
-    typeof nextConfig.memoryLimit !== "number" ||
-    !Number.isFinite(nextConfig.memoryLimit) ||
-    nextConfig.memoryLimit < 0 ||
-    nextConfig.memoryLimit > 1024 * 1024 * 1024
+    typeof config.maxFetchResponseBytes !== "number" ||
+    !Number.isInteger(config.maxFetchResponseBytes) ||
+    config.maxFetchResponseBytes < MIN_MAX_FETCH_RESPONSE_BYTES ||
+    config.maxFetchResponseBytes > MAX_MAX_FETCH_RESPONSE_BYTES
+  ) {
+    throw new Error("Invalid maxFetchResponseBytes");
+  }
+
+  if (
+    typeof config.memoryLimit !== "number" ||
+    !Number.isFinite(config.memoryLimit) ||
+    config.memoryLimit < 0 ||
+    config.memoryLimit > 1024 * 1024 * 1024
   ) {
     // Max 1GB
     throw new Error("Invalid memory limit");
   }
+}
 
+function resolveNextConfig(
+  baseConfig: ResolvedQuickJSConfig,
+  params?: EngineInitParams
+): ResolvedQuickJSConfig {
+  const nextConfig: ResolvedQuickJSConfig = { ...baseConfig };
+  if (params) {
+    applyOptionalInitParam(nextConfig, params, "timeout");
+    applyOptionalInitParam(nextConfig, params, "maxOutputMemory");
+    applyOptionalInitParam(nextConfig, params, "memoryLimit");
+    applyOptionalInitParam(nextConfig, params, "maxTimers");
+    applyOptionalInitParam(nextConfig, params, "maxFetchResponseBytes");
+  }
+  validateResolvedConfig(nextConfig);
   return nextConfig;
 }
 
@@ -302,7 +522,8 @@ export function preloadQuickJSModule(): void {
  */
 export class QuickJSEngineAdapter {
   readonly id = defaultCapabilities.id;
-  #config: Required<QuickJSEngineConfig>;
+  readonly #allowPrivateNetwork: boolean;
+  #config: ResolvedQuickJSConfig;
   #runtime: QuickJSRuntime | null = null;
   #context: QuickJSContext | null = null;
   #sendResponse: ResponseSender;
@@ -312,13 +533,17 @@ export class QuickJSEngineAdapter {
   #emitsSinceClockCheck = 0;
   #contextGeneration = 0;
   readonly #activeTimers = new Map<number, ActiveTimerEntry>();
+  readonly #activeFetches = new Map<number, ActiveFetchEntry>();
   #nextTimerId = 1;
   #currentTimerNestingLevel = 0;
   #activeRun: ActiveRunState | null = null;
   #runtimeHooks: GuestRuntimeHooks | null = null;
 
   constructor(config: QuickJSEngineConfig = {}) {
+    this.#allowPrivateNetwork = config.allowPrivateNetwork === true;
     this.#config = {
+      maxFetchResponseBytes:
+        config.maxFetchResponseBytes ?? DEFAULT_MAX_FETCH_RESPONSE_BYTES,
       maxOutputMemory:
         config.maxOutputMemory ?? DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
       maxTimers: config.maxTimers ?? DEFAULT_MAX_TIMERS,
@@ -443,6 +668,7 @@ export class QuickJSEngineAdapter {
         id,
         jsonrpc: "2.0",
         result: {
+          maxFetchResponseBytes: this.#config.maxFetchResponseBytes,
           maxOutputMemory: this.#config.maxOutputMemory,
           maxTimers: this.#config.maxTimers,
           timeout: this.#config.timeout,
@@ -649,7 +875,6 @@ export class QuickJSEngineAdapter {
     this.#injectSecurityPrelude();
     this.#injectConsole();
     this.#injectWebApis();
-    this.#injectFetch();
   }
 
   #armDeadlineInterrupt(deadlineMs: number, onInterrupt: () => void): void {
@@ -663,7 +888,15 @@ export class QuickJSEngineAdapter {
   }
 
   #hasActiveAsyncWork(): boolean {
-    return this.#activeTimers.size > 0;
+    if (this.#activeFetches.size > 0) {
+      return true;
+    }
+    for (const entry of this.#activeTimers.values()) {
+      if (entry.isReferenced) {
+        return true;
+      }
+    }
+    return false;
   }
 
   #clearActiveRun(): void {
@@ -739,10 +972,20 @@ export class QuickJSEngineAdapter {
   }
 
   #cancelAllAsyncWork(): void {
-    const entries = Array.from(this.#activeTimers.values());
+    const timerEntries = Array.from(this.#activeTimers.values());
     this.#activeTimers.clear();
-    for (const entry of entries) {
+    for (const entry of timerEntries) {
       stopTimerEntry(entry);
+    }
+
+    const fetchEntries = Array.from(this.#activeFetches.values());
+    this.#activeFetches.clear();
+    for (const entry of fetchEntries) {
+      entry.isSettled = true;
+      entry.controller.abort();
+      if (entry.deferred.alive) {
+        entry.deferred.dispose();
+      }
     }
   }
 
@@ -1118,6 +1361,7 @@ export class QuickJSEngineAdapter {
           isCleared: false,
           isExecuting: false,
           isInterval,
+          isReferenced: true,
           nestingLevel: nextNestingLevel,
         };
 
@@ -1142,10 +1386,105 @@ export class QuickJSEngineAdapter {
       }
     );
 
+    const setTimerReferencedHandle = ctx.newFunction(
+      "__glyphide_set_timer_ref__",
+      (timerIdHandle, isReferencedHandle) => {
+        const timerId = ctx.getNumber(timerIdHandle);
+        const isReferenced = ctx.dump(isReferencedHandle) === true;
+        const entry = this.#activeTimers.get(timerId);
+        if (entry) {
+          entry.isReferenced = isReferenced;
+        }
+      }
+    );
+
+    const utf8EncodeHandle = ctx.newFunction(
+      "__glyphide_utf8_encode__",
+      (textHandle) => {
+        const text = ctx.getString(textHandle);
+        const bytes = sharedTextEncoder.encode(text);
+        if (bytes.byteLength === 0) {
+          return ctx.undefined;
+        }
+        return ctx.newArrayBuffer(toExactArrayBuffer(bytes));
+      }
+    );
+
+    const utf8DecodeHandle = ctx.newFunction(
+      "__glyphide_utf8_decode__",
+      (bufferHandle) => {
+        if (!bufferHandle || ctx.typeof(bufferHandle) === "undefined") {
+          return ctx.newString("");
+        }
+        const bytes = readGuestArrayBufferCopy(ctx, bufferHandle);
+        return ctx.newString(sharedTextDecoder.decode(bytes));
+      }
+    );
+
+    const abortFetchHandle = ctx.newFunction(
+      "__glyphide_abort_fetch__",
+      (requestIdHandle) => {
+        const requestId = ctx.getNumber(requestIdHandle);
+        const entry = this.#activeFetches.get(requestId);
+        if (!entry || entry.isSettled) {
+          return;
+        }
+        // Abort listener settles asynchronously via queueMicrotask to avoid
+        // re-entering QuickJS while guest code is still on the WASM stack.
+        entry.controller.abort();
+      }
+    );
+
+    const fetchHandle = ctx.newFunction(
+      "__glyphide_fetch__",
+      (
+        requestIdHandle,
+        urlHandle,
+        methodHandle,
+        headersJsonHandle,
+        bodyKindHandle,
+        bodyPayloadHandle
+      ) => {
+        const requestId = ctx.getNumber(requestIdHandle);
+        const url = ctx.getString(urlHandle);
+        const method = ctx.getString(methodHandle);
+        const headersJson = ctx.getString(headersJsonHandle);
+        const bodyKind = ctx.getString(bodyKindHandle);
+        const body = decodeFetchRequestBody(ctx, bodyKind, bodyPayloadHandle);
+        const headers = parseHeadersJson(headersJson);
+
+        const deferred = ctx.newPromise();
+        const entry: ActiveFetchEntry = {
+          controller: new AbortController(),
+          deferred,
+          generation: this.#contextGeneration,
+          isSettled: false,
+          requestId,
+        };
+        this.#activeFetches.set(requestId, entry);
+        void this.#runHostFetch(entry, { body, headers, method, url });
+        return deferred.handle;
+      }
+    );
+
     ctx.setProp(ctx.global, "__glyphide_schedule_timer__", scheduleTimerHandle);
     ctx.setProp(ctx.global, "__glyphide_clear_timer__", clearTimerHandle);
+    ctx.setProp(
+      ctx.global,
+      "__glyphide_set_timer_ref__",
+      setTimerReferencedHandle
+    );
+    ctx.setProp(ctx.global, "__glyphide_utf8_encode__", utf8EncodeHandle);
+    ctx.setProp(ctx.global, "__glyphide_utf8_decode__", utf8DecodeHandle);
+    ctx.setProp(ctx.global, "__glyphide_abort_fetch__", abortFetchHandle);
+    ctx.setProp(ctx.global, "__glyphide_fetch__", fetchHandle);
     scheduleTimerHandle.dispose();
     clearTimerHandle.dispose();
+    setTimerReferencedHandle.dispose();
+    utf8EncodeHandle.dispose();
+    utf8DecodeHandle.dispose();
+    abortFetchHandle.dispose();
+    fetchHandle.dispose();
 
     const result = ctx.evalCode(
       buildWebApisPreludeSource(this.#config.maxTimers)
@@ -1171,95 +1510,220 @@ export class QuickJSEngineAdapter {
     };
   }
 
-  #injectFetch(): void {
-    if (!this.#context) {
+  #isFetchEntryActive(entry: ActiveFetchEntry): boolean {
+    return !entry.isSettled && entry.generation === this.#contextGeneration;
+  }
+
+  #applyFetchOutcome(
+    ctx: QuickJSContext,
+    entry: ActiveFetchEntry,
+    outcome: FetchSettlementOutcome
+  ): void {
+    if (!outcome.ok) {
+      this.#rejectFetchDeferred(entry, outcome);
+      return;
+    }
+    try {
+      const payloadHandle = buildFetchPayloadHandle(ctx, outcome);
+      entry.deferred.resolve(payloadHandle);
+      payloadHandle.dispose();
+    } catch (error) {
+      this.#rejectFetchDeferred(entry, {
+        errorKind: "TypeError",
+        message:
+          error instanceof Error
+            ? `Failed to transfer response body: ${error.message}`
+            : "Failed to transfer response body.",
+        ok: false,
+      });
+    }
+  }
+
+  async #runHostFetch(
+    entry: ActiveFetchEntry,
+    request: HostFetchRequest
+  ): Promise<void> {
+    // Yield one microtask so policy errors never settle synchronously while
+    // QuickJS evalCode/callFunction is still on the WASM stack.
+    await Promise.resolve();
+
+    if (!this.#isFetchEntryActive(entry)) {
       return;
     }
 
-    const ctx = this.#context;
-    const fetchHandle = ctx.newFunction("fetch", (urlHandle, initHandle) => {
-      const url = ctx.getString(urlHandle);
+    if (entry.controller.signal.aborted) {
+      this.#settleFetchEntry(entry, {
+        errorKind: "AbortError",
+        message: "The operation was aborted.",
+        ok: false,
+      });
+      return;
+    }
 
-      const initObj =
-        initHandle && ctx.typeof(initHandle) === "object"
-          ? (ctx.dump(initHandle) as RequestInit)
-          : undefined;
-
-      const promise = ctx.newPromise();
-
-      globalThis
-        .fetch(url, initObj)
-        .then(async (res) => {
-          if (!(this.#context && this.#runtime)) {
-            return; // Prevent memory access after dispose
-          }
-          const text = await res.text();
-          const responseHandle = ctx.newObject();
-
-          const okHandle = res.ok ? ctx.true : ctx.false;
-          ctx.setProp(responseHandle, "ok", okHandle);
-
-          const statusHandle = ctx.newNumber(res.status);
-          ctx.setProp(responseHandle, "status", statusHandle);
-          statusHandle.dispose();
-
-          const jsonFn = ctx.newFunction("json", () => {
-            const innerPromise = ctx.newPromise();
-            try {
-              const parsed = JSON.parse(text);
-              const valHandle = ctx.evalCode(`(${JSON.stringify(parsed)})`);
-              if (valHandle.error) {
-                innerPromise.reject(valHandle.error);
-                valHandle.error.dispose();
-              } else {
-                innerPromise.resolve(valHandle.value);
-                valHandle.value.dispose();
-              }
-            } catch (e) {
-              const errHandle = ctx.newString(String(e));
-              innerPromise.reject(errHandle);
-              errHandle.dispose();
-            }
-            this.#runtime?.executePendingJobs();
-            this.#flushOutputBatch();
-            return innerPromise.handle;
+    let activeResponse: Response | null = null;
+    const onAbort = () => {
+      if (entry.controller.signal.reason instanceof FetchPolicyError) {
+        return;
+      }
+      cancelStreamSafely(activeResponse?.body);
+      queueMicrotask(() => {
+        if (this.#isFetchEntryActive(entry)) {
+          this.#settleFetchEntry(entry, {
+            errorKind: "AbortError",
+            message: "The operation was aborted.",
+            ok: false,
           });
+        }
+      });
+    };
 
-          const textFn = ctx.newFunction("text", () => {
-            const innerPromise = ctx.newPromise();
-            const textHandle = ctx.newString(text);
-            innerPromise.resolve(textHandle);
-            textHandle.dispose();
-            this.#runtime?.executePendingJobs();
-            this.#flushOutputBatch();
-            return innerPromise.handle;
-          });
+    entry.controller.signal.addEventListener("abort", onAbort, { once: true });
 
-          this.#context.setProp(responseHandle, "json", jsonFn);
-          this.#context.setProp(responseHandle, "text", textFn);
+    try {
+      const policyOptions = {
+        allowPrivateNetwork: this.#allowPrivateNetwork,
+      };
+      const validatedUrl = assertFetchUrlAllowed(request.url, policyOptions);
+      const sanitizedHeaders = sanitizeRequestHeaders(request.headers);
 
-          promise.resolve(responseHandle);
-          responseHandle.dispose();
-          jsonFn.dispose();
-          textFn.dispose();
-          this.#runtime.executePendingJobs();
-          this.#flushOutputBatch();
-        })
-        .catch((err) => {
-          if (!(this.#context && this.#runtime)) {
-            return;
-          }
-          const errHandle = this.#context.newString(err.message);
-          promise.reject(errHandle);
-          errHandle.dispose();
-          this.#runtime.executePendingJobs();
-          this.#flushOutputBatch();
-        });
+      const requestInit: RequestInit = {
+        credentials: "omit",
+        headers: new Headers(sanitizedHeaders),
+        method: request.method,
+        mode: "cors",
+        redirect: "follow",
+        signal: entry.controller.signal,
+      };
+      if (request.body !== undefined) {
+        requestInit.body = request.body;
+      }
 
-      return promise.handle;
+      const response = await globalThis.fetch(validatedUrl.href, requestInit);
+      activeResponse = response;
+
+      if (!this.#isFetchEntryActive(entry)) {
+        cancelStreamSafely(response.body);
+        return;
+      }
+
+      try {
+        assertFetchResponseUrlAllowed(response.url, policyOptions);
+      } catch (redirectError) {
+        cancelStreamSafely(response.body);
+        entry.controller.abort(redirectError);
+        throw redirectError;
+      }
+
+      const bodyBytes = await readBoundedResponseBody(
+        response,
+        this.#config.maxFetchResponseBytes,
+        entry.controller
+      );
+
+      if (!this.#isFetchEntryActive(entry)) {
+        return;
+      }
+
+      const responseHeaders = sanitizeResponseHeaders(response.headers);
+      this.#settleFetchEntry(entry, {
+        bodyBytes,
+        headers: responseHeaders,
+        ok: true,
+        redirected: Boolean(response.redirected),
+        status: response.status,
+        statusText: response.statusText ?? "",
+        type: response.type || "default",
+        url: response.url || validatedUrl.href,
+      });
+    } catch (error) {
+      if (!this.#isFetchEntryActive(entry)) {
+        return;
+      }
+      this.#settleFetchEntry(
+        entry,
+        classifyFetchError(error, entry.controller.signal.aborted)
+      );
+    } finally {
+      entry.controller.signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  #settleFetchEntry(
+    entry: ActiveFetchEntry,
+    outcome: FetchSettlementOutcome
+  ): void {
+    if (!(this.#isFetchEntryActive(entry) && this.#context && this.#runtime)) {
+      return;
+    }
+
+    entry.isSettled = true;
+    this.#activeFetches.delete(entry.requestId);
+
+    const deadlineMs = this.#activeRun
+      ? this.#activeRun.deadlineMs
+      : Date.now() + this.#config.timeout;
+    if (this.#activeRun && Date.now() >= deadlineMs) {
+      if (entry.deferred.alive) {
+        entry.deferred.dispose();
+      }
+      this.#failActiveRunWithTimeout();
+      return;
+    }
+
+    let wasInterruptedByDeadline = false;
+    this.#armDeadlineInterrupt(deadlineMs, () => {
+      wasInterruptedByDeadline = true;
     });
 
-    ctx.setProp(ctx.global, "fetch", fetchHandle);
-    fetchHandle.dispose();
+    try {
+      this.#applyFetchOutcome(this.#context, entry, outcome);
+
+      const drainStatus = this.#drainMicrotasksUnderInterrupt(
+        entry.generation,
+        () => wasInterruptedByDeadline
+      );
+      if (drainStatus === "timeout") {
+        this.#failActiveRunWithTimeout("InternalError: interrupted");
+        return;
+      }
+
+      if (entry.generation === this.#contextGeneration) {
+        this.#flushOutputBatch();
+      }
+    } catch (error) {
+      if (entry.generation === this.#contextGeneration) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
+        this.#flushOutputBatch();
+      }
+    } finally {
+      this.#runtime?.removeInterruptHandler();
+      if (entry.deferred.alive) {
+        entry.deferred.dispose();
+      }
+      this.#settleActiveRunIfIdle();
+    }
+  }
+
+  #rejectFetchDeferred(
+    entry: ActiveFetchEntry,
+    outcome: Extract<FetchSettlementOutcome, { ok: false }>
+  ): void {
+    if (!(this.#context && entry.deferred.alive)) {
+      return;
+    }
+    const ctx = this.#context;
+    const errorHandle = ctx.newObject();
+    const kindHandle = ctx.newString(outcome.errorKind);
+    const messageHandle = ctx.newString(outcome.message);
+    try {
+      ctx.setProp(errorHandle, "errorKind", kindHandle);
+      ctx.setProp(errorHandle, "message", messageHandle);
+      entry.deferred.reject(errorHandle);
+    } finally {
+      kindHandle.dispose();
+      messageHandle.dispose();
+      errorHandle.dispose();
+    }
   }
 }

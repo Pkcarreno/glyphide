@@ -56,6 +56,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.url === "/slow") {
+    const timer = setTimeout(() => {
+      if (!res.writableEnded) {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("slow-ok");
+      }
+    }, 1000);
+    req.on("close", () => clearTimeout(timer));
+    return;
+  }
+
   // ── Security endpoints ─────────────────────────────────────────
 
   if (req.url === "/metadata") {

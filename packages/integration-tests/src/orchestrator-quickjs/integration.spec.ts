@@ -1,6 +1,8 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
   DEFAULT_MAX_TIMERS,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
   MAX_MAX_TIMERS,
 } from "@glyphide/quickjs-engine/types";
 import {
@@ -33,6 +35,10 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       expect(config).toHaveProperty(
         "maxOutputMemory",
         DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+      );
+      expect(config).toHaveProperty(
+        "maxFetchResponseBytes",
+        DEFAULT_MAX_FETCH_RESPONSE_BYTES
       );
       expect(config).toHaveProperty("maxTimers", DEFAULT_MAX_TIMERS);
       expect(config).toHaveProperty("isStateful", true);
@@ -67,6 +73,25 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       await expect(orchestrator.init({ maxTimers: 1.5 })).rejects.toThrow(
         "Invalid maxTimers"
       );
+    });
+
+    it("echoes custom valid maxFetchResponseBytes and rejects invalid values", async () => {
+      const customConfig = await orchestrator.init({
+        maxFetchResponseBytes: 8192,
+      });
+      expect(customConfig).toHaveProperty("maxFetchResponseBytes", 8192);
+
+      await expect(
+        orchestrator.init({ maxFetchResponseBytes: 0 })
+      ).rejects.toThrow("Invalid maxFetchResponseBytes");
+      await expect(
+        orchestrator.init({
+          maxFetchResponseBytes: MAX_MAX_FETCH_RESPONSE_BYTES + 1,
+        })
+      ).rejects.toThrow("Invalid maxFetchResponseBytes");
+      await expect(
+        orchestrator.init({ maxFetchResponseBytes: 1024.5 })
+      ).rejects.toThrow("Invalid maxFetchResponseBytes");
     });
   });
 
