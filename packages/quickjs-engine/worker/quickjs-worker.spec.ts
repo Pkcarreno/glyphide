@@ -15,10 +15,22 @@ describe("quickjs-worker", () => {
 
   it("forwards transfer lists for ENGINE.OUTPUT_BATCH and omits them for RPC responses", async () => {
     const calls: CapturedPostMessage[] = [];
+    const pendingResponses = new Map<unknown, () => void>();
+    const waitForMessageId = (id: unknown) =>
+      new Promise<void>((resolve) => {
+        pendingResponses.set(id, resolve);
+      });
+
     const fakeSelf = {
       onmessage: null as ((event: MessageEvent) => void) | null,
       postMessage: vi.fn((message: unknown, transfer?: Transferable[]) => {
         calls.push({ message, transfer });
+        const messageId = (message as { id?: unknown }).id;
+        const resolver = pendingResponses.get(messageId);
+        if (resolver) {
+          pendingResponses.delete(messageId);
+          resolver();
+        }
       }),
     };
     vi.stubGlobal("self", fakeSelf);
@@ -27,6 +39,7 @@ describe("quickjs-worker", () => {
 
     expect(fakeSelf.onmessage).toBeTypeOf("function");
 
+    const initDone = waitForMessageId(1);
     fakeSelf.onmessage?.({
       data: {
         id: 1,
@@ -36,7 +49,7 @@ describe("quickjs-worker", () => {
       },
     } as MessageEvent);
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await initDone;
 
     const initResponse = calls.find(
       (call) => (call.message as { id?: unknown }).id === 1
@@ -46,6 +59,7 @@ describe("quickjs-worker", () => {
 
     calls.length = 0;
 
+    const runDone = waitForMessageId(2);
     fakeSelf.onmessage?.({
       data: {
         id: 2,
@@ -55,7 +69,7 @@ describe("quickjs-worker", () => {
       },
     } as MessageEvent);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await runDone;
 
     const batchCall = calls.find(
       (call) =>
