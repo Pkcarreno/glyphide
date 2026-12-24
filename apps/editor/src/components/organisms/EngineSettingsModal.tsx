@@ -18,6 +18,7 @@ import { Button } from "../atoms/Button.tsx";
 import { Icon } from "../atoms/Icon.tsx";
 import { StepperInput } from "../atoms/StepperInput.tsx";
 import { OverlayDialog } from "../molecules/OverlayDialog.tsx";
+import { SettingRow } from "../molecules/SettingRow.tsx";
 
 /* ---------- Internal Components ---------- */
 
@@ -142,18 +143,16 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
             const inputId = createUniqueId();
 
             return (
-              <div class="flex flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <label
-                  class="text-on-surface min-w-0 cursor-pointer text-xs"
-                  for={inputId}
-                >
-                  {desc.label}
-                </label>
-
+              <SettingRow
+                density="compact"
+                forId={inputId}
+                isDisabled={!desc.isEditable}
+                label={desc.label}
+              >
                 <Show
                   fallback={
                     <input
-                      class="border-outline-variant text-on-surface focus:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 h-5 w-16 rounded border bg-transparent px-1 text-right text-xs outline-none focus:outline-none focus-visible:ring-3 disabled:opacity-50 aria-invalid:ring-3"
+                      class="border-outline-variant text-on-surface focus:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 h-5 w-full rounded border bg-transparent px-1 text-right text-xs outline-none focus:outline-none focus-visible:ring-3 disabled:opacity-50 aria-invalid:ring-3 sm:w-16 pointer-coarse:min-h-11 pointer-coarse:px-2"
                       disabled={!desc.isEditable}
                       id={inputId}
                       onInput={(e) => {
@@ -194,7 +193,7 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
                     )}
                   />
                 </Show>
-              </div>
+              </SettingRow>
             );
           }}
         </For>
