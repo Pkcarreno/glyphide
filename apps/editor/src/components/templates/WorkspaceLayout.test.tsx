@@ -1,5 +1,5 @@
 import { cleanup, render } from "@solidjs/testing-library";
-import { flush, resetErrorHalt } from "solid-js";
+import { createSignal, flush, resetErrorHalt } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspaceLayout, WorkspaceLayout } from "./WorkspaceLayout.tsx";
 
@@ -291,6 +291,139 @@ describe("WorkspaceLayout", () => {
     flush();
     expect(root.style.getPropertyValue("--editor-size")).toBe("50%");
   });
+
+  it("hides Header and StatusBar below md and shows MobileBar only below md", () => {
+    const { getByTestId } = render(() => (
+      <WorkspaceLayout.Root>
+        <WorkspaceLayout.Header data-testid="header">
+          <div />
+        </WorkspaceLayout.Header>
+        <WorkspaceLayout.Main>
+          <WorkspaceLayout.Editor>
+            <div />
+          </WorkspaceLayout.Editor>
+          <WorkspaceLayout.Console>
+            <div />
+          </WorkspaceLayout.Console>
+        </WorkspaceLayout.Main>
+        <WorkspaceLayout.StatusBar data-testid="status">
+          <div />
+        </WorkspaceLayout.StatusBar>
+        <WorkspaceLayout.MobileBar data-testid="mobile-bar">
+          <div />
+        </WorkspaceLayout.MobileBar>
+      </WorkspaceLayout.Root>
+    ));
+
+    const headerClasses = getByTestId("header").className.split(" ");
+    const statusClasses = getByTestId("status").className.split(" ");
+    const mobileBarClasses = getByTestId("mobile-bar").className.split(" ");
+
+    expect(headerClasses).toContain("hidden");
+    expect(headerClasses).toContain("md:block");
+    expect(statusClasses).toContain("hidden");
+    expect(statusClasses).toContain("md:block");
+    expect(mobileBarClasses).toContain("md:hidden");
+  });
+
+  it("defaults activePane to editor, switches panes, and keeps both panes mounted with preserved state", () => {
+    const editorMounts = vi.fn();
+    const consoleMounts = vi.fn();
+
+    function StatefulChild(props: { label: string; onMount: () => void }) {
+      props.onMount();
+      const [count, setCount] = createSignal(0);
+      return (
+        <button
+          data-testid={`counter-${props.label}`}
+          onClick={() => setCount((prev) => prev + 1)}
+          type="button"
+        >
+          {props.label}:{count()}
+        </button>
+      );
+    }
+
+    function PaneControls() {
+      const { activePane, setActivePane } = useWorkspaceLayout();
+      return (
+        <div>
+          <span data-testid="active-pane">{activePane()}</span>
+          <button onClick={() => setActivePane("console")} type="button">
+            Show console
+          </button>
+          <button onClick={() => setActivePane("editor")} type="button">
+            Show editor
+          </button>
+        </div>
+      );
+    }
+
+    const { getByRole, getByTestId } = render(() => (
+      <WorkspaceLayout.Root>
+        <WorkspaceLayout.Main>
+          <WorkspaceLayout.Editor data-testid="editor-pane">
+            <StatefulChild label="editor" onMount={editorMounts} />
+          </WorkspaceLayout.Editor>
+          <WorkspaceLayout.Console data-testid="console-pane">
+            <StatefulChild label="console" onMount={consoleMounts} />
+          </WorkspaceLayout.Console>
+        </WorkspaceLayout.Main>
+        <WorkspaceLayout.MobileBar>
+          <PaneControls />
+        </WorkspaceLayout.MobileBar>
+      </WorkspaceLayout.Root>
+    ));
+
+    const editorPane = getByTestId("editor-pane");
+    const consolePane = getByTestId("console-pane");
+    const editorCounter = getByTestId("counter-editor");
+    const consoleCounter = getByTestId("counter-console");
+
+    expect(getByTestId("active-pane").textContent).toBe("editor");
+    expect(editorPane.getAttribute("data-active")).toBe("true");
+    expect(consolePane.getAttribute("data-active")).toBe("false");
+    expect(editorPane.className.split(" ")).toContain("flex");
+    expect(editorPane.className.split(" ")).not.toContain("hidden");
+    expect(editorPane.className.split(" ")).not.toContain("border-b");
+    expect(consolePane.className.split(" ")).toContain("hidden");
+    expect(consolePane.className.split(" ")).toContain("md:flex");
+    expect(consolePane.className.split(" ")).toContain("h-full");
+    expect(consolePane.className.split(" ")).toContain("flex-1");
+    expect(consolePane.className.split(" ")).toContain("md:h-auto");
+    expect(consolePane.className.split(" ")).not.toContain("h-1/3");
+    expect(consolePane.className.split(" ")).not.toContain("min-h-[200px]");
+
+    editorCounter.click();
+    flush();
+    expect(editorCounter.textContent).toBe("editor:1");
+
+    getByRole("button", { name: "Show console" }).click();
+    flush();
+
+    expect(getByTestId("active-pane").textContent).toBe("console");
+    expect(editorPane.getAttribute("data-active")).toBe("false");
+    expect(consolePane.getAttribute("data-active")).toBe("true");
+    expect(editorPane.className.split(" ")).toContain("hidden");
+    expect(editorPane.className.split(" ")).toContain("md:flex");
+    expect(consolePane.className.split(" ")).toContain("flex");
+    expect(consolePane.className.split(" ")).not.toContain("hidden");
+
+    consoleCounter.click();
+    flush();
+    expect(consoleCounter.textContent).toBe("console:1");
+
+    getByRole("button", { name: "Show editor" }).click();
+    flush();
+
+    expect(getByTestId("active-pane").textContent).toBe("editor");
+    expect(getByTestId("counter-editor")).toBe(editorCounter);
+    expect(getByTestId("counter-console")).toBe(consoleCounter);
+    expect(editorCounter.textContent).toBe("editor:1");
+    expect(consoleCounter.textContent).toBe("console:1");
+    expect(editorMounts).toHaveBeenCalledOnce();
+    expect(consoleMounts).toHaveBeenCalledOnce();
+  });
 });
 
 describe("WorkspaceLayout context contract", () => {
@@ -321,6 +454,22 @@ describe("WorkspaceLayout context contract", () => {
         <WorkspaceLayout.Editor>
           <div>Orphan</div>
         </WorkspaceLayout.Editor>
+      ));
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).constructor.name).toBe("ContextNotFoundError");
+  });
+
+  it("throws native ContextNotFoundError when MobileBar is rendered outside WorkspaceLayout.Root", () => {
+    let caught: unknown;
+    try {
+      render(() => (
+        <WorkspaceLayout.MobileBar>
+          <div>Orphan</div>
+        </WorkspaceLayout.MobileBar>
       ));
     } catch (error) {
       caught = error;

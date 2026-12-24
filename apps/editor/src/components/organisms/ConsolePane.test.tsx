@@ -168,6 +168,16 @@ describe("ConsolePane", () => {
     expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
+  it("applies mobile-only bottom scroll clearance on the VirtualList container", () => {
+    setEntries([]);
+    const { container } = render(() => <ConsolePane />);
+    const scrollContainer = container.querySelector(".overflow-y-auto");
+    const classes = (scrollContainer?.className ?? "").split(" ");
+
+    expect(classes).toContain("pb-32");
+    expect(classes).toContain("md:pb-0");
+  });
+
   it("when output stats report retained and dropped entries, keeps usage telemetry out of the console pane", () => {
     setEntries([]);
     setStats({

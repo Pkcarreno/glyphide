@@ -545,4 +545,93 @@ describe("CodeField", () => {
       expect(errorSpy).not.toHaveBeenCalled();
     });
   });
+
+  it("applies mobile-only bottom scroll clearance on .cm-content", () => {
+    const { container } = render(() => <CodeField value="const a = 1;" />);
+    const wrapperClasses = (container.firstElementChild?.className ?? "").split(
+      " "
+    );
+    expect(wrapperClasses).toContain("[&_.cm-content]:pb-32");
+    expect(wrapperClasses).toContain("md:[&_.cm-content]:pb-1");
+  });
+
+  it("requests measure and restores scroll offset after hidden-to-visible transition", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observers: Array<{
+      callback: ResizeObserverCallback;
+      targets: Set<Element>;
+    }> = [];
+
+    class MockResizeObserver implements ResizeObserver {
+      private readonly record: {
+        callback: ResizeObserverCallback;
+        targets: Set<Element>;
+      };
+
+      constructor(callback: ResizeObserverCallback) {
+        this.record = { callback, targets: new Set() };
+        observers.push(this.record);
+      }
+
+      observe(target: Element) {
+        this.record.targets.add(target);
+      }
+
+      unobserve(target: Element) {
+        this.record.targets.delete(target);
+      }
+
+      disconnect() {
+        this.record.targets.clear();
+      }
+    }
+
+    globalThis.ResizeObserver = MockResizeObserver;
+    try {
+      const { container } = render(() => <CodeField value="const a = 1;" />);
+      const wrapper = container.firstElementChild as HTMLDivElement;
+      const view = getEditorView(container);
+      const requestMeasureSpy = vi.spyOn(view, "requestMeasure");
+
+      let wrapperHeight = 400;
+      Object.defineProperty(wrapper, "clientHeight", {
+        configurable: true,
+        get: () => wrapperHeight,
+      });
+      Object.defineProperty(view.scrollDOM, "clientHeight", {
+        configurable: true,
+        get: () => wrapperHeight,
+      });
+
+      const notifyResize = () => {
+        for (const observer of observers) {
+          if (observer.targets.has(wrapper)) {
+            observer.callback([], {} as ResizeObserver);
+          }
+        }
+      };
+
+      view.scrollDOM.scrollTop = 180;
+      view.scrollDOM.scrollLeft = 40;
+      fireEvent.scroll(view.scrollDOM);
+
+      // Simulate display: none collapse resetting scroll offsets.
+      wrapperHeight = 0;
+      view.scrollDOM.scrollTop = 0;
+      view.scrollDOM.scrollLeft = 0;
+      notifyResize();
+
+      expect(requestMeasureSpy).not.toHaveBeenCalled();
+
+      // Simulate returning to visible layout.
+      wrapperHeight = 400;
+      notifyResize();
+
+      expect(requestMeasureSpy).toHaveBeenCalledTimes(1);
+      expect(view.scrollDOM.scrollTop).toBe(180);
+      expect(view.scrollDOM.scrollLeft).toBe(40);
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
 });

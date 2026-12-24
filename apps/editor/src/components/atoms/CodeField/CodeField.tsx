@@ -144,7 +144,46 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
     lastSyncedValue = initialValue;
     setView(editorView);
 
+    const { scrollDOM } = editorView;
+    let savedScrollTop = 0;
+    let savedScrollLeft = 0;
+    let wasHidden = false;
+
+    const handleScroll = () => {
+      if (scrollDOM.clientHeight > 0) {
+        savedScrollTop = scrollDOM.scrollTop;
+        savedScrollLeft = scrollDOM.scrollLeft;
+      }
+    };
+
+    scrollDOM.addEventListener("scroll", handleScroll, { passive: true });
+
+    // Recalculate CodeMirror layout and restore scroll offsets after display: none switches.
+    let resizeObserver: ResizeObserver | undefined;
+    if (containerRef && typeof ResizeObserver === "function") {
+      const observedContainer = containerRef;
+      resizeObserver = new ResizeObserver(() => {
+        if (observedContainer.clientHeight === 0) {
+          wasHidden = true;
+          return;
+        }
+        if (wasHidden) {
+          wasHidden = false;
+          editorView.requestMeasure();
+          if (savedScrollTop !== 0) {
+            scrollDOM.scrollTop = savedScrollTop;
+          }
+          if (savedScrollLeft !== 0) {
+            scrollDOM.scrollLeft = savedScrollLeft;
+          }
+        }
+      });
+      resizeObserver.observe(observedContainer);
+    }
+
     return () => {
+      scrollDOM.removeEventListener("scroll", handleScroll);
+      resizeObserver?.disconnect();
       editorView.destroy();
       lastSyncedValue = undefined;
       setView(undefined);
@@ -209,7 +248,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
 
   return (
     <div
-      class="bg-editor-bg h-full min-h-[300px] w-full overflow-hidden"
+      class="bg-editor-bg h-full min-h-[300px] w-full overflow-hidden [&_.cm-content]:pb-32 md:[&_.cm-content]:pb-1"
       ref={(el) => {
         containerRef = el;
       }}

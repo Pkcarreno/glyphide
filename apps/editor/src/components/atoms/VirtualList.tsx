@@ -278,10 +278,11 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       ) {
         return;
       }
-      const targetTop = Math.max(
-        0,
-        untrack(physicalScrollHeight) - untrack(clientHeight)
+      const contentHeight = Math.max(
+        untrack(physicalScrollHeight),
+        scrollContainerElement.scrollHeight
       );
+      const targetTop = Math.max(0, contentHeight - untrack(clientHeight));
       // Skip redundant DOM writes at the ceiling so compositor scroll animations are not aborted.
       if (Math.abs(scrollContainerElement.scrollTop - targetTop) <= 0.5) {
         lastScrollTop = scrollContainerElement.scrollTop;
@@ -582,7 +583,13 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       isDraggingScrollbar = false;
     };
 
+    let hasHadNonZeroHeight = false;
+
     const handleScroll = () => {
+      // Ignore synthetic scrollTop resets emitted while collapsing to display: none.
+      if (container.clientHeight === 0 && hasHadNonZeroHeight) {
+        return;
+      }
       const nextScrollTop = container.scrollTop;
       const mappingBefore = untrack(scrollMapping);
       const currentMax = mappingBefore.maxPhysicalScrollTop;
@@ -610,8 +617,26 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       setScrollTop(resolved.effectiveScrollTop);
     };
 
+    let previousClientHeight = 0;
+
     const handleResize = () => {
-      setClientHeight(container.clientHeight);
+      const nextHeight = container.clientHeight;
+      if (nextHeight > 0) {
+        hasHadNonZeroHeight = true;
+      }
+      if (
+        previousClientHeight === 0 &&
+        nextHeight > 0 &&
+        !untrack(isPinnedToBottom)
+      ) {
+        const savedScrollTop = untrack(scrollTop);
+        if (savedScrollTop > 0 && container.scrollTop !== savedScrollTop) {
+          programmaticScrollTarget = savedScrollTop;
+          container.scrollTop = savedScrollTop;
+        }
+      }
+      previousClientHeight = nextHeight;
+      setClientHeight(nextHeight);
     };
 
     container.addEventListener("scroll", handleScroll, { passive: true });

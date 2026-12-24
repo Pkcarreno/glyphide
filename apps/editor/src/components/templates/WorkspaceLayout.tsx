@@ -28,9 +28,13 @@ function clampEditorSize(size: number): number {
 
 /* ---------- Context ---------- */
 
+type WorkspacePane = "editor" | "console";
+
 interface WorkspaceLayoutContextValue {
+  activePane: Accessor<WorkspacePane>;
   editorSize: Accessor<number>;
   resizeByDelta: (deltaX: number) => void;
+  setActivePane: (pane: WorkspacePane) => void;
   setContainerElement: (el: HTMLElement | undefined) => void;
 }
 
@@ -67,6 +71,7 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
   const rest = omit(props, "class", "children", "defaultEditorSize", "style");
 
   let containerElement: HTMLElement | undefined;
+  const [activePane, setActivePane] = createSignal<WorkspacePane>("editor");
   const [editorSize, setEditorSize] = createSignal<number>(
     untrack(() => clampEditorSize(props.defaultEditorSize))
   );
@@ -102,7 +107,13 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
 
   return (
     <WorkspaceLayoutContext
-      value={{ editorSize, resizeByDelta, setContainerElement }}
+      value={{
+        activePane,
+        editorSize,
+        resizeByDelta,
+        setActivePane,
+        setContainerElement,
+      }}
     >
       <div
         class={cn(
@@ -133,7 +144,10 @@ function WorkspaceLayoutHeader(props: ParentProps<WorkspaceLayoutHeaderProps>) {
   const rest = omit(props, "class", "children");
 
   return (
-    <div class={cn("relative z-20 shrink-0", props.class)} {...rest}>
+    <div
+      class={cn("relative z-20 hidden shrink-0 md:block", props.class)}
+      {...rest}
+    >
       {props.children}
     </div>
   );
@@ -178,16 +192,18 @@ interface WorkspaceLayoutEditorProps
 
 /** Primary editor pane inside `<WorkspaceLayout.Main>`. */
 function WorkspaceLayoutEditor(props: ParentProps<WorkspaceLayoutEditorProps>) {
-  useWorkspaceLayout();
+  const { activePane } = useWorkspaceLayout();
   const rest = omit(props, "class", "children");
+  const isActive = () => activePane() === "editor";
 
   return (
     <div
       class={cn(
-        "border-outline-variant flex flex-col overflow-hidden border-b transition-none md:border-b-0",
-        "flex-1 md:flex-none md:basis-(--editor-size)",
+        "h-full flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-(--editor-size)",
+        isActive() ? "flex" : "hidden md:flex",
         props.class
       )}
+      data-active={isActive() ? "true" : "false"}
       {...rest}
     >
       {props.children}
@@ -229,17 +245,18 @@ interface WorkspaceLayoutConsoleProps
 function WorkspaceLayoutConsole(
   props: ParentProps<WorkspaceLayoutConsoleProps>
 ) {
-  useWorkspaceLayout();
+  const { activePane } = useWorkspaceLayout();
   const rest = omit(props, "class", "children");
+  const isActive = () => activePane() === "console";
 
   return (
     <div
       class={cn(
-        "flex flex-col overflow-hidden transition-none",
-        "flex-1 md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)]",
-        "h-1/3 min-h-[200px] md:h-auto",
+        "h-full flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)]",
+        isActive() ? "flex" : "hidden md:flex",
         props.class
       )}
+      data-active={isActive() ? "true" : "false"}
       {...rest}
     >
       {props.children}
@@ -262,7 +279,31 @@ function WorkspaceLayoutStatusBar(
   const rest = omit(props, "class", "children");
 
   return (
-    <div class={cn("relative z-20 shrink-0", props.class)} {...rest}>
+    <div
+      class={cn("relative z-20 hidden shrink-0 md:block", props.class)}
+      {...rest}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/* ---------- MobileBar ---------- */
+
+interface WorkspaceLayoutMobileBarProps
+  extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "children"> {
+  class?: string;
+}
+
+/** Bottom floating action bar slot rendered only below the `md` breakpoint. */
+function WorkspaceLayoutMobileBar(
+  props: ParentProps<WorkspaceLayoutMobileBarProps>
+) {
+  useWorkspaceLayout();
+  const rest = omit(props, "class", "children");
+
+  return (
+    <div class={cn("md:hidden", props.class)} {...rest}>
       {props.children}
     </div>
   );
@@ -271,7 +312,7 @@ function WorkspaceLayoutStatusBar(
 /* ---------- Unified Namespace ---------- */
 
 /**
- * Main layout template coordinating Header, Main, Editor, Resizer, Console, and StatusBar.
+ * Main layout template coordinating Header, Main, Editor, Resizer, Console, StatusBar, and MobileBar.
  * Handles responsive resizer logic between the Editor and Console panes via CSS and context state.
  *
  * @public
@@ -281,6 +322,7 @@ const WorkspaceLayout = {
   Editor: WorkspaceLayoutEditor,
   Header: WorkspaceLayoutHeader,
   Main: WorkspaceLayoutMain,
+  MobileBar: WorkspaceLayoutMobileBar,
   Resizer: WorkspaceLayoutResizer,
   Root: WorkspaceLayoutRoot,
   StatusBar: WorkspaceLayoutStatusBar,
@@ -295,7 +337,9 @@ export {
   type WorkspaceLayoutEditorProps,
   type WorkspaceLayoutHeaderProps,
   type WorkspaceLayoutMainProps,
+  type WorkspaceLayoutMobileBarProps,
   type WorkspaceLayoutResizerProps,
   type WorkspaceLayoutRootProps,
   type WorkspaceLayoutStatusBarProps,
+  type WorkspacePane,
 };
