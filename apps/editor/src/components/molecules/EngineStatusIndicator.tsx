@@ -10,13 +10,15 @@ import {
 } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
 
+type EngineStatus = "blocked" | "error" | "initializing" | "ready" | "running";
+
 const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 function StatusDisplay(
   rawProps: VoidProps<{
     isDirty?: boolean;
     isSpinning?: boolean;
-    status: string;
+    status: EngineStatus;
   }>
 ) {
   const props = merge({ isDirty: false, isSpinning: false }, rawProps);
@@ -71,7 +73,7 @@ function EngineResolvedStatus(_props: VoidProps) {
     isPending(() => core.engine.executionState()) ||
     core.engine.isRunning();
 
-  const status = (): string => {
+  const status = (): EngineStatus => {
     if (isRunPending()) {
       return "running";
     }
@@ -93,9 +95,9 @@ function EngineResolvedStatus(_props: VoidProps) {
 }
 
 /**
- * Live execution engine status indicator shared between desktop `StatusBar`
- * and mobile `MobileContextBar`. Displays `initializing`, `ready`, `running`,
- * `blocked`, or `error`, plus an `Execution Stale` badge when the buffer is dirty.
+ * Live status indicator for the active engine, shared between desktop
+ * `StatusBar` and mobile `MobileContextBar`. Displays `initializing`, `ready`,
+ * `running`, `blocked`, or `error`, plus an `Execution Stale` badge when dirty.
  */
 function EngineStatusIndicator(_props: VoidProps) {
   const core = useEditor();

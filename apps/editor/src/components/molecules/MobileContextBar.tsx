@@ -43,7 +43,7 @@ function formatParameterValue(
     : String(displayValue);
 }
 
-function getSafeEngineDefinition(
+function findEngineDefinition(
   getDefinition: (id: string) => EngineDefinition,
   engineId: string
 ): Partial<EngineDefinition> | undefined {
@@ -122,10 +122,11 @@ function EngineConfigRows(
 ) {
   const core = useEditor();
   const definition = () =>
-    getSafeEngineDefinition(core.engineRegistry.getDefinition, props.engineId);
+    findEngineDefinition(core.engineRegistry.getDefinition, props.engineId);
   const descriptors = () => definition()?.paramDescriptors ?? [];
   const defaultParams = () =>
     (definition()?.defaultInitParams ?? {}) as Record<string, unknown>;
+  const isShowingDefaults = () => props.params === null;
 
   return (
     <Show
@@ -145,6 +146,11 @@ function EngineConfigRows(
           )}
         </For>
       </dl>
+      <Show when={isShowingDefaults()}>
+        <p class="text-token-comment pt-1 text-xs">
+          Showing defaults while the engine is unavailable.
+        </p>
+      </Show>
     </Show>
   );
 }

@@ -28,7 +28,7 @@ export function formatEntryCount(
   return `${formatCount(count)} ${count === 1 ? "entry" : "entries"}`;
 }
 
-/** Formats the compact retained/dropped output summary for status strips. */
+/** Formats a compact summary of retained and dropped entries for status strips. */
 export function formatCompactOutputSummary(stats: OutputStats): string {
   const retained = formatEntryCount(stats.retainedEntries, formatCompactCount);
   if (stats.evictedEntries > 0) {

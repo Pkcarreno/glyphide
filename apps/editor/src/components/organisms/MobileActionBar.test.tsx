@@ -1059,7 +1059,6 @@ describe("MobileActionBar", () => {
     expect(text).toContain("Selection");
     expect(text).toContain("4l, 42c");
 
-    // Updated init params and evicted output reflect live in expanded telemetry.
     setMockActiveInitParams({
       language: "javascript",
       maxFetchResponseBytes: 8 * 1024 * 1024,
@@ -1155,6 +1154,9 @@ describe("MobileActionBar", () => {
     expect(panel.textContent).toContain("Untitled");
     expect(panel.textContent).toContain("Max Active Timers");
     expect(panel.textContent).toContain("1024");
+    expect(panel.textContent).toContain(
+      "Showing defaults while the engine is unavailable."
+    );
 
     resolveEngine(null);
     await waitFor(() => {
@@ -1214,7 +1216,6 @@ describe("MobileActionBar", () => {
       name: "Session telemetry",
     });
 
-    // Taps inside the expanded panel or upper action capsule keep the tray open.
     fireEvent.pointerDown(panel);
     fireEvent.mouseDown(panel);
     fireEvent.pointerDown(upperCapsule);
@@ -1222,12 +1223,10 @@ describe("MobileActionBar", () => {
     flush();
     expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
 
-    // Outside pointerDown collapses the tray.
     fireEvent.pointerDown(document.body);
     flush();
     expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
 
-    // Reopen and verify mouseDown outside also collapses the tray.
     fireEvent.click(
       within(contextStrip).getByRole("button", {
         name: "Expand session telemetry",
