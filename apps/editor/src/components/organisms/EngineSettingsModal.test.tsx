@@ -321,6 +321,41 @@ describe("EngineSettingsForm accessibility and editability", () => {
     fireEvent.click(tagLabel);
     expect(onTagClick).toHaveBeenCalledOnce();
   });
+
+  it("marks non-editable parameter rows as disabled and styles editable rows normally", () => {
+    render(() => <EngineSettingsModal />);
+
+    const retriesLabel = screen.getByText("Retries") as HTMLLabelElement;
+    const retriesRow = retriesLabel.closest("[data-disabled]");
+    expect(retriesRow?.getAttribute("data-disabled")).toBe("true");
+    expect(retriesLabel.className).toContain("opacity-50");
+    expect(retriesLabel.className).toContain("cursor-not-allowed");
+    expect(retriesLabel.className).not.toContain("cursor-pointer");
+
+    const timeoutLabel = screen.getByText("Timeout (s)") as HTMLLabelElement;
+    expect(timeoutLabel.closest("[data-disabled]")).toBeNull();
+    expect(timeoutLabel.className).toContain("cursor-pointer");
+    expect(timeoutLabel.className).not.toContain("opacity-50");
+  });
+
+  it("applies responsive stacking and 44px coarse-pointer touch targets to parameter rows", () => {
+    render(() => <EngineSettingsModal />);
+
+    const timeoutLabel = screen.getByText("Timeout (s)") as HTMLLabelElement;
+    const timeoutInput = screen.getByLabelText("Timeout (s)");
+    let timeoutRow = timeoutLabel.parentElement;
+    while (timeoutRow && !timeoutRow.contains(timeoutInput)) {
+      timeoutRow = timeoutRow.parentElement;
+    }
+    expect(timeoutRow?.className).toContain("flex-col");
+    expect(timeoutRow?.className).toContain("sm:flex-row");
+    expect(timeoutLabel.className).toContain("pointer-coarse:min-h-11");
+
+    const retriesLabel = screen.getByText("Retries") as HTMLLabelElement;
+    const retriesInput = screen.getByLabelText("Retries") as HTMLInputElement;
+    expect(retriesLabel.className).toContain("pointer-coarse:min-h-11");
+    expect(retriesInput.className).toContain("pointer-coarse:min-h-11");
+  });
 });
 
 describe("EngineSettingsStatus variants and transitions", () => {
