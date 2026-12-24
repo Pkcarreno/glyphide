@@ -2534,11 +2534,8 @@ describe("QuickJSEngineAdapter", () => {
       expect(events.at(-1)).toBe("response");
     });
 
-    it("amortizes performance.now() checks every 32 emits and flushes after 16 ms", async () => {
-      const currentTimeMs = 100;
-      const perfSpy = vi
-        .spyOn(performance, "now")
-        .mockImplementation(() => currentTimeMs);
+    it("amortizes performance.now() checks after 32 emits and flushes after 16 ms", async () => {
+      const perfSpy = vi.spyOn(performance, "now").mockReturnValue(100);
 
       const batches: EngineOutputBatchPayload[] = [];
       let resolveInit!: () => void;
@@ -2561,57 +2558,314 @@ describe("QuickJSEngineAdapter", () => {
         }
       );
 
+      try {
+        adapter.handleMessage({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+        });
+        await initDone;
+
+        perfSpy.mockClear();
+        adapter.handleMessage({
+          id: 2,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              for (let i = 0; i < 256; i++) {
+                console.log(i);
+              }
+            `,
+          },
+        });
+
+        // Emits 1..32 read the clock; emits 33..256 check every 32 emits (7 reads) => 39 reads total.
+        expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(48);
+        expect(perfSpy.mock.calls.length).toBeLessThan(256);
+        expect(batches).toHaveLength(1);
+        expect(batches[0].count).toBe(256);
+
+        // Once a burst enters strided mode, an elapsed >= 16 ms interval flushes on the next check.
+        batches.length = 0;
+        let calls = 0;
+        perfSpy.mockImplementation(() => {
+          calls += 1;
+          return calls >= 33 ? 120 : 100;
+        });
+        adapter.handleMessage({
+          id: 3,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              for (let i = 0; i < 70; i++) {
+                console.log(i);
+              }
+            `,
+          },
+        });
+
+        expect(batches).toHaveLength(2);
+        expect(batches[0].count).toBe(64);
+        expect(batches[1].count).toBe(6);
+      } finally {
+        perfSpy.mockRestore();
+      }
+    });
+
+    it("flushes initial logs during long synchronous compute without harming timeout bounds", async () => {
+      const eventOrder: string[] = [];
+      const batchTimesMs: number[] = [];
+      const rawBatches: Array<{
+        payload: EngineOutputBatchPayload;
+        transfer?: Transferable[];
+      }> = [];
+      let responseTimeMs = 0;
+      const initResolvers = new Map<number | string | null, () => void>();
+      const waitForInit = (requestId: number) =>
+        new Promise<void>((resolve) => {
+          initResolvers.set(requestId, resolve);
+        });
+
+      adapter.setup(
+        (response) => {
+          responseTimeMs = performance.now();
+          eventOrder.push(
+            `response:${response.error ? "error" : "ok"}:${String(response.id)}`
+          );
+          const resolver = initResolvers.get(response.id);
+          if (resolver) {
+            initResolvers.delete(response.id);
+            resolver();
+          }
+        },
+        (method, params, transfer) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            batchTimesMs.push(performance.now());
+            rawBatches.push({ payload: params, transfer });
+            eventOrder.push("batch");
+          }
+        }
+      );
+
+      const firstInitDone = waitForInit(1);
       adapter.handleMessage({
         id: 1,
         jsonrpc: "2.0",
         method: EngineMethod.Init,
       });
-      await initDone;
+      await firstInitDone;
 
-      perfSpy.mockClear();
+      // Sub-case 1: no post-compute log; batch must still flush mid-compute via interrupt handler.
+      eventOrder.length = 0;
+      batchTimesMs.length = 0;
+      rawBatches.length = 0;
+      responseTimeMs = 0;
       adapter.handleMessage({
         id: 2,
         jsonrpc: "2.0",
         method: EngineMethod.Run,
         params: {
           code: `
-            for (let i = 0; i < 65; i++) {
-              console.log(i);
+            console.log("before-sync-1");
+            console.log("before-sync-2");
+            {
+              const start = performance.now();
+              let acc = 0;
+              while (performance.now() - start < 80) {
+                for (let k = 0; k < 2000; k += 1) {
+                  acc += k;
+                }
+              }
             }
           `,
         },
       });
 
-      // Emit 1 sets batch start time, emit 33 and emit 65 read clock => 3 calls total.
-      expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(4);
-      expect(batches).toHaveLength(1);
-      expect(batches[0].count).toBe(65);
+      expect(rawBatches).toHaveLength(1);
+      expect(rawBatches[0].transfer).toEqual([rawBatches[0].payload.buffer]);
+      expect(eventOrder).toEqual(["batch", "response:ok:2"]);
+      expect(
+        decodeOutputBatch(rawBatches[0].payload).map((record) => record.data)
+      ).toEqual([
+        [{ type: "string", value: "before-sync-1" }],
+        [{ type: "string", value: "before-sync-2" }],
+      ]);
+      expect(responseTimeMs - batchTimesMs[0]).toBeGreaterThanOrEqual(30);
 
-      // Now verify an elapsed >= 16 ms interval triggers an inline flush on the 33rd emit.
-      batches.length = 0;
-      let calls = 0;
-      perfSpy.mockImplementation(() => {
-        calls += 1;
-        return calls >= 2 ? 120 : 100;
-      });
+      // Sub-case 2: with a post-compute log, initial log arrives well before the trailing log.
+      eventOrder.length = 0;
+      batchTimesMs.length = 0;
+      rawBatches.length = 0;
       adapter.handleMessage({
         id: 3,
         jsonrpc: "2.0",
         method: EngineMethod.Run,
         params: {
           code: `
-            for (let i = 0; i < 34; i++) {
-              console.log(i);
+            console.log("before-sync");
+            {
+              const start = performance.now();
+              let acc = 0;
+              while (performance.now() - start < 80) {
+                for (let k = 0; k < 2000; k += 1) {
+                  acc += k;
+                }
+              }
             }
+            console.log("after-sync");
           `,
         },
       });
 
-      expect(batches).toHaveLength(2);
-      expect(batches[0].count).toBe(33);
-      expect(batches[1].count).toBe(1);
+      expect(rawBatches).toHaveLength(2);
+      expect(
+        decodeOutputBatch(rawBatches[0].payload).map((record) => record.data)
+      ).toEqual([[{ type: "string", value: "before-sync" }]]);
+      expect(
+        decodeOutputBatch(rawBatches[1].payload).map((record) => record.data)
+      ).toEqual([[{ type: "string", value: "after-sync" }]]);
+      expect(batchTimesMs[1] - batchTimesMs[0]).toBeGreaterThanOrEqual(30);
 
-      perfSpy.mockRestore();
+      // Sub-case 3: timeout precision remains intact with a pending batch.
+      eventOrder.length = 0;
+      rawBatches.length = 0;
+      const secondInitDone = waitForInit(4);
+      adapter.handleMessage({
+        id: 4,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: { timeout: 50 },
+      });
+      await secondInitDone;
+
+      eventOrder.length = 0;
+      const timeoutStartMs = performance.now();
+      adapter.handleMessage({
+        id: 5,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            console.log("before-timeout");
+            while (true) {}
+          `,
+        },
+      });
+      const timeoutElapsedMs = performance.now() - timeoutStartMs;
+
+      expect(eventOrder).toEqual(["batch", "response:error:5"]);
+      expect(
+        decodeOutputBatch(rawBatches[0].payload).map((record) => record.data)
+      ).toEqual([[{ type: "string", value: "before-timeout" }]]);
+      expect(timeoutElapsedMs).toBeLessThan(300);
+    });
+
+    it("flushes sporadic low-volume logs under 32 emits after 16 ms", async () => {
+      const perfSpy = vi.spyOn(performance, "now");
+      const rawBatches: Array<{
+        payload: EngineOutputBatchPayload;
+        transfer?: Transferable[];
+      }> = [];
+      let resolveInit!: () => void;
+      const initDone = new Promise<void>((resolve) => {
+        resolveInit = resolve;
+      });
+
+      adapter.setup(
+        (response) => {
+          if (response.id === 1) {
+            resolveInit();
+          }
+        },
+        (method, params, transfer) => {
+          if (
+            method === EngineMethod.OutputBatch &&
+            isEngineOutputBatchPayload(params)
+          ) {
+            rawBatches.push({ payload: params, transfer });
+          }
+        }
+      );
+
+      try {
+        adapter.handleMessage({
+          id: 1,
+          jsonrpc: "2.0",
+          method: EngineMethod.Init,
+        });
+        await initDone;
+
+        // Sub-case 1: emits spaced >= 16 ms apart flush [2, 1, 1] without waiting for 32 emits.
+        const spacedTimesMs = [100, 120, 140, 160];
+        let spacedCallIndex = 0;
+        perfSpy.mockImplementation(() => {
+          const nextTime =
+            spacedTimesMs[Math.min(spacedCallIndex, spacedTimesMs.length - 1)];
+          spacedCallIndex += 1;
+          return nextTime;
+        });
+
+        adapter.handleMessage({
+          id: 2,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              console.log("a");
+              console.log("b");
+              console.log("c");
+              console.log("d");
+            `,
+          },
+        });
+
+        expect(rawBatches.map((batch) => batch.payload.count)).toEqual([
+          2, 1, 1,
+        ]);
+        for (const batch of rawBatches) {
+          expect(batch.transfer).toEqual([batch.payload.buffer]);
+        }
+        expect(
+          rawBatches
+            .flatMap((batch) => decodeOutputBatch(batch.payload))
+            .map((record) => record.data)
+        ).toEqual([
+          [{ type: "string", value: "a" }],
+          [{ type: "string", value: "b" }],
+          [{ type: "string", value: "c" }],
+          [{ type: "string", value: "d" }],
+        ]);
+
+        // Sub-case 2: a small burst (< 32 emits) flushes as soon as the clock jumps >= 16 ms.
+        rawBatches.length = 0;
+        let burstCallCount = 0;
+        perfSpy.mockImplementation(() => {
+          burstCallCount += 1;
+          return burstCallCount >= 6 ? 120 : 100;
+        });
+
+        adapter.handleMessage({
+          id: 3,
+          jsonrpc: "2.0",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              for (let i = 0; i < 7; i++) {
+                console.log(i);
+              }
+            `,
+          },
+        });
+
+        expect(rawBatches.map((batch) => batch.payload.count)).toEqual([6, 1]);
+      } finally {
+        perfSpy.mockRestore();
+      }
     });
 
     it("flushes buffered records strictly before sending RUN error responses", async () => {
