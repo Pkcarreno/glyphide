@@ -1,5 +1,4 @@
 import type { JSX } from "@solidjs/web";
-import Trash from "lucide-solid/icons/trash";
 import type { Accessor, VoidProps } from "solid-js";
 import { createMemo, Errored, omit, Show, untrack } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
@@ -16,7 +15,6 @@ import type {
 import { createConsoleProjection } from "../../helpers/console-projection.ts";
 import { ConsoleTableView } from "../atoms/ConsoleTableView.tsx";
 import { ExpandableScope } from "../atoms/ExpandableNode.tsx";
-import { Icon } from "../atoms/Icon.tsx";
 import { VirtualList } from "../atoms/VirtualList.tsx";
 import { ConsoleGroupView } from "../molecules/ConsoleGroupView.tsx";
 import { ConsoleMessage } from "../molecules/ConsoleMessage.tsx";
@@ -192,35 +190,15 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
     output: core.output,
   });
 
-  function handleClear() {
-    core.output.clearEntries();
-    projection.reset();
-  }
-
   return (
     <section
+      aria-label="Output"
       class={cn(
         "bg-surface flex h-full w-full flex-col overflow-hidden",
         props.class
       )}
       {...rest}
     >
-      <div class="border-outline-variant flex shrink-0 items-center justify-between border-b px-4 py-1.5">
-        <h2 class="text-on-surface-variant text-section-header font-sans font-bold tracking-widest uppercase select-none">
-          Output
-        </h2>
-        <div class="flex items-center gap-1">
-          <button
-            class="text-on-surface-variant text-status-bar hover:border-outline-variant hover:bg-surface-variant hover:text-on-surface focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 flex cursor-pointer items-center gap-1 rounded-sm border border-transparent px-1.5 py-0.5 font-medium tracking-wider uppercase transition-colors outline-none focus-visible:ring-3 aria-invalid:ring-3 pointer-coarse:min-h-11 pointer-coarse:gap-1.5 pointer-coarse:px-3"
-            onClick={handleClear}
-            type="button"
-          >
-            <Icon icon={Trash} size={10} />
-            Clear
-          </button>
-        </div>
-      </div>
-
       <div class="relative flex flex-1 flex-col overflow-hidden py-2">
         <ExpandableScope>
           <VirtualList

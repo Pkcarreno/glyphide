@@ -158,13 +158,17 @@ describe("ConsolePane", () => {
     });
   });
 
-  it("when rendered, displays the Output header", () => {
+  it("renders edge to edge without a legacy heading or inline Clear button", () => {
     setEntries([]);
-    const { getByText } = render(() => <ConsolePane />);
-    expect(getByText("Output")).toBeTruthy();
+    const { container, getByRole, queryByRole } = render(() => <ConsolePane />);
+
+    expect(getByRole("region", { name: "Output" })).toBeTruthy();
+    expect(container.querySelector("h2")).toBeNull();
+    expect(queryByRole("heading", { name: "Output" })).toBeNull();
+    expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
-  it("when output stats report retained and dropped entries, keeps usage telemetry out of the header", () => {
+  it("when output stats report retained and dropped entries, keeps usage telemetry out of the console pane", () => {
     setEntries([]);
     setStats({
       evictedEntries: 1200,
@@ -173,19 +177,9 @@ describe("ConsolePane", () => {
       usedBytes: 1024 * 1024,
     });
     const { container, queryByRole } = render(() => <ConsolePane />);
-    const header = container.querySelector("h2")?.parentElement;
 
-    expect(header?.textContent).not.toMatch(OUTPUT_TELEMETRY_PATTERN);
+    expect(container.textContent).not.toMatch(OUTPUT_TELEMETRY_PATTERN);
     expect(queryByRole("status")).toBeNull();
-  });
-
-  it("renders a Clear button and calls clearEntries on click", () => {
-    setEntries([]);
-    const { getByText } = render(() => <ConsolePane />);
-    const clearButton = getByText("Clear");
-    expect(clearButton).toBeTruthy();
-    fireEvent.click(clearButton);
-    expect(clearEntriesMock).toHaveBeenCalledTimes(1);
   });
 
   it("when custom class is provided, merges it", () => {
@@ -377,15 +371,16 @@ describe("ConsolePane", () => {
     expect(container.textContent).toContain("Child inside group");
   });
 
-  it("resets group toggle state when Clear is clicked", () => {
-    setEntries([
+  it("resets group toggle state when output is cleared externally via generation change", () => {
+    const groupEntries: MockEntryInput[] = [
       {
         data: [{ type: "string", value: "Reset Group" }],
         id: 30,
         type: "group",
       },
       { data: "Child inside reset group", id: 31, type: "log" },
-    ]);
+    ];
+    setEntries(groupEntries);
     const { container, getByText } = render(() => <ConsolePane />);
 
     const groupButton = getByText("Reset Group").closest("button");
@@ -396,8 +391,12 @@ describe("ConsolePane", () => {
     fireEvent.click(groupButton);
     expect(container.textContent).not.toContain("Child inside reset group");
 
-    fireEvent.click(getByText("Clear"));
-    expect(clearEntriesMock).toHaveBeenCalledTimes(1);
+    setEntries([]);
+    flush();
+    expect(container.textContent).not.toContain("Reset Group");
+
+    setEntries(groupEntries);
+    flush();
     expect(container.textContent).toContain("Child inside reset group");
   });
 
