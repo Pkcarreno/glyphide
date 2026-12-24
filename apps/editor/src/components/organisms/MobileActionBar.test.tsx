@@ -405,8 +405,15 @@ describe("MobileActionBar", () => {
 
     expect(navClasses).toContain("fixed");
     expect(navClasses).toContain(
-      "bottom-[calc(env(safe-area-inset-bottom)+0.75rem)]"
+      "right-[calc(env(safe-area-inset-right,0px)+0.75rem)]"
     );
+    expect(navClasses).toContain(
+      "bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]"
+    );
+    expect(navClasses).toContain(
+      "left-[calc(env(safe-area-inset-left,0px)+0.75rem)]"
+    );
+    expect(navClasses).not.toContain("inset-x-3");
     expect(navClasses).toContain("z-30");
     expect(capsuleClasses).toContain("bg-surface");
     expect(capsuleClasses).toContain("border");

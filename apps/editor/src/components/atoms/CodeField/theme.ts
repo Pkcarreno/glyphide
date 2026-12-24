@@ -43,8 +43,16 @@ const editorBaseStyles = {
     paddingBottom: "4px",
   },
   "@media (max-width: 767px)": {
+    "&": {
+      height: "auto",
+      minHeight: "100dvh",
+    },
     ".cm-content": {
       paddingBottom: "var(--mobile-dock-clearance)",
+    },
+    ".cm-scroller": {
+      overflowX: "auto",
+      overflowY: "visible",
     },
   },
   ".cm-content ::selection": {

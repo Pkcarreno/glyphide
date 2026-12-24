@@ -41,7 +41,10 @@ function EditorPane(props: VoidProps<EditorPaneProps>) {
 
   return (
     <section
-      class={cn("flex h-full flex-1 flex-col overflow-hidden", props.class)}
+      class={cn(
+        "flex flex-1 flex-col md:h-full md:overflow-hidden",
+        props.class
+      )}
       {...rest}
     >
       <CodeField
