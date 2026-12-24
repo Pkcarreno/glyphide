@@ -19,9 +19,9 @@ export function Toaster(_props: VoidProps) {
   return (
     <div
       aria-live="assertive"
-      class="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-end px-4 pt-6 pb-12 sm:items-end sm:px-6 sm:pt-6 sm:pb-14"
+      class="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-start px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-6 md:items-end md:justify-end md:px-6 md:pt-6 md:pb-14"
     >
-      <div class="flex w-full flex-col items-center justify-end sm:items-end">
+      <div class="flex w-full flex-col items-center justify-start md:items-end md:justify-end">
         <For each={activeNotifications()}>
           {(notification) => (
             <Toast notification={notification} onClose={handleClose} />

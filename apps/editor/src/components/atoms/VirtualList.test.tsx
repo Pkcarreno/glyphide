@@ -914,4 +914,56 @@ describe("VirtualList", () => {
       }
     }
   });
+
+  it("preserves non-tail scroll position and recalculates visible items across hidden-to-visible transitions", () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const { MockResizeObserver, triggerRowResize } = createMockResizeObserver();
+
+    globalThis.ResizeObserver = MockResizeObserver;
+    try {
+      const items = Array.from({ length: 100 }, (_, i) => `Row ${i}`);
+      const { container } = render(() => (
+        <VirtualList
+          autoTail
+          class="virtual-list"
+          itemHeight={24}
+          items={items}
+          overscan={0}
+          renderItem={(item) => <div>{item}</div>}
+        />
+      ));
+
+      const scrollContainer = container.querySelector(
+        ".virtual-list"
+      ) as HTMLDivElement;
+
+      let height = 240;
+      Object.defineProperty(scrollContainer, "clientHeight", {
+        configurable: true,
+        get: () => height,
+      });
+
+      triggerRowResize(scrollContainer, height);
+
+      // Scroll away from the bottom to detach autoTail.
+      fireEvent.wheel(scrollContainer, { deltaY: -100 });
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 480 } });
+      flush();
+      expect(container.textContent).toContain("Row 20");
+
+      // Collapse before the synthetic scroll reset fires to verify order independence.
+      height = 0;
+      triggerRowResize(scrollContainer, height);
+      scrollContainer.scrollTop = 0;
+      fireEvent.scroll(scrollContainer);
+
+      height = 240;
+      triggerRowResize(scrollContainer, height);
+
+      expect(scrollContainer.scrollTop).toBe(480);
+      expect(container.textContent).toContain("Row 20");
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
 });

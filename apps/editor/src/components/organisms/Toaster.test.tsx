@@ -77,4 +77,26 @@ describe("Toaster", () => {
 
     expect(mockDismissToast).toHaveBeenCalledWith("toast-to-dismiss");
   });
+
+  it("aligns toasts to the top edge below safe area on mobile and bottom-right on desktop", () => {
+    const { container } = render(() => <Toaster />);
+    const outer = container.firstElementChild as HTMLElement;
+    const inner = outer.firstElementChild as HTMLElement;
+    const outerClasses = outer.className.split(" ");
+    const innerClasses = inner.className.split(" ");
+
+    expect(outerClasses).toContain("justify-start");
+    expect(outerClasses).toContain("items-center");
+    expect(outerClasses).toContain("pt-[calc(env(safe-area-inset-top)+1rem)]");
+    expect(outerClasses).toContain("md:items-end");
+    expect(outerClasses).toContain("md:justify-end");
+    expect(outerClasses).toContain("md:pt-6");
+    expect(outerClasses).toContain("md:pb-14");
+    expect(outerClasses.some((cls) => cls.startsWith("sm:"))).toBe(false);
+
+    expect(innerClasses).toContain("justify-start");
+    expect(innerClasses).toContain("md:items-end");
+    expect(innerClasses).toContain("md:justify-end");
+    expect(innerClasses.some((cls) => cls.startsWith("sm:"))).toBe(false);
+  });
 });

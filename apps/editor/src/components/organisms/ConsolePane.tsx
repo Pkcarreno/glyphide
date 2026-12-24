@@ -203,7 +203,7 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
         <ExpandableScope>
           <VirtualList
             autoTail
-            class="h-full w-full"
+            class="h-full w-full pb-32 md:pb-0"
             count={projection.visibleCount()}
             getItem={(index) => projection.getVisibleItem(index)}
             getKey={(index) => projection.getVisibleKey(index)}

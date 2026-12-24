@@ -1,4 +1,10 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorPage from "./EditorPage.tsx";
@@ -179,5 +185,31 @@ describe("EditorPage", () => {
     expect(getByTestId("code-field-stub").getAttribute("data-dark")).toBe(
       "false"
     );
+  });
+
+  it("mounts MobileActionBar in WorkspaceLayout.MobileBar and switches to Output on mobile Run while keeping both panes mounted", async () => {
+    const { getByRole, getByTestId } = render(() => <EditorPage />);
+    const mobileBar = getByRole("navigation", { name: "Workspace actions" });
+    const editorWrapper =
+      getByTestId("code-field-stub").closest("[data-active]");
+    const consoleWrapper = getByRole("region", { name: "Output" }).closest(
+      "[data-active]"
+    );
+
+    expect(mobileBar.parentElement?.className.split(" ")).toContain(
+      "md:hidden"
+    );
+    expect(editorWrapper?.getAttribute("data-active")).toBe("true");
+    expect(consoleWrapper?.getAttribute("data-active")).toBe("false");
+
+    fireEvent.click(within(mobileBar).getByRole("button", { name: "Run" }));
+    flush();
+
+    await waitFor(() => {
+      expect(editorWrapper?.getAttribute("data-active")).toBe("false");
+      expect(consoleWrapper?.getAttribute("data-active")).toBe("true");
+    });
+    expect(getByTestId("code-field-stub")).toBeTruthy();
+    expect(getByRole("region", { name: "Output" })).toBeTruthy();
   });
 });

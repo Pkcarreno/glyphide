@@ -5,6 +5,7 @@ import { ConsolePane } from "../organisms/ConsolePane.tsx";
 import { EditorPane } from "../organisms/EditorPane.tsx";
 import { FloatingLayer } from "../organisms/FloatingLayer.tsx";
 import { Header } from "../organisms/Header.tsx";
+import { MobileActionBar } from "../organisms/MobileActionBar.tsx";
 import { StatusBar } from "../organisms/StatusBar.tsx";
 import { WorkspaceLayout } from "../templates/WorkspaceLayout.tsx";
 
@@ -77,6 +78,9 @@ function EditorPage(_props: VoidProps) {
         <WorkspaceLayout.StatusBar>
           <StatusBar />
         </WorkspaceLayout.StatusBar>
+        <WorkspaceLayout.MobileBar>
+          <MobileActionBar />
+        </WorkspaceLayout.MobileBar>
       </WorkspaceLayout.Root>
       <FloatingLayer />
     </>
