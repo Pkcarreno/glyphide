@@ -1,7 +1,11 @@
 import { cleanup, render } from "@solidjs/testing-library";
 import { createSignal, flush, resetErrorHalt } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useWorkspaceLayout, WorkspaceLayout } from "./WorkspaceLayout.tsx";
+import {
+  useOptionalConsoleScroll,
+  useWorkspaceLayout,
+  WorkspaceLayout,
+} from "./WorkspaceLayout.tsx";
 
 const DEFAULT_INNER_WIDTH = window.innerWidth;
 
@@ -422,9 +426,11 @@ describe("WorkspaceLayout", () => {
     expect(editorPane.className.split(" ")).not.toContain("border-b");
     expect(consolePane.className.split(" ")).toContain("hidden");
     expect(consolePane.className.split(" ")).toContain("md:flex");
-    expect(consolePane.className.split(" ")).toContain("h-dvh");
+    expect(consolePane.className.split(" ")).not.toContain("h-dvh");
+    expect(consolePane.className.split(" ")).not.toContain("overflow-hidden");
     expect(consolePane.className.split(" ")).toContain("flex-1");
     expect(consolePane.className.split(" ")).toContain("md:h-auto");
+    expect(consolePane.className.split(" ")).toContain("md:overflow-hidden");
     expect(consolePane.className.split(" ")).not.toContain("h-1/3");
     expect(consolePane.className.split(" ")).not.toContain("min-h-[200px]");
 
@@ -538,6 +544,101 @@ describe("WorkspaceLayout", () => {
       flush();
       await Promise.resolve();
       expect(scrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      scrollToSpy.mockRestore();
+      if (originalScrollY) {
+        Object.defineProperty(window, "scrollY", originalScrollY);
+      } else {
+        Object.defineProperty(window, "scrollY", {
+          configurable: true,
+          value: 0,
+        });
+      }
+    }
+  });
+
+  it("skips saved window.scrollY restore when returning to Output with console auto-tail pinned", async () => {
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => undefined);
+
+    let currentScrollY = 0;
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentScrollY,
+    });
+
+    function MockAutoTailConsole() {
+      const consoleScroll = useOptionalConsoleScroll();
+      return (
+        <div>
+          <button
+            onClick={() => consoleScroll?.setAutoTailPinned(true)}
+            type="button"
+          >
+            Pin console
+          </button>
+          <button
+            onClick={() => consoleScroll?.setAutoTailPinned(false)}
+            type="button"
+          >
+            Detach console
+          </button>
+        </div>
+      );
+    }
+
+    function PaneControls() {
+      const { setActivePane } = useWorkspaceLayout();
+      return (
+        <div>
+          <button onClick={() => setActivePane("console")} type="button">
+            Show console
+          </button>
+          <button onClick={() => setActivePane("editor")} type="button">
+            Show editor
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      setViewportWidth(390);
+      const { getByRole } = render(() => (
+        <WorkspaceLayout.Root>
+          <WorkspaceLayout.Main>
+            <WorkspaceLayout.Editor>
+              <div />
+            </WorkspaceLayout.Editor>
+            <WorkspaceLayout.Console>
+              <MockAutoTailConsole />
+            </WorkspaceLayout.Console>
+          </WorkspaceLayout.Main>
+          <WorkspaceLayout.MobileBar>
+            <PaneControls />
+          </WorkspaceLayout.MobileBar>
+        </WorkspaceLayout.Root>
+      ));
+
+      getByRole("button", { name: "Pin console" }).click();
+      currentScrollY = 420;
+      getByRole("button", { name: "Show console" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      getByRole("button", { name: "Detach console" }).click();
+      currentScrollY = 260;
+      getByRole("button", { name: "Show editor" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 420);
+
+      getByRole("button", { name: "Show console" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 260);
     } finally {
       scrollToSpy.mockRestore();
       if (originalScrollY) {

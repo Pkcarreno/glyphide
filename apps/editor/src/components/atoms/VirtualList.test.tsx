@@ -1072,4 +1072,212 @@ describe("VirtualList", () => {
       }
     }
   });
+
+  it("supports scrollMode='window' with bottom padding clearance, sticky autoTail, detach/re-pin, and 10,000,000 px scaling", () => {
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(
+      window,
+      "innerHeight"
+    );
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const originalScrollTo = window.scrollTo;
+
+    let currentScrollY = 0;
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 480,
+    });
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentScrollY,
+    });
+    window.scrollTo = vi.fn((_x: number, y: number) => {
+      currentScrollY = y;
+    }) as unknown as typeof window.scrollTo;
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    const onAutoTailPinChange = vi.fn();
+
+    try {
+      const [count, setCount] = createSignal(40);
+      const { container } = render(() => (
+        <VirtualList
+          autoTail
+          class="virtual-list-window"
+          count={count()}
+          getItem={(index) => `win-row-${index}`}
+          getKey={(index) => index}
+          itemHeight={24}
+          onAutoTailPinChange={onAutoTailPinChange}
+          overscan={0}
+          paddingBottom={120}
+          renderItem={(item, index) => (
+            <div data-testid={`win-${index()}`}>{item}</div>
+          )}
+          scrollMode="window"
+        />
+      ));
+
+      const root = container.querySelector(
+        ".virtual-list-window"
+      ) as HTMLDivElement;
+      const spacer = root.firstElementChild as HTMLDivElement;
+
+      expect(root.getAttribute("data-scroll-mode")).toBe("window");
+      expect(root.className.split(" ")).not.toContain("overflow-y-auto");
+      // 40 * 24 = 960 + 120 paddingBottom = 1080; target window.scrollY = 1080 - 480 = 600.
+      expect(spacer.style.height).toBe("1080px");
+      flushRaf();
+      expect(currentScrollY).toBe(600);
+
+      // Scrolling up on window detaches auto-tail and reports false.
+      currentScrollY = 200;
+      window.dispatchEvent(new Event("scroll"));
+      flush();
+      expect(onAutoTailPinChange).toHaveBeenLastCalledWith(false);
+
+      // Appending while detached does not yank window.scrollY back down.
+      setCount(60);
+      flush();
+      flushRaf();
+      expect(currentScrollY).toBe(200);
+
+      // Scrolling down to the bottom (60 * 24 + 120 - 480 = 1080) re-pins auto-tail.
+      currentScrollY = 1080;
+      window.dispatchEvent(new Event("scroll"));
+      flush();
+      expect(onAutoTailPinChange).toHaveBeenLastCalledWith(true);
+
+      // Scaled 2,000,000-row list caps physical spacer at 10,000,000 px and keeps final row above paddingBottom.
+      setCount(2_000_000);
+      flush();
+      flushRaf();
+      expect(spacer.style.height).toBe("10000000px");
+      expect(currentScrollY).toBe(9_999_520);
+      const lastRow = container.querySelector('[data-testid="win-1999999"]')
+        ?.parentElement as HTMLDivElement;
+      expect(lastRow).not.toBeNull();
+      expect(lastRow.style.transform).toBe("translateY(9999856px)");
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      window.scrollTo = originalScrollTo;
+      if (originalInnerHeight) {
+        Object.defineProperty(window, "innerHeight", originalInnerHeight);
+      }
+      if (originalScrollY) {
+        Object.defineProperty(window, "scrollY", originalScrollY);
+      }
+    }
+  });
+
+  it("ignores window scroll events while isActive is false and re-pins when reactivated", () => {
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(
+      window,
+      "innerHeight"
+    );
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const originalScrollTo = window.scrollTo;
+
+    let currentScrollY = 0;
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 480,
+    });
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentScrollY,
+    });
+    window.scrollTo = vi.fn((_x: number, y: number) => {
+      currentScrollY = y;
+    }) as unknown as typeof window.scrollTo;
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    const onAutoTailPinChange = vi.fn();
+
+    try {
+      const [isActive, setIsActive] = createSignal(false);
+      render(() => (
+        <VirtualList
+          autoTail
+          count={50}
+          getItem={(index) => `inactive-${index}`}
+          getKey={(index) => index}
+          isActive={isActive()}
+          itemHeight={24}
+          onAutoTailPinChange={onAutoTailPinChange}
+          overscan={0}
+          renderItem={(item) => <div>{item}</div>}
+          scrollMode="window"
+        />
+      ));
+
+      // Scrolling another pane while inactive must not detach auto-tail or move window.
+      currentScrollY = 300;
+      window.dispatchEvent(new Event("scroll"));
+      flush();
+      flushRaf();
+      expect(onAutoTailPinChange).not.toHaveBeenCalled();
+      expect(currentScrollY).toBe(300);
+
+      // Activating while pinned scrolls window to bottom (50 * 24 - 480 = 720).
+      setIsActive(true);
+      flush();
+      flushRaf();
+      expect(currentScrollY).toBe(720);
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      window.scrollTo = originalScrollTo;
+      if (originalInnerHeight) {
+        Object.defineProperty(window, "innerHeight", originalInnerHeight);
+      }
+      if (originalScrollY) {
+        Object.defineProperty(window, "scrollY", originalScrollY);
+      }
+    }
+  });
 });

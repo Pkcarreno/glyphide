@@ -41,6 +41,25 @@ interface WorkspaceLayoutContextValue {
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutContextValue>();
 
+interface ConsoleScrollContextValue {
+  isActive: Accessor<boolean>;
+  setAutoTailPinned: (isPinned: boolean) => void;
+}
+
+const ConsoleScrollContext = createContext<ConsoleScrollContextValue | null>(
+  null
+);
+
+/**
+ * Retrieves optional console scroll coordination state when rendered inside
+ * `<WorkspaceLayout.Root>`. Returns `null` outside the layout.
+ *
+ * @public
+ */
+function useOptionalConsoleScroll(): ConsoleScrollContextValue | null {
+  return useContext(ConsoleScrollContext);
+}
+
 /**
  * Retrieves the WorkspaceLayout context.
  * Throws `ContextNotFoundError` when called outside `<WorkspaceLayout.Root>`.
@@ -72,6 +91,7 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
   const rest = omit(props, "class", "children", "defaultEditorSize", "style");
 
   let containerElement: HTMLElement | undefined;
+  let isConsoleAutoTailPinned = false;
   const [activePane, setActivePane] = createSignal<WorkspacePane>("editor");
   const paneScrollY: Record<WorkspacePane, number> = {
     console: 0,
@@ -93,6 +113,10 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
     ) {
       paneScrollY[currentPane] = window.scrollY;
       setActivePane(nextPane);
+      // Let VirtualList pin to the latest Output row when auto-tail is active.
+      if (nextPane === "console" && isConsoleAutoTailPinned) {
+        return;
+      }
       const targetScrollY = paneScrollY[nextPane];
       onFlush(() => {
         window.scrollTo(0, targetScrollY);
@@ -142,18 +166,27 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
         setContainerElement,
       }}
     >
-      <div
-        class={cn(
-          "bg-background flex min-h-dvh w-screen flex-col md:h-dvh md:overflow-hidden",
-          props.class
-        )}
-        style={rootStyle()}
-        {...rest}
+      <ConsoleScrollContext
+        value={{
+          isActive: () => activePane() === "console",
+          setAutoTailPinned: (isPinned) => {
+            isConsoleAutoTailPinned = isPinned;
+          },
+        }}
       >
-        <SafeAreaContainer class="md:pb-safearea-b flex flex-1 flex-col pb-0 md:overflow-hidden">
-          {props.children}
-        </SafeAreaContainer>
-      </div>
+        <div
+          class={cn(
+            "bg-background flex min-h-dvh w-screen flex-col md:h-dvh md:overflow-hidden",
+            props.class
+          )}
+          style={rootStyle()}
+          {...rest}
+        >
+          <SafeAreaContainer class="md:pb-safearea-b flex flex-1 flex-col pb-0 md:overflow-hidden">
+            {props.children}
+          </SafeAreaContainer>
+        </div>
+      </ConsoleScrollContext>
     </WorkspaceLayoutContext>
   );
 }
@@ -279,7 +312,7 @@ function WorkspaceLayoutConsole(
   return (
     <div
       class={cn(
-        "h-dvh flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)]",
+        "flex-1 flex-col transition-none md:h-auto md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)] md:overflow-hidden",
         isActive() ? "flex" : "hidden md:flex",
         props.class
       )}
@@ -358,6 +391,7 @@ const WorkspaceLayout = {
 /** @public */
 export {
   DESKTOP_BREAKPOINT_PX,
+  useOptionalConsoleScroll,
   useWorkspaceLayout,
   WorkspaceLayout,
   type WorkspaceLayoutConsoleProps,

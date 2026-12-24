@@ -131,4 +131,69 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
 
     expectZeroBrowserErrors(errors);
   });
+
+  it("scrolls the document in both Code and Output and clears the floating dock with zero overlap on 390x844", async ({
+    page,
+  }) => {
+    await disableAutoRun(page);
+    const errors = attachStrictErrorGuards(page);
+
+    await page.goto("/");
+    await waitForMobileEngineReady(page);
+
+    const mobileBar = getMobileActionBar(page);
+    const outputSection = getOutputSection(page);
+
+    const longScript = Array.from(
+      { length: 80 },
+      (_, index) => `console.log("MOBILE_LINE_${index + 1}");`
+    ).join("\n");
+    await replaceMobileEditorCode(page, longScript);
+
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+
+    const dockBoxInCode = await mobileBar.boundingBox();
+    const lastCodeLineBox = await page.locator(".cm-line").last().boundingBox();
+    expect(dockBoxInCode).not.toBeNull();
+    expect(lastCodeLineBox).not.toBeNull();
+    if (!(dockBoxInCode && lastCodeLineBox)) {
+      throw new Error("Expected bounding boxes for dock and final code line");
+    }
+    expect(lastCodeLineBox.y + lastCodeLineBox.height).toBeLessThanOrEqual(
+      dockBoxInCode.y
+    );
+
+    await mobileBar.getByRole("button", { name: RUN_BUTTON_NAME }).click();
+    await expect(outputSection).toBeVisible();
+    await expect(
+      outputSection.locator('[data-scroll-mode="window"]')
+    ).toBeVisible();
+    const lastOutputRow = outputSection.getByText('"MOBILE_LINE_80"', {
+      exact: true,
+    });
+    await expect(lastOutputRow).toBeVisible();
+    await waitForMobileEngineReady(page);
+
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+
+    const dockBoxInOutput = await mobileBar.boundingBox();
+    const lastOutputRowBox = await lastOutputRow.boundingBox();
+    expect(dockBoxInOutput).not.toBeNull();
+    expect(lastOutputRowBox).not.toBeNull();
+    if (!(dockBoxInOutput && lastOutputRowBox)) {
+      throw new Error("Expected bounding boxes for dock and final output row");
+    }
+    expect(lastOutputRowBox.y + lastOutputRowBox.height).toBeLessThanOrEqual(
+      dockBoxInOutput.y
+    );
+
+    expectZeroBrowserErrors(errors);
+  });
 });
