@@ -28,6 +28,8 @@ interface VirtualListBaseProps<T> {
   itemHeight?: number;
   /** Number of items to render outside the visible window. */
   overscan?: number;
+  /** Extra bottom padding in pixels included in spacer height, scroll mapping, and auto-tail math. */
+  paddingBottom?: number;
   /** Render callback for each visible item. */
   renderItem: (item: T, index: Accessor<number>) => JSX.Element;
 }
@@ -164,6 +166,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
   const isIndexed = () => typeof rawProps.count === "number";
   const defaultItemHeight = () => rawProps.itemHeight ?? 24;
   const overscan = () => rawProps.overscan ?? 10;
+  const bottomPadding = () => Math.max(0, rawProps.paddingBottom ?? 0);
   const isAutoTail = () => rawProps.autoTail ?? false;
   const containerClass = () => rawProps.class ?? "";
 
@@ -201,10 +204,12 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     const rowDefaultHeight = defaultItemHeight();
 
     heightIndex.reconcile(count, getKeyAt, rowDefaultHeight);
-    const totalLogicalHeight = heightIndex.getTotalLogicalHeight(
+    const rowsLogicalHeight = heightIndex.getTotalLogicalHeight(
       count,
       rowDefaultHeight
     );
+    const totalLogicalHeight =
+      count > 0 ? rowsLogicalHeight + bottomPadding() : 0;
 
     return { count, rowDefaultHeight, totalLogicalHeight, version };
   });

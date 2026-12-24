@@ -13,6 +13,11 @@ import type {
   ReadyConsoleItem,
 } from "../../helpers/console-projection.ts";
 import { createConsoleProjection } from "../../helpers/console-projection.ts";
+import { createVirtualKeyboardOpen } from "../../helpers/create-virtual-keyboard-open.ts";
+import {
+  createIsMobileViewport,
+  readMobileDockClearancePx,
+} from "../../helpers/mobile-dock-clearance.ts";
 import { ConsoleTableView } from "../atoms/ConsoleTableView.tsx";
 import { ExpandableScope } from "../atoms/ExpandableNode.tsx";
 import { VirtualList } from "../atoms/VirtualList.tsx";
@@ -177,6 +182,13 @@ function ConsoleRow(props: VoidProps<ConsoleRowProps>) {
 function ConsolePane(props: VoidProps<ConsolePaneProps>) {
   const rest = omit(props, "class");
   const core = useEditor();
+  const isMobileViewport = createIsMobileViewport();
+  const isVirtualKeyboardOpen = createVirtualKeyboardOpen();
+  const bottomPadding = createMemo(() =>
+    isMobileViewport() && !isVirtualKeyboardOpen()
+      ? readMobileDockClearancePx()
+      : 0
+  );
 
   const projection = createConsoleProjection({
     formatter: () => {
@@ -203,11 +215,12 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
         <ExpandableScope>
           <VirtualList
             autoTail
-            class="h-full w-full pb-32 md:pb-0"
+            class="h-full w-full"
             count={projection.visibleCount()}
             getItem={(index) => projection.getVisibleItem(index)}
             getKey={(index) => projection.getVisibleKey(index)}
             itemHeight={24}
+            paddingBottom={bottomPadding()}
             renderItem={(item, index) => (
               <ConsoleRow
                 index={index}

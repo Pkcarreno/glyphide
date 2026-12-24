@@ -40,6 +40,12 @@ const editorBaseStyles = {
   },
   ".cm-content": {
     caretColor: themeTokens.accent,
+    paddingBottom: "4px",
+  },
+  "@media (max-width: 767px)": {
+    ".cm-content": {
+      paddingBottom: "var(--mobile-dock-clearance)",
+    },
   },
   ".cm-content ::selection": {
     backgroundColor: themeTokens.selectionBg,
