@@ -200,6 +200,9 @@
   --text-sm: calc(0.875rem * var(--ui-scale));
   --text-base: calc(1rem * var(--ui-scale));
 
+  /* Motion: strong ease-out so state changes start fast and settle softly */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+
   /* Spacing */
   --spacing-header-height: 36px;
   --spacing-status-bar-height: 24px;

@@ -852,9 +852,27 @@ describe("MobileActionBar", () => {
     const toggleButton = within(contextStrip).getByRole("button", {
       name: "Expand session telemetry",
     });
+    const toggleClasses = toggleButton.className.split(" ");
     expect(toggleButton.getAttribute("type")).toBe("button");
     expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
     expect(toggleButton.getAttribute("aria-controls")).toBeTruthy();
+    expect(toggleClasses).toContain("w-full");
+    expect(toggleClasses).toContain("min-h-6");
+    expect(toggleClasses).toContain("after:top-full");
+    expect(toggleButton.contains(within(contextStrip).getByText("ready"))).toBe(
+      true
+    );
+    expect(toggleButton.contains(within(contextStrip).getByText("1:1"))).toBe(
+      true
+    );
+
+    fireEvent.click(within(contextStrip).getByText("ready"));
+    flush();
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(within(contextStrip).getByText("1:1"));
+    flush();
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("displays all five engine statuses and the Execution Stale badge in the collapsed context strip", async () => {
@@ -985,19 +1003,106 @@ describe("MobileActionBar", () => {
     const panel = within(contextStrip).getByRole("region", {
       name: "Session telemetry",
     });
+    const tray = contextStrip.firstElementChild as HTMLElement;
+    const trayClasses = tray.className.split(" ");
     expect(panel.id).toBe(toggleButton.getAttribute("aria-controls"));
-    expect(contextStrip.firstElementChild).toBe(panel);
+    expect(tray.getAttribute("data-state")).toBe("expanded");
+    expect(tray.contains(panel)).toBe(true);
+    expect(tray.nextElementSibling).toBe(toggleButton);
+    expect(trayClasses).toContain("grid-rows-[1fr]");
+    expect(trayClasses).toContain("opacity-100");
+    expect(trayClasses).toContain("ease-out-strong");
+    expect(trayClasses).toContain("duration-250");
+    expect(trayClasses).toContain("motion-reduce:transition-none");
     expect(panel.className.split(" ")).toContain("max-h-[55dvh]");
     expect(panel.className.split(" ")).toContain("overflow-y-auto");
     expect(
       panel.className.split(" ").some((cls) => cls.startsWith("shadow"))
     ).toBe(false);
 
-    // Strictly read-only: only the chevron toggle button exists inside the context bar.
+    // Strictly read-only: only the full-strip toggle button exists inside the context bar.
     expect(within(contextStrip).getAllByRole("button")).toEqual([toggleButton]);
     expect(
       contextStrip.querySelectorAll("input, select, textarea, a").length
     ).toBe(0);
+  });
+
+  it("animates expand and collapse cleanly, interrupts mid-collapse, and unmounts after exit", () => {
+    vi.useFakeTimers();
+
+    const { getByRole, queryByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+    const tray = contextStrip.firstElementChild as HTMLElement;
+    const clipWrapper = tray.firstElementChild as HTMLElement;
+    const toggleButton = within(contextStrip).getByRole("button", {
+      name: "Expand session telemetry",
+    });
+
+    expect(tray.getAttribute("data-state")).toBe("collapsed");
+    expect(tray.getAttribute("aria-hidden")).toBe("true");
+    expect(tray.hasAttribute("inert")).toBe(true);
+    expect(tray.className.split(" ")).toContain("grid-rows-[0fr]");
+    expect(tray.className.split(" ")).toContain("opacity-0");
+    expect(tray.className.split(" ")).toContain("duration-150");
+    expect(contextStrip.querySelector("section")).toBeNull();
+
+    fireEvent.click(toggleButton);
+    flush();
+
+    expect(tray.getAttribute("data-state")).toBe("expanded");
+    expect(tray.hasAttribute("aria-hidden")).toBe(false);
+    expect(tray.hasAttribute("inert")).toBe(false);
+    expect(tray.className.split(" ")).toContain("grid-rows-[1fr]");
+    expect(tray.className.split(" ")).toContain("opacity-100");
+    expect(tray.className.split(" ")).toContain("duration-250");
+    expect(clipWrapper.className.split(" ")).toContain("translate-y-0");
+    expect(contextStrip.querySelector("section")).not.toBeNull();
+
+    fireEvent.click(toggleButton);
+    flush();
+
+    // Keep the panel mounted while the exit transition runs so the collapse animates.
+    expect(tray.getAttribute("data-state")).toBe("collapsed");
+    expect(tray.getAttribute("aria-hidden")).toBe("true");
+    expect(tray.hasAttribute("inert")).toBe(true);
+    expect(tray.className.split(" ")).toContain("grid-rows-[0fr]");
+    expect(tray.className.split(" ")).toContain("opacity-0");
+    expect(tray.className.split(" ")).toContain("duration-150");
+    expect(clipWrapper.className.split(" ")).toContain("translate-y-2");
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+    expect(contextStrip.querySelector("section")).not.toBeNull();
+
+    // Re-open before the exit timer elapses to verify interruption cancels unmount.
+    vi.advanceTimersByTime(80);
+    fireEvent.click(toggleButton);
+    flush();
+    vi.advanceTimersByTime(200);
+    flush();
+
+    expect(tray.getAttribute("data-state")).toBe("expanded");
+    expect(contextStrip.querySelector("section")).not.toBeNull();
+
+    // Collapse and verify transitionend unmounts the panel immediately.
+    fireEvent.click(toggleButton);
+    flush();
+    const transitionEnd = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(transitionEnd, "propertyName", {
+      value: "grid-template-rows",
+    });
+    tray.dispatchEvent(transitionEnd);
+    flush();
+    expect(contextStrip.querySelector("section")).toBeNull();
+
+    // Re-open, collapse, and verify fallback timer unmounts when transitionend is suppressed.
+    fireEvent.click(toggleButton);
+    flush();
+    expect(contextStrip.querySelector("section")).not.toBeNull();
+    fireEvent.click(toggleButton);
+    flush();
+    vi.advanceTimersByTime(180);
+    flush();
+    expect(contextStrip.querySelector("section")).toBeNull();
   });
 
   it("renders session, glossary-aligned output, cursor, and QuickJS parameter telemetry in the expanded panel", () => {

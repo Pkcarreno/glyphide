@@ -38,7 +38,7 @@ function StatusDisplay(
   );
 
   return (
-    <div class="inline-flex items-center gap-1.5">
+    <span class="inline-flex items-center gap-1.5">
       <span>{props.status}</span>
       <Show when={props.isSpinning}>
         <span aria-hidden="true" class="w-3 text-center">
@@ -50,7 +50,7 @@ function StatusDisplay(
           Execution Stale
         </span>
       </Show>
-    </div>
+    </span>
   );
 }
 
