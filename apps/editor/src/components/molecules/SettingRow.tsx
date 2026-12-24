@@ -109,7 +109,7 @@ interface SettingRowProps
   forId?: string;
   /** When true, applies disabled styling to the row text and reset action. */
   isDisabled?: boolean;
-  /** When true and `onReset` is provided, shows an inline reset button. */
+  /** When true and `onReset` is set, shows an inline reset button. */
   isModified?: boolean;
   /** Primary label text for the setting or parameter. */
   label: string;
@@ -144,9 +144,9 @@ function SettingRowResetButton(
 
 /**
  * Shared configuration row for Editor Settings and Engine Parameters.
- * Links a label to its control, displays optional help text and an inline
- * reset button, and stacks vertically on narrow viewports with 44px touch
- * targets on coarse pointers.
+ * It links a label to its control and shows optional help text and a reset
+ * button. On narrow viewports, it stacks vertically with 44px touch targets
+ * on coarse pointers.
  */
 function SettingRow(rawProps: ParentProps<SettingRowProps>) {
   const props = merge(
