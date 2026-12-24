@@ -47,6 +47,13 @@ const [mockIsDirty, setMockIsDirty] = createSignal(false);
 const [mockIsBlocked, setMockIsBlocked] = createSignal(false);
 const [mockRunState, setMockRunState] = createSignal(0);
 const [mockExecutionState, setMockExecutionState] = createSignal(0);
+const EMPTY_OUTPUT_STATS = {
+  evictedEntries: 0,
+  maxMemoryBytes: 64 * 1024 * 1024,
+  retainedEntries: 0,
+  usedBytes: 0,
+};
+const [mockOutputStats, setMockOutputStats] = createSignal(EMPTY_OUTPUT_STATS);
 let engineResolver:
   | ((
       entry: MockEngineEntry
@@ -109,6 +116,9 @@ vi.mock("../../core/context.tsx", () => ({
     engineRegistry: {
       getDefinition: () => ({ paramDescriptors: [] }),
     },
+    output: {
+      stats: mockOutputStats,
+    },
     notifications: {
       activeToasts: () => [],
       items: () => [],
@@ -137,6 +147,7 @@ afterEach(() => {
   setMockIsRunning(false);
   setMockIsDirty(false);
   setMockIsBlocked(false);
+  setMockOutputStats(EMPTY_OUTPUT_STATS);
   flush();
   currentEngineMemo = createEngineAccessor();
   mockCursorPositionFn.mockReturnValue({
@@ -152,6 +163,7 @@ afterEach(() => {
 
 const JS_REGEX = /javascript/iu;
 const PYTHON_REGEX = /^python$/iu;
+const OUTPUT_ENTRIES_PATTERN = /\bentr(?:y|ies)\b/iu;
 
 describe("StatusBar", () => {
   it("when rendered with defaults, shows ready status", () => {
@@ -305,6 +317,70 @@ describe("StatusBar", () => {
   it("when custom class is provided, merges it", () => {
     const { container } = render(() => <StatusBar class="mt-auto" />);
     expect(container.firstElementChild?.className).toContain("mt-auto");
+  });
+});
+
+describe("StatusBar - Output usage", () => {
+  it("when the output is empty, does not render the output usage indicator", () => {
+    render(() => <StatusBar />);
+    expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).toBeNull();
+  });
+
+  it("when the output has retained entries, renders the usage indicator after the engine status", () => {
+    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 1200 });
+    flush();
+    const { getByText } = render(() => <StatusBar />);
+
+    const indicator = getByText("1.2k entries");
+    const statusItem = getByText("ready").closest(".px-1\\.5");
+    const indicatorItem = indicator.closest(".px-1\\.5");
+    expect(statusItem?.nextElementSibling).toBe(indicatorItem);
+  });
+
+  it("when entries are dropped, shows the dropped count and opens the breakdown on hover", () => {
+    setMockOutputStats({
+      evictedEntries: 612_000,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1_834_221,
+      usedBytes: 32 * 1024 * 1024,
+    });
+    flush();
+    const { getByText } = render(() => <StatusBar />);
+
+    const indicator = getByText("1.8m entries - 612k dropped");
+    fireEvent.mouseEnter(indicator);
+    const popup = screen.queryByRole("tooltip");
+    expect(popup?.textContent).toContain("Total emitted");
+    expect(popup?.textContent).toContain("32.0 MB / 64.0 MB");
+  });
+
+  it("when only dropped entries remain, still renders the indicator", () => {
+    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, evictedEntries: 10 });
+    flush();
+    render(() => <StatusBar />);
+    expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).not.toBeNull();
+  });
+
+  it("hides the indicator on mobile and renders it lowercase on md+", () => {
+    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 5 });
+    flush();
+    const { getByText } = render(() => <StatusBar />);
+
+    const item = getByText("5 entries").closest(".hidden");
+    expect(item).not.toBeNull();
+    expect(item?.className).toContain("md:flex");
+    expect(item?.className).toContain("lowercase");
+  });
+
+  it("when the output is cleared, hides the indicator reactively", () => {
+    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 5 });
+    flush();
+    render(() => <StatusBar />);
+    expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).not.toBeNull();
+
+    setMockOutputStats(EMPTY_OUTPUT_STATS);
+    flush();
+    expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).toBeNull();
   });
 });
 

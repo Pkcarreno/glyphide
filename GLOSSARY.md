@@ -32,6 +32,28 @@ _Avoid_: Interrupt, Kill
 Recreation of the guest execution context inside an existing engine runtime, clearing guest state and pending async work without destroying the Transport or WASM module.
 _Avoid_: Restart, Reload, Clear
 
+### Output
+
+**Output Entry**:
+One record that guest code or the host emits to the output, such as one console call or one system message. Each folded repeat counts as a separate Output Entry.
+_Avoid_: Line, Log, Message
+
+**Output Row**:
+The visible unit of the output view. One Output Row can fold consecutive identical Output Entries into one repeat counter.
+_Avoid_: Line, Entry
+
+**Retained Entry**:
+An Output Entry that the output memory still holds.
+_Avoid_: Visible entry, Kept entry
+
+**Dropped Entry**:
+An Output Entry that was permanently removed, oldest first, to keep the output within its Output Memory Limit.
+_Avoid_: Omitted entry, Hidden entry, Evicted entry (in user-facing text)
+
+**Output Memory Limit**:
+The maximum memory that the output of one execution engine can use before the oldest Output Entries are dropped.
+_Avoid_: Budget (in user-facing text), Buffer size
+
 ### Sandboxing
 
 **Host Bridge**:

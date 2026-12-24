@@ -14,21 +14,13 @@ import type {
   ReadyConsoleItem,
 } from "../../helpers/console-projection.ts";
 import { createConsoleProjection } from "../../helpers/console-projection.ts";
-import { formatCompactCount } from "../../helpers/format-compact-count.ts";
 import { ConsoleTableView } from "../atoms/ConsoleTableView.tsx";
 import { ExpandableScope } from "../atoms/ExpandableNode.tsx";
 import { Icon } from "../atoms/Icon.tsx";
-import { Tooltip } from "../atoms/Tooltip.tsx";
 import { VirtualList } from "../atoms/VirtualList.tsx";
 import { ConsoleGroupView } from "../molecules/ConsoleGroupView.tsx";
 import { ConsoleMessage } from "../molecules/ConsoleMessage.tsx";
 import { ConsoleTokenView } from "../molecules/ConsoleTokenView/ConsoleTokenView.tsx";
-
-const BYTES_PER_MEGABYTE = 1024 * 1024;
-
-function formatMegabytes(bytes: number): string {
-  return `${(bytes / BYTES_PER_MEGABYTE).toFixed(1)} MB`;
-}
 
 type MessageVariant = Exclude<
   ConsoleVariant,
@@ -187,7 +179,6 @@ function ConsoleRow(props: VoidProps<ConsoleRowProps>) {
 function ConsolePane(props: VoidProps<ConsolePaneProps>) {
   const rest = omit(props, "class");
   const core = useEditor();
-  const outputStats = core.output.stats;
 
   const projection = createConsoleProjection({
     formatter: () => {
@@ -215,25 +206,9 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
       {...rest}
     >
       <div class="border-outline-variant flex shrink-0 items-center justify-between border-b px-4 py-1.5">
-        <div class="flex items-baseline gap-1.5">
-          <h2 class="text-on-surface-variant text-section-header font-sans font-bold tracking-widest uppercase select-none">
-            Output
-          </h2>
-          <Show when={outputStats().evictedEntries > 0}>
-            <Tooltip
-              as="span"
-              class="inline-flex items-baseline"
-              meta={`${outputStats().retainedEntries.toLocaleString()} lines · ${formatMegabytes(outputStats().usedBytes)} / ${formatMegabytes(outputStats().maxMemoryBytes)}`}
-              position="bottom"
-              tabindex={0}
-              text={`${outputStats().evictedEntries.toLocaleString()} omitted lines`}
-            >
-              <span class="text-on-surface-variant/70 text-section-header hover:text-on-surface cursor-help font-mono font-normal tracking-normal lowercase tabular-nums transition-colors select-none">
-                ({formatCompactCount(outputStats().evictedEntries)} omitted)
-              </span>
-            </Tooltip>
-          </Show>
-        </div>
+        <h2 class="text-on-surface-variant text-section-header font-sans font-bold tracking-widest uppercase select-none">
+          Output
+        </h2>
         <div class="flex items-center gap-1">
           <button
             class="text-on-surface-variant text-status-bar hover:border-outline-variant hover:bg-surface-variant hover:text-on-surface focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 flex cursor-pointer items-center gap-1 rounded-sm border border-transparent px-1.5 py-0.5 font-medium tracking-wider uppercase transition-colors outline-none focus-visible:ring-3 aria-invalid:ring-3 pointer-coarse:min-h-11 pointer-coarse:gap-1.5 pointer-coarse:px-3"

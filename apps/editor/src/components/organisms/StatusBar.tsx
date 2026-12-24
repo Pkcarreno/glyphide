@@ -20,6 +20,7 @@ import { Icon } from "../atoms/Icon.tsx";
 import type { TooltipPosition } from "../atoms/Tooltip.tsx";
 import type { ActionTooltipProps } from "../molecules/ActionTooltip.tsx";
 import { ActionTooltip } from "../molecules/ActionTooltip.tsx";
+import { OutputUsageIndicator } from "../molecules/OutputUsageIndicator.tsx";
 
 /**
  * Props for the StatusBar root component.
@@ -230,6 +231,21 @@ function StatusBarEngineStatus(_props: VoidProps) {
   );
 }
 
+function StatusBarOutputUsage(_props: VoidProps) {
+  const core = useEditor();
+  const { stats } = core.output;
+  const hasOutput = () => stats().retainedEntries + stats().evictedEntries > 0;
+
+  return (
+    <Show when={hasOutput()}>
+      {/* Hidden on mobile, where the bar keeps only language, status, and cursor */}
+      <StatusBarItem class="hidden lowercase md:flex">
+        <OutputUsageIndicator stats={stats()} />
+      </StatusBarItem>
+    </Show>
+  );
+}
+
 function StatusBarEngineSelectorButton(props: VoidProps<{ label: string }>) {
   const core = useEditor();
 
@@ -351,6 +367,8 @@ function StatusBar(props: VoidProps<StatusBarProps>) {
           <StatusBarItem class="lowercase">
             <StatusBarEngineStatus />
           </StatusBarItem>
+
+          <StatusBarOutputUsage />
         </div>
 
         <div class="flex h-full items-center gap-1">
