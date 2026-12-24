@@ -18,6 +18,7 @@ import {
   isPending,
   Loading,
   omit,
+  onFlush,
   Show,
   untrack,
 } from "solid-js";
@@ -300,10 +301,11 @@ function MobileRunOrStopButton(_props: VoidProps) {
     core.engine.isRunning();
 
   function handleRunClick() {
-    core.commands.runCode();
     if (!core.session.isTrustRequired()) {
-      layout.setActivePane("console");
+      // Defer the pane switch past the action flush so runCode does not hold activePane.
+      onFlush(() => layout.setActivePane("console"));
     }
+    core.commands.runCode();
   }
 
   return (

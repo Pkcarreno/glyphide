@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorPage from "./EditorPage.tsx";
@@ -181,7 +187,7 @@ describe("EditorPage", () => {
     );
   });
 
-  it("mounts MobileActionBar in WorkspaceLayout.MobileBar and switches to Output on mobile Run while keeping both panes mounted", () => {
+  it("mounts MobileActionBar in WorkspaceLayout.MobileBar and switches to Output on mobile Run while keeping both panes mounted", async () => {
     const { getByRole, getByTestId } = render(() => <EditorPage />);
     const mobileBar = getByRole("navigation", { name: "Workspace actions" });
     const editorWrapper =
@@ -199,8 +205,10 @@ describe("EditorPage", () => {
     fireEvent.click(within(mobileBar).getByRole("button", { name: "Run" }));
     flush();
 
-    expect(editorWrapper?.getAttribute("data-active")).toBe("false");
-    expect(consoleWrapper?.getAttribute("data-active")).toBe("true");
+    await waitFor(() => {
+      expect(editorWrapper?.getAttribute("data-active")).toBe("false");
+      expect(consoleWrapper?.getAttribute("data-active")).toBe("true");
+    });
     expect(getByTestId("code-field-stub")).toBeTruthy();
     expect(getByRole("region", { name: "Output" })).toBeTruthy();
   });

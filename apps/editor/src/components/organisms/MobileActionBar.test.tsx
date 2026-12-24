@@ -572,7 +572,37 @@ describe("MobileActionBar", () => {
     });
   });
 
-  it("switches to Output on manual Run when trusted, and keeps Run on Code during initial engine loading", () => {
+  it("switches to Output immediately on Run and keeps pane switching live while execution is in flight", async () => {
+    runActionDeferred = {
+      reject: () => undefined,
+      resolve: () => undefined,
+    };
+
+    const { getActivePane, getByRole } = renderMobileBar();
+    fireEvent.click(getByRole("button", { name: "Run" }));
+    flush();
+
+    await waitFor(() => {
+      expect(getActivePane()).toBe("console");
+    });
+    expect(getByRole("button", { name: "Stop" })).toBeTruthy();
+
+    fireEvent.click(getByRole("button", { name: "Switch to Code" }));
+    flush();
+    expect(getActivePane()).toBe("editor");
+
+    fireEvent.click(getByRole("button", { name: "Switch to Output" }));
+    flush();
+    expect(getActivePane()).toBe("console");
+
+    runActionDeferred.resolve();
+    await waitFor(() => {
+      expect(getByRole("button", { name: "Run" })).toBeTruthy();
+    });
+    expect(getActivePane()).toBe("console");
+  });
+
+  it("switches to Output on manual Run when trusted, and keeps Run on Code during initial engine loading", async () => {
     let resolveEngine!: (entry: MockEngineEntry | null) => void;
     engineResolver = () =>
       new Promise<MockEngineEntry | null>((resolve) => {
@@ -589,7 +619,9 @@ describe("MobileActionBar", () => {
     flush();
 
     expect(runCodeSpy).toHaveBeenCalledOnce();
-    expect(getActivePane()).toBe("console");
+    await waitFor(() => {
+      expect(getActivePane()).toBe("console");
+    });
 
     resolveEngine({ engineId: "quickjs", language: "javascript" });
   });
