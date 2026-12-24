@@ -330,6 +330,7 @@ const WorkspaceLayout = {
 
 /** @public */
 export {
+  DESKTOP_BREAKPOINT_PX,
   useWorkspaceLayout,
   WorkspaceLayout,
   type WorkspaceLayoutConsoleProps,

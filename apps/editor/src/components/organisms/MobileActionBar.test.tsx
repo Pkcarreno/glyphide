@@ -1395,4 +1395,283 @@ describe("MobileActionBar", () => {
     );
     removeEventListenerSpy.mockRestore();
   });
+
+  describe("virtual keyboard suppression", () => {
+    interface MockVisualViewport extends EventTarget {
+      height: number;
+      width: number;
+    }
+
+    const originalInnerWidthDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      "innerWidth"
+    );
+    const originalInnerHeightDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      "innerHeight"
+    );
+    const originalVisualViewportDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      "visualViewport"
+    );
+
+    function setViewportSize(width: number, height: number) {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+        writable: true,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: height,
+        writable: true,
+      });
+    }
+
+    function createAndInstallVisualViewport(
+      height: number,
+      width = 390
+    ): MockVisualViewport {
+      const viewport = new EventTarget() as MockVisualViewport;
+      viewport.height = height;
+      viewport.width = width;
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: viewport,
+        writable: true,
+      });
+      return viewport;
+    }
+
+    function restoreViewport() {
+      if (originalInnerWidthDescriptor) {
+        Object.defineProperty(
+          window,
+          "innerWidth",
+          originalInnerWidthDescriptor
+        );
+      }
+      if (originalInnerHeightDescriptor) {
+        Object.defineProperty(
+          window,
+          "innerHeight",
+          originalInnerHeightDescriptor
+        );
+      }
+      if (originalVisualViewportDescriptor) {
+        Object.defineProperty(
+          window,
+          "visualViewport",
+          originalVisualViewportDescriptor
+        );
+      } else {
+        Reflect.deleteProperty(window, "visualViewport");
+      }
+    }
+
+    afterEach(() => {
+      restoreViewport();
+    });
+
+    it("hides the dock and collapses the expanded tray when visualViewport shrinks past 150px on mobile, then restores collapsed", () => {
+      setViewportSize(390, 844);
+      const viewport = createAndInstallVisualViewport(844, 390);
+
+      const { getByRole, queryByRole } = renderMobileBar();
+      const contextStrip = getByRole("navigation", {
+        name: "Workspace actions",
+      }).children[1] as HTMLElement;
+      fireEvent.click(
+        within(contextStrip).getByRole("button", {
+          name: "Expand session telemetry",
+        })
+      );
+      flush();
+      expect(
+        queryByRole("region", { name: "Session telemetry" })
+      ).not.toBeNull();
+
+      // At exactly 150px drop, the dock remains visible and expanded.
+      viewport.height = 694;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).not.toBeNull();
+      expect(
+        queryByRole("region", { name: "Session telemetry" })
+      ).not.toBeNull();
+
+      // At 151px drop, the dock hides and collapses the tray.
+      viewport.height = 693;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).toBeNull();
+      expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+
+      // Restoring height shows the dock immediately with the tray collapsed.
+      viewport.height = 844;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      const restoredNav = getByRole("navigation", {
+        name: "Workspace actions",
+      });
+      const restoredStrip = restoredNav.children[1] as HTMLElement;
+      const restoredToggle = within(restoredStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      });
+      expect(restoredToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+
+      // Reopening the tray still supports outside click and Escape collapse.
+      fireEvent.click(restoredToggle);
+      flush();
+      expect(
+        queryByRole("region", { name: "Session telemetry" })
+      ).not.toBeNull();
+      fireEvent.pointerDown(document.body);
+      flush();
+      expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+
+      fireEvent.click(
+        within(restoredStrip).getByRole("button", {
+          name: "Expand session telemetry",
+        })
+      );
+      flush();
+      expect(
+        queryByRole("region", { name: "Session telemetry" })
+      ).not.toBeNull();
+      fireEvent.keyDown(document, { key: "Escape" });
+      flush();
+      expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+    });
+
+    it("preserves unread and error indicator dots for output emitted while the virtual keyboard hides the dock", () => {
+      setViewportSize(390, 844);
+      const viewport = createAndInstallVisualViewport(844, 390);
+
+      const { getByRole, queryByRole } = renderMobileBar();
+
+      // Open keyboard to hide dock, then emit standard output.
+      viewport.height = 500;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).toBeNull();
+
+      appendOutputAndFlush("log", "background line");
+
+      viewport.height = 844;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      const unreadDot = getByRole("navigation", {
+        name: "Workspace actions",
+      }).querySelector('[data-indicator="unread"]');
+      expect(unreadDot).not.toBeNull();
+
+      // Hide dock again and emit error output to verify promotion to error dot.
+      viewport.height = 500;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).toBeNull();
+
+      appendOutputAndFlush("error", "background failure");
+
+      viewport.height = 844;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      const errorDot = getByRole("navigation", {
+        name: "Workspace actions",
+      }).querySelector('[data-indicator="error"]');
+      expect(errorDot).not.toBeNull();
+    });
+
+    it("closes the More overflow dropdown with no orphaned menu portal when the virtual keyboard opens", () => {
+      setViewportSize(390, 844);
+      const viewport = createAndInstallVisualViewport(844, 390);
+
+      const { getByRole, queryByRole } = renderMobileBar();
+      fireEvent.click(getByRole("button", { name: "More" }));
+      flush();
+      expect(screen.queryByRole("menu")).not.toBeNull();
+
+      viewport.height = 500;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).toBeNull();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it("keeps the dock visible on narrow viewports on focus, text selection, or simultaneous layout and visual resize", () => {
+      setViewportSize(390, 844);
+      const viewport = createAndInstallVisualViewport(844, 390);
+
+      const { getByRole } = renderMobileBar();
+      const input = document.createElement("input");
+      document.body.append(input);
+
+      try {
+        input.focus();
+        input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+        document.dispatchEvent(new Event("selectionchange"));
+        flush();
+        expect(
+          getByRole("navigation", { name: "Workspace actions" })
+        ).toBeTruthy();
+
+        setViewportSize(390, 600);
+        viewport.height = 600;
+        window.dispatchEvent(new Event("resize"));
+        viewport.dispatchEvent(new Event("resize"));
+        flush();
+        expect(
+          getByRole("navigation", { name: "Workspace actions" })
+        ).toBeTruthy();
+      } finally {
+        input.remove();
+      }
+    });
+
+    it("does not suppress the dock on desktop viewports and reacts when resizing across 768px", () => {
+      setViewportSize(1024, 768);
+      const viewport = createAndInstallVisualViewport(768, 1024);
+
+      const { queryByRole } = renderMobileBar();
+
+      viewport.height = 400;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).not.toBeNull();
+
+      // Shrinking below 768px while keyboard height drop is active hides the dock.
+      setViewportSize(767, 768);
+      viewport.width = 767;
+      window.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).toBeNull();
+
+      // Expanding back to 768px restores visibility without suppressing on desktop.
+      setViewportSize(768, 768);
+      viewport.width = 768;
+      window.dispatchEvent(new Event("resize"));
+      flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).not.toBeNull();
+    });
+  });
 });
