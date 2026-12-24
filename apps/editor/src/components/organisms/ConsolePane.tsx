@@ -236,6 +236,22 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
       {...rest}
     >
       <div class="relative flex flex-1 flex-col md:overflow-hidden">
+        <Show when={projection.visibleCount() === 0}>
+          <div
+            class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 text-center select-none"
+            data-empty-state="true"
+            style={
+              bottomPadding() > 0
+                ? { "padding-bottom": `${bottomPadding()}px` }
+                : undefined
+            }
+          >
+            <p class="text-on-surface-variant text-sm">No output yet.</p>
+            <p class="text-on-surface-variant/70 text-xs">
+              Run your code to see results here.
+            </p>
+          </div>
+        </Show>
         <ExpandableScope>
           <VirtualList
             autoTail

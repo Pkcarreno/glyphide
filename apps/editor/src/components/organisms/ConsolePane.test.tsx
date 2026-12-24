@@ -168,6 +168,60 @@ describe("ConsolePane", () => {
     expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
+  it("shows a centered empty state when empty, hides it on output arrival, and restores it after clearing", () => {
+    setEntries([]);
+    const { container, getByText, queryByText } = render(() => <ConsolePane />);
+
+    expect(container.querySelector('[data-empty-state="true"]')).not.toBeNull();
+    expect(getByText("No output yet.")).toBeTruthy();
+    expect(getByText("Run your code to see results here.")).toBeTruthy();
+
+    setEntries([{ data: "hello world", id: 1, type: "log" }]);
+    flush();
+
+    expect(container.querySelector('[data-empty-state="true"]')).toBeNull();
+    expect(queryByText("No output yet.")).toBeNull();
+    expect(getByText("hello world")).toBeTruthy();
+
+    setEntries([]);
+    flush();
+
+    expect(container.querySelector('[data-empty-state="true"]')).not.toBeNull();
+    expect(getByText("No output yet.")).toBeTruthy();
+  });
+
+  it("offsets the empty state by mobile dock clearance below 768px and removes the offset on desktop", () => {
+    const originalInnerWidth = window.innerWidth;
+    setEntries([]);
+
+    try {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+      const { container } = render(() => <ConsolePane />);
+      const emptyState = container.querySelector(
+        '[data-empty-state="true"]'
+      ) as HTMLDivElement;
+
+      expect(emptyState.style.paddingBottom).toBe("120px");
+
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 1024,
+      });
+      window.dispatchEvent(new Event("resize"));
+      flush();
+
+      expect(emptyState.style.paddingBottom).toBe("");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalInnerWidth,
+      });
+    }
+  });
+
   it("uses window scroll mode below 768px and container scroll mode on desktop with mobile bottom clearance", () => {
     const originalInnerWidth = window.innerWidth;
     setEntries([
