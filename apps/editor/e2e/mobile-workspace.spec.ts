@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import type { ErrorGuardHandle } from "./helpers.ts";
 import {
   attachStrictErrorGuards,
   disableAutoRun,
@@ -10,6 +11,17 @@ import {
 const it = test;
 
 test.use({ viewport: { height: 844, width: 390 } });
+
+function expectZeroBrowserErrors(errors: ErrorGuardHandle): void {
+  const snapshot = errors.getSnapshot();
+  errors.detach();
+  expect(snapshot).toEqual({
+    consoleErrors: [],
+    failedRequests: [],
+    httpErrors: [],
+    pageErrors: [],
+  });
+}
 
 function getMobileActionBar(page: Page) {
   return page.getByRole("navigation", { name: "Workspace actions" });
@@ -56,7 +68,6 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     await expect(editorContent).toBeVisible();
     await expect(outputSection).toBeHidden();
 
-    // Toggle to Output and back to Code.
     await mobileBar.getByRole("button", { name: "Switch to Output" }).click();
     await expect(outputSection).toBeVisible();
     await expect(outputSection.getByText("Engine ready.")).toBeVisible();
@@ -66,7 +77,6 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     await expect(editorContent).toBeVisible();
     await expect(outputSection).toBeHidden();
 
-    // Manual Run switches automatically to Output.
     await replaceMobileEditorCode(page, 'console.log("MOBILE_E2E_OK");');
     await mobileBar.getByRole("button", { name: RUN_BUTTON_NAME }).click();
     await expect(outputSection).toBeVisible();
@@ -74,7 +84,6 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     await expect(outputSection.getByText("MOBILE_E2E_OK")).toBeVisible();
     await waitForMobileEngineReady(page);
 
-    // Expand and collapse read-only session telemetry.
     const expandButton = mobileBar.getByRole("button", {
       name: "Expand session telemetry",
     });
@@ -96,20 +105,12 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     await expect(telemetryRegion).toBeHidden();
     await expect(expandButton).toHaveAttribute("aria-expanded", "false");
 
-    // Clear output and verify the contextual Clear button hides.
     const clearButton = mobileBar.getByRole("button", { name: "Clear output" });
     await clearButton.click();
     await expect(outputSection.getByText("MOBILE_E2E_OK")).toBeHidden();
     await expect(clearButton).toBeHidden();
 
-    const snapshot = errors.getSnapshot();
-    errors.detach();
-    expect(snapshot).toEqual({
-      consoleErrors: [],
-      failedRequests: [],
-      httpErrors: [],
-      pageErrors: [],
-    });
+    expectZeroBrowserErrors(errors);
   });
 
   it("keeps MobileActionBar visible when focusing and selecting editor text without a virtual keyboard shrink", async ({
@@ -128,13 +129,6 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
 
     await expect(mobileBar).toBeVisible();
 
-    const snapshot = errors.getSnapshot();
-    errors.detach();
-    expect(snapshot).toEqual({
-      consoleErrors: [],
-      failedRequests: [],
-      httpErrors: [],
-      pageErrors: [],
-    });
+    expectZeroBrowserErrors(errors);
   });
 });

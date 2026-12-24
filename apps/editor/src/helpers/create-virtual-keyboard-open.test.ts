@@ -57,6 +57,16 @@ function restoreViewportDescriptors() {
   }
 }
 
+function setupVirtualKeyboardObserver() {
+  let disposeRoot!: () => void;
+  let isOpen!: () => boolean;
+  createRoot((dispose) => {
+    disposeRoot = dispose;
+    isOpen = createVirtualKeyboardOpen();
+  });
+  return { dispose: disposeRoot, isOpen };
+}
+
 describe("createVirtualKeyboardOpen", () => {
   afterEach(() => {
     restoreViewportDescriptors();
@@ -97,12 +107,7 @@ describe("createVirtualKeyboardOpen", () => {
     setInnerHeight(844);
     setVisualViewport(viewport);
 
-    let disposeRoot!: () => void;
-    let isOpen!: () => boolean;
-    createRoot((dispose) => {
-      disposeRoot = dispose;
-      isOpen = createVirtualKeyboardOpen();
-    });
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
 
     try {
       expect(isOpen()).toBe(false);
@@ -122,7 +127,7 @@ describe("createVirtualKeyboardOpen", () => {
       flush();
       expect(isOpen()).toBe(false);
     } finally {
-      disposeRoot();
+      dispose();
     }
   });
 
@@ -131,12 +136,7 @@ describe("createVirtualKeyboardOpen", () => {
     setInnerHeight(844);
     setVisualViewport(viewport);
 
-    let disposeRoot!: () => void;
-    let isOpen!: () => boolean;
-    createRoot((dispose) => {
-      disposeRoot = dispose;
-      isOpen = createVirtualKeyboardOpen();
-    });
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
 
     try {
       expect(isOpen()).toBe(false);
@@ -148,7 +148,7 @@ describe("createVirtualKeyboardOpen", () => {
       flush();
       expect(isOpen()).toBe(false);
     } finally {
-      disposeRoot();
+      dispose();
     }
   });
 
@@ -157,12 +157,7 @@ describe("createVirtualKeyboardOpen", () => {
     setInnerHeight(500);
     setVisualViewport(viewport);
 
-    let disposeRoot!: () => void;
-    let isOpen!: () => boolean;
-    createRoot((dispose) => {
-      disposeRoot = dispose;
-      isOpen = createVirtualKeyboardOpen();
-    });
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
 
     try {
       expect(isOpen()).toBe(false);
@@ -177,7 +172,7 @@ describe("createVirtualKeyboardOpen", () => {
       flush();
       expect(isOpen()).toBe(false);
     } finally {
-      disposeRoot();
+      dispose();
     }
   });
 
@@ -188,16 +183,11 @@ describe("createVirtualKeyboardOpen", () => {
     setInnerHeight(844);
     setVisualViewport(viewport);
 
-    let disposeRoot!: () => void;
-    let isOpen!: () => boolean;
-    createRoot((dispose) => {
-      disposeRoot = dispose;
-      isOpen = createVirtualKeyboardOpen();
-    });
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
 
-    // Replace window.visualViewport before cleanup to verify the original reference is detached.
+    // Replace window.visualViewport before cleanup to make sure the original reference is detached.
     setVisualViewport(createMockVisualViewport(844));
-    disposeRoot();
+    dispose();
 
     expect(removeViewportListenerSpy).toHaveBeenCalledWith(
       "resize",

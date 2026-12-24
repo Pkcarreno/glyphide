@@ -1491,7 +1491,6 @@ describe("MobileActionBar", () => {
         queryByRole("region", { name: "Session telemetry" })
       ).not.toBeNull();
 
-      // At exactly 150px drop, the dock remains visible and expanded.
       viewport.height = 694;
       viewport.dispatchEvent(new Event("resize"));
       flush();
@@ -1502,7 +1501,6 @@ describe("MobileActionBar", () => {
         queryByRole("region", { name: "Session telemetry" })
       ).not.toBeNull();
 
-      // At 151px drop, the dock hides and collapses the tray.
       viewport.height = 693;
       viewport.dispatchEvent(new Event("resize"));
       flush();
@@ -1511,7 +1509,6 @@ describe("MobileActionBar", () => {
       ).toBeNull();
       expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
 
-      // Restoring height shows the dock immediately with the tray collapsed.
       viewport.height = 844;
       viewport.dispatchEvent(new Event("resize"));
       flush();
@@ -1555,7 +1552,6 @@ describe("MobileActionBar", () => {
 
       const { getByRole, queryByRole } = renderMobileBar();
 
-      // Open keyboard to hide dock, then emit standard output.
       viewport.height = 500;
       viewport.dispatchEvent(new Event("resize"));
       flush();
@@ -1573,7 +1569,6 @@ describe("MobileActionBar", () => {
       }).querySelector('[data-indicator="unread"]');
       expect(unreadDot).not.toBeNull();
 
-      // Hide dock again and emit error output to verify promotion to error dot.
       viewport.height = 500;
       viewport.dispatchEvent(new Event("resize"));
       flush();
@@ -1655,7 +1650,7 @@ describe("MobileActionBar", () => {
         queryByRole("navigation", { name: "Workspace actions" })
       ).not.toBeNull();
 
-      // Shrinking below 768px while keyboard height drop is active hides the dock.
+      // Shrinking below 768px while a keyboard height drop is active hides the dock.
       setViewportSize(767, 768);
       viewport.width = 767;
       window.dispatchEvent(new Event("resize"));
