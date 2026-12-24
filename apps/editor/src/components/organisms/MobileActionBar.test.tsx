@@ -378,84 +378,92 @@ describe("MobileActionBar", () => {
     }
   });
 
-  it("switches activePane between Code and Output via the pane toggler", () => {
-    const { getActivePane, getByRole } = renderMobileBar();
-    const codeButton = getByRole("button", { name: "Code" });
-    const outputButton = getByRole("button", { name: "Output" });
+  it("switches activePane between Code and Output via a single compact button", () => {
+    const { container, getActivePane, getByRole } = renderMobileBar();
 
+    expect(container.querySelector("fieldset")).toBeNull();
+    const switchButton = getByRole("button", { name: "Switch to Output" });
+    expect(switchButton.textContent).toBe("Output");
+    expect(switchButton.getAttribute("aria-pressed")).toBeNull();
+    expect(switchButton.className.split(" ")).toContain("min-h-11");
+    expect(switchButton.className.split(" ")).toContain("min-w-22");
     expect(getActivePane()).toBe("editor");
-    expect(codeButton.getAttribute("aria-pressed")).toBe("true");
-    expect(outputButton.getAttribute("aria-pressed")).toBe("false");
 
-    fireEvent.click(outputButton);
+    fireEvent.click(switchButton);
     flush();
 
     expect(getActivePane()).toBe("console");
-    expect(codeButton.getAttribute("aria-pressed")).toBe("false");
-    expect(outputButton.getAttribute("aria-pressed")).toBe("true");
+    expect(getByRole("button", { name: "Switch to Code" }).textContent).toBe(
+      "Code"
+    );
 
-    fireEvent.click(codeButton);
+    fireEvent.click(getByRole("button", { name: "Switch to Code" }));
     flush();
 
     expect(getActivePane()).toBe("editor");
-    expect(codeButton.getAttribute("aria-pressed")).toBe("true");
+    expect(getByRole("button", { name: "Switch to Output" }).textContent).toBe(
+      "Output"
+    );
   });
 
   it("shows an Acid Lime unread dot on new output while in Code, elevates to error red on Error or Stderr, and clears on Output or clearEntries", () => {
     const { getByRole, setActivePane } = renderMobileBar();
-    const outputButton = getByRole("button", { name: "Output" });
+    const switchButton = getByRole("button", { name: "Switch to Output" });
 
-    expect(outputButton.querySelector("[data-indicator]")).toBeNull();
+    expect(switchButton.querySelector("[data-indicator]")).toBeNull();
 
-    // Log entry arrives while viewing Code -> Acid Lime dot.
     appendOutputAndFlush("log", "hello");
-    const unreadDot = outputButton.querySelector("[data-indicator]");
+    const unreadDot = switchButton.querySelector("[data-indicator]");
     expect(unreadDot).not.toBeNull();
     expect(unreadDot?.getAttribute("data-indicator")).toBe("unread");
     expect(unreadDot?.className).toContain("bg-primary");
+    expect(unreadDot?.className).toContain("absolute");
 
-    // Error entry arrives -> elevates to error red dot.
     appendOutputAndFlush("error", "boom");
-    const errorDot = outputButton.querySelector("[data-indicator]");
+    const errorDot = switchButton.querySelector("[data-indicator]");
     expect(errorDot?.getAttribute("data-indicator")).toBe("error");
     expect(errorDot?.className).toContain("bg-error");
 
-    // Subsequent log entry must not downgrade the error dot.
     appendOutputAndFlush("log", "after error");
     expect(
-      outputButton
+      switchButton
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("error");
 
-    // Viewing Output clears the dot.
-    setActivePane("console");
+    fireEvent.click(switchButton);
     flush();
-    expect(outputButton.querySelector("[data-indicator]")).toBeNull();
+    expect(
+      getByRole("button", { name: "Switch to Code" }).querySelector(
+        "[data-indicator]"
+      )
+    ).toBeNull();
 
-    // Return to Code and verify stderr also triggers error red.
     setActivePane("editor");
     flush();
     appendOutputAndFlush("stderr", "trace");
     expect(
-      outputButton
+      getByRole("button", { name: "Switch to Output" })
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("error");
 
-    // Clearing output clears the dot even while staying in Code.
     outputModel.clearEntries();
     flush();
-    expect(outputButton.querySelector("[data-indicator]")).toBeNull();
+    expect(
+      getByRole("button", { name: "Switch to Output" }).querySelector(
+        "[data-indicator]"
+      )
+    ).toBeNull();
   });
 
   it("updates the unread indicator when duplicate tail rows fold and resets prior error on new generation", () => {
     const { getByRole, setActivePane } = renderMobileBar();
-    const outputButton = getByRole("button", { name: "Output" });
+    const switchButton = getByRole("button", { name: "Switch to Output" });
 
     appendOutputAndFlush("error", "repeat me");
     expect(
-      outputButton
+      switchButton
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("error");
@@ -464,22 +472,24 @@ describe("MobileActionBar", () => {
     flush();
     setActivePane("editor");
     flush();
-    expect(outputButton.querySelector("[data-indicator]")).toBeNull();
+    expect(
+      getByRole("button", { name: "Switch to Output" }).querySelector(
+        "[data-indicator]"
+      )
+    ).toBeNull();
 
-    // Duplicate error folds into the existing tail row without growing rowCount.
     appendOutputAndFlush("error", "repeat me");
     expect(
-      outputButton
+      getByRole("button", { name: "Switch to Output" })
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("error");
 
-    // Clear and append a standard log -> new generation must not inherit old error state.
     outputModel.clearEntries();
     flush();
     appendOutputAndFlush("log", "fresh run");
     expect(
-      outputButton
+      getByRole("button", { name: "Switch to Output" })
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("unread");
@@ -591,10 +601,10 @@ describe("MobileActionBar", () => {
     const { getActivePane, getByRole } = renderMobileBar({
       onUpdateBuffer: (code) => commands.updateBuffer(code),
     });
-    const outputButton = getByRole("button", { name: "Output" });
+    const switchButton = getByRole("button", { name: "Switch to Output" });
 
     expect(getActivePane()).toBe("editor");
-    expect(outputButton.querySelector("[data-indicator]")).toBeNull();
+    expect(switchButton.querySelector("[data-indicator]")).toBeNull();
 
     fireEvent.click(getByRole("button", { name: "Trigger auto-run edit" }));
     vi.advanceTimersByTime(250);
@@ -602,7 +612,7 @@ describe("MobileActionBar", () => {
 
     expect(getActivePane()).toBe("editor");
     expect(
-      outputButton
+      switchButton
         .querySelector("[data-indicator]")
         ?.getAttribute("data-indicator")
     ).toBe("unread");

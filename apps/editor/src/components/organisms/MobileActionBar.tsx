@@ -1,5 +1,6 @@
 import { OutputTypeCode } from "@glyphide/rpc-protocol/output-batch";
 import type { JSX } from "@solidjs/web";
+import Code from "lucide-solid/icons/code";
 import EllipsisVertical from "lucide-solid/icons/ellipsis-vertical";
 import ExternalLink from "lucide-solid/icons/external-link";
 import Play from "lucide-solid/icons/play";
@@ -7,6 +8,7 @@ import RefreshCcw from "lucide-solid/icons/refresh-ccw";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ShieldAlert from "lucide-solid/icons/shield-exclamation-point";
 import Square from "lucide-solid/icons/square";
+import Terminal from "lucide-solid/icons/terminal";
 import Trash from "lucide-solid/icons/trash";
 import type { Accessor, VoidProps } from "solid-js";
 import {
@@ -218,51 +220,43 @@ function MobilePaneToggler(_props: VoidProps) {
     layout.activePane
   );
 
-  const isEditorActive = () => layout.activePane() === "editor";
   const isConsoleActive = () => layout.activePane() === "console";
 
+  function handleTogglePane() {
+    layout.setActivePane(isConsoleActive() ? "editor" : "console");
+  }
+
   return (
-    <fieldset
-      aria-label="Workspace pane"
-      class="border-outline-variant bg-background m-0 flex min-w-0 shrink-0 items-center rounded-lg border p-0.5"
+    <Button
+      aria-label={isConsoleActive() ? "Switch to Code" : "Switch to Output"}
+      class="border-outline-variant bg-surface-variant/60 text-on-surface hover:bg-surface-variant relative min-h-11 min-w-22 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-medium"
+      onClick={handleTogglePane}
+      type="button"
+      variant="outline"
     >
-      <button
-        aria-pressed={isEditorActive() ? "true" : "false"}
-        class={cn(
-          "focus-visible:border-ring focus-visible:ring-ring/50 min-h-11 min-w-11 cursor-pointer rounded-lg px-3 font-sans text-xs transition-colors outline-none focus-visible:ring-3",
-          isEditorActive()
-            ? "bg-surface-variant text-on-surface font-semibold"
-            : "text-on-surface-variant hover:text-on-surface font-medium"
-        )}
-        onClick={() => layout.setActivePane("editor")}
-        type="button"
+      <Show
+        fallback={
+          <>
+            <Icon icon={Terminal} />
+            <span>Output</span>
+          </>
+        }
+        when={isConsoleActive()}
       >
-        Code
-      </button>
-      <button
-        aria-pressed={isConsoleActive() ? "true" : "false"}
-        class={cn(
-          "focus-visible:border-ring focus-visible:ring-ring/50 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 font-sans text-xs transition-colors outline-none focus-visible:ring-3",
-          isConsoleActive()
-            ? "bg-surface-variant text-on-surface font-semibold"
-            : "text-on-surface-variant hover:text-on-surface font-medium"
-        )}
-        onClick={() => layout.setActivePane("console")}
-        type="button"
-      >
-        <span>Output</span>
-        <Show when={outputIndicator() !== "none"}>
-          <span
-            aria-hidden="true"
-            class={cn(
-              "inline-block size-2 shrink-0 rounded-full",
-              outputIndicator() === "error" ? "bg-error" : "bg-primary"
-            )}
-            data-indicator={outputIndicator()}
-          />
-        </Show>
-      </button>
-    </fieldset>
+        <Icon icon={Code} />
+        <span>Code</span>
+      </Show>
+      <Show when={outputIndicator() !== "none"}>
+        <span
+          aria-hidden="true"
+          class={cn(
+            "border-surface pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border",
+            outputIndicator() === "error" ? "bg-error" : "bg-primary"
+          )}
+          data-indicator={outputIndicator()}
+        />
+      </Show>
+    </Button>
   );
 }
 
