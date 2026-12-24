@@ -8,6 +8,10 @@ import { Dialog, useDialog } from "./Dialog.tsx";
 afterEach(() => {
   cleanup();
   resetErrorHalt();
+  document.documentElement.style.overflow = "";
+  document.body.style.overflow = "";
+  document.body.style.position = "";
+  document.body.style.top = "";
 });
 
 function renderDialog(defaultOpen = false) {
@@ -122,7 +126,7 @@ describe("Dialog", () => {
     expect(dialog.className).toContain("p-4");
   });
 
-  it("centers dialog content by default and supports align='top'", () => {
+  it("centers dialog content by default with safe-area padding and supports align='top'", () => {
     const [align, setAlign] = createSignal<"center" | "top">("center");
     const { getByRole } = render(() => (
       <Dialog.Root defaultOpen>
@@ -132,18 +136,44 @@ describe("Dialog", () => {
 
     const getWrapper = () => getByRole("dialog").parentElement as HTMLElement;
     expect(getWrapper().className).toContain("items-center");
-    expect(getWrapper().className).toContain("p-4");
-    expect(getWrapper().className).not.toContain("pt-[15vh]");
+    expect(getWrapper().className).toContain(
+      "pt-[calc(env(safe-area-inset-top,0px)+1rem)]"
+    );
+    expect(getWrapper().className).toContain(
+      "pr-[calc(env(safe-area-inset-right,0px)+1rem)]"
+    );
+    expect(getWrapper().className).toContain(
+      "pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]"
+    );
+    expect(getWrapper().className).toContain(
+      "pl-[calc(env(safe-area-inset-left,0px)+1rem)]"
+    );
+    expect(getWrapper().className).not.toContain("15vh");
 
     setAlign("top");
     flush();
 
     expect(getWrapper().className).toContain("items-start");
-    expect(getWrapper().className).toContain("pt-[15vh]");
+    expect(getWrapper().className).toContain(
+      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
+    );
     expect(getWrapper().className).not.toContain("items-center");
   });
 
-  it("when dialog is open, overlay has bg-transparent and no backdrop-blur", () => {
+  it("caps Dialog.Content height using dynamic viewport units", () => {
+    const { getByRole } = render(() => (
+      <Dialog.Root defaultOpen>
+        <Dialog.Content>Tall content</Dialog.Content>
+      </Dialog.Root>
+    ));
+
+    const dialog = getByRole("dialog");
+    expect(dialog.className).toContain(
+      "max-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-2rem)]"
+    );
+  });
+
+  it("when dialog is open, overlay has bg-transparent, touch-none, and no backdrop-blur", () => {
     const { container } = render(() => (
       <Dialog.Root defaultOpen>
         <Dialog.Content>Content</Dialog.Content>
@@ -154,6 +184,7 @@ describe("Dialog", () => {
     ) as HTMLElement;
     expect(overlay).not.toBeNull();
     expect(overlay.className).toContain("bg-transparent");
+    expect(overlay.className).toContain("touch-none");
     expect(overlay.className).not.toContain("backdrop-blur");
   });
 
@@ -478,6 +509,91 @@ describe("Dialog.Header default classes", () => {
     const header = heading.parentElement as HTMLElement;
     expect(header.className).toContain("px-3");
     expect(header.className).toContain("py-4");
+  });
+});
+
+describe("Dialog document scroll locking", () => {
+  it("locks html and body overflow while open without mutating scrollY or fixing body", () => {
+    const initialScrollY = window.scrollY;
+    document.documentElement.style.overflow = "auto";
+    document.body.style.overflow = "clip";
+    const [isOpen, setIsOpen] = createSignal(false);
+
+    render(() => (
+      <Dialog.Root isOpen={isOpen()} onOpenChange={setIsOpen}>
+        <Dialog.Content>Scroll lock test</Dialog.Content>
+      </Dialog.Root>
+    ));
+
+    expect(document.documentElement.style.overflow).toBe("auto");
+    expect(document.body.style.overflow).toBe("clip");
+
+    setIsOpen(true);
+    flush();
+
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.body.style.position).not.toBe("fixed");
+    expect(window.scrollY).toBe(initialScrollY);
+
+    setIsOpen(false);
+    flush();
+
+    expect(document.documentElement.style.overflow).toBe("auto");
+    expect(document.body.style.overflow).toBe("clip");
+    expect(window.scrollY).toBe(initialScrollY);
+  });
+
+  it("keeps document scroll locked until the last stacked dialog closes", () => {
+    const [firstOpen, setFirstOpen] = createSignal(false);
+    const [secondOpen, setSecondOpen] = createSignal(false);
+
+    render(() => (
+      <>
+        <Dialog.Root isOpen={firstOpen()} onOpenChange={setFirstOpen}>
+          <Dialog.Content>First</Dialog.Content>
+        </Dialog.Root>
+        <Dialog.Root isOpen={secondOpen()} onOpenChange={setSecondOpen}>
+          <Dialog.Content>Second</Dialog.Content>
+        </Dialog.Root>
+      </>
+    ));
+
+    setFirstOpen(true);
+    flush();
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    setSecondOpen(true);
+    flush();
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    setFirstOpen(false);
+    flush();
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    setSecondOpen(false);
+    flush();
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("releases document scroll lock when an open dialog unmounts", () => {
+    const view = render(() => (
+      <Dialog.Root defaultOpen>
+        <Dialog.Content>Unmount me</Dialog.Content>
+      </Dialog.Root>
+    ));
+
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    view.unmount();
+
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
   });
 });
 
