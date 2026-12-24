@@ -102,7 +102,9 @@ describe("ProjectRenameModal", () => {
 
     const wrapper = dialog.parentElement as HTMLElement;
     expect(wrapper.className).toContain("items-start");
-    expect(wrapper.className).toContain("pt-[15vh]");
+    expect(wrapper.className).toContain(
+      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
+    );
 
     const backdrop = container.querySelector('[aria-hidden="true"]');
     expect(backdrop).not.toBeNull();

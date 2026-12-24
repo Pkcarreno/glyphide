@@ -4,6 +4,7 @@ import { cva } from "class-variance-authority";
 import type { Accessor, FlowProps, ParentProps, VoidProps } from "solid-js";
 import {
   createContext,
+  createEffect,
   createSignal,
   merge,
   omit,
@@ -13,6 +14,7 @@ import {
 } from "solid-js";
 import { cn } from "../../helpers/cn.ts";
 import { composeEventHandlers } from "../../helpers/compose-event-handlers.ts";
+import { acquireDocumentScrollLock } from "../../helpers/document-scroll-lock.ts";
 
 /* ---------- Context ---------- */
 
@@ -56,6 +58,14 @@ function DialogRoot(rawProps: FlowProps<DialogRootProps>) {
 
   const isOpen = () =>
     isControlled() ? Boolean(props.isOpen) : internalOpen();
+
+  // Keep mobile document scroll listeners intact by locking overflow instead of fixing body.
+  createEffect(isOpen, (isCurrentlyOpen) => {
+    if (!isCurrentlyOpen) {
+      return;
+    }
+    return acquireDocumentScrollLock();
+  });
 
   function open() {
     if (!isControlled()) {
@@ -124,7 +134,7 @@ function DialogOverlay(rawProps: VoidProps<DialogOverlayProps>) {
     <button
       aria-hidden="true"
       class={cn(
-        "fixed inset-0 z-50 m-0 cursor-default border-none bg-transparent p-0",
+        "fixed inset-0 z-50 m-0 cursor-default touch-none border-none bg-transparent p-0",
         props.class
       )}
       onClick={composeEventHandlers(() => {
@@ -142,17 +152,20 @@ function DialogOverlay(rawProps: VoidProps<DialogOverlayProps>) {
 
 /* ---------- Content ---------- */
 
-const dialogPositionerVariants = cva("fixed inset-0 z-50 flex justify-center", {
-  defaultVariants: {
-    align: "center",
-  },
-  variants: {
-    align: {
-      center: "items-center p-4",
-      top: "items-start px-4 pt-[15vh]",
+const dialogPositionerVariants = cva(
+  "fixed inset-0 z-50 flex justify-center pr-[calc(env(safe-area-inset-right,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] pl-[calc(env(safe-area-inset-left,0px)+1rem)]",
+  {
+    defaultVariants: {
+      align: "center",
     },
-  },
-});
+    variants: {
+      align: {
+        center: "items-center pt-[calc(env(safe-area-inset-top,0px)+1rem)]",
+        top: "items-start pt-[calc(env(safe-area-inset-top,0px)+15vh)]",
+      },
+    },
+  }
+);
 
 type DialogContentAlign = "center" | "top";
 
@@ -190,7 +203,7 @@ function DialogContent(rawProps: ParentProps<DialogContentProps>) {
             "relative z-50",
             "bg-surface ring-on-surface/10 ring-1",
             "overflow-hidden rounded-xl shadow-md",
-            "w-full max-w-sm p-4",
+            "max-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-2rem)] w-full max-w-sm p-4",
             "text-on-surface flex flex-col",
             props.class
           )}

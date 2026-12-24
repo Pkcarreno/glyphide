@@ -317,7 +317,9 @@ describe("Command.Dialog", () => {
 
     const wrapper = dialog.parentElement as HTMLElement;
     expect(wrapper.className).toContain("items-start");
-    expect(wrapper.className).toContain("pt-[15vh]");
+    expect(wrapper.className).toContain(
+      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
+    );
   });
 
   it("closes via shared Dialog backdrop overlay", () => {
