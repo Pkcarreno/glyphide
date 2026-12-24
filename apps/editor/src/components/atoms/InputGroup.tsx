@@ -25,7 +25,7 @@ function InputGroup(props: ParentProps<InputGroupProps>) {
       class={cn(
         "group/input-group relative flex h-7 w-full min-w-0 items-center",
         "border-outline-variant bg-surface rounded-sm border",
-        "m-0 border-0 p-0",
+        "m-0 p-0",
         "transition-colors outline-none",
         "has-[[data-slot=input-group-control]:focus-visible]:border-ring",
         "has-[[data-slot=input-group-control]:focus-visible]:ring-3",
@@ -50,17 +50,18 @@ function InputGroup(props: ParentProps<InputGroupProps>) {
 /* ---------- InputGroupAddon ---------- */
 
 const inputGroupAddonVariants = cva(
-  "text-on-surface-variant flex h-auto cursor-text items-center justify-center gap-1 py-2 text-xs/relaxed font-medium select-none group-data-[disabled=true]/input-group:opacity-50",
+  "text-on-surface-variant flex h-auto cursor-text items-center justify-center gap-1 text-xs/relaxed font-medium select-none group-data-[disabled=true]/input-group:opacity-50",
   {
     defaultVariants: {
       align: "inline-start",
     },
     variants: {
       align: {
-        "block-end": "order-last w-full justify-start px-2 pb-2",
-        "block-start": "order-first w-full justify-start px-2 pt-2",
-        "inline-end": "order-last pr-2 has-[>button]:mr-[-0.275rem]",
-        "inline-start": "order-first pl-2 has-[>button]:ml-[-0.275rem]",
+        "block-end": "order-last w-full justify-start px-2 py-2",
+        "block-start": "order-first w-full justify-start px-2 py-2",
+        "inline-end": "order-last shrink-0 pr-2 has-[>button]:mr-[-0.275rem]",
+        "inline-start":
+          "order-first shrink-0 pl-2 has-[>button]:ml-[-0.275rem]",
       },
     },
   }
@@ -191,7 +192,7 @@ function InputGroupInput(rawProps: VoidProps<InputGroupInputProps>) {
   return (
     <input
       class={cn(
-        "flex flex-1 bg-transparent outline-none",
+        "flex w-full min-w-0 flex-1 bg-transparent outline-none",
         "border-0 shadow-none ring-0",
         "focus-visible:ring-0",
         "aria-invalid:ring-0",

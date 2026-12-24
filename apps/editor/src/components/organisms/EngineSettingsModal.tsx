@@ -128,7 +128,7 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
   };
 
   return (
-    <div class="flex max-w-xs min-w-35 flex-col gap-3 px-3 py-3">
+    <div class="flex min-w-0 flex-col gap-3 px-5 py-4">
       <Show
         fallback={
           <div class="text-on-surface-variant px-3 py-2 text-center text-xs">
@@ -142,9 +142,9 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
             const inputId = createUniqueId();
 
             return (
-              <div class="flex items-center justify-between gap-4 px-3 py-1">
+              <div class="flex flex-col gap-2 py-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <label
-                  class="text-on-surface cursor-pointer text-xs whitespace-nowrap"
+                  class="text-on-surface min-w-0 cursor-pointer text-xs"
                   for={inputId}
                 >
                   {desc.label}
@@ -177,6 +177,7 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
                 >
                   <StepperInput
                     {...(desc.inputProps ?? {})}
+                    class="w-full sm:w-28"
                     disabled={!desc.isEditable}
                     id={inputId}
                     inputAriaLabel={desc.label}
@@ -258,7 +259,7 @@ function EngineSettingsModal(_props: VoidProps) {
 
   return (
     <OverlayDialog.Root overlayId="engine-settings">
-      <OverlayDialog.Content class="max-w-xs p-0">
+      <OverlayDialog.Content class="max-w-sm p-0">
         <OverlayDialog.Header>
           <OverlayDialog.Title>Engine Settings</OverlayDialog.Title>
           <OverlayDialog.Close aria-label="Close engine settings">

@@ -568,6 +568,28 @@ describe("EngineSettingsModal maxOutputMemory session parameter", () => {
 
     setItemSpy.mockRestore();
   });
+
+  it("clamps typed out-of-range maxOutputMemory values and uses max-w-sm dialog layout", () => {
+    render(() => <EngineSettingsModal />);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain("max-w-sm");
+
+    const input = screen.getByLabelText(
+      "Max Output Memory (MB)"
+    ) as HTMLInputElement;
+    const label = screen.getByText("Max Output Memory (MB)");
+    expect(label.className).not.toContain("whitespace-nowrap");
+
+    fireEvent.change(input, { target: { value: "2048" } });
+    flush();
+    expect(input.value).toBe("512");
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(updateEngineConfigMock).toHaveBeenCalledWith({
+      maxOutputMemory: 512 * 1024 * 1024,
+    });
+  });
 });
 
 describe("EngineSettingsModal QuickJS timer and fetch response parameters", () => {

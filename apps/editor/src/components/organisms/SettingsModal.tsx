@@ -129,6 +129,7 @@ function SettingsNumberItem(
       onReset={props.onReset}
     >
       <StepperInput
+        class="w-full sm:w-40"
         id={id}
         inputAriaLabel={props.label}
         max={props.max}
