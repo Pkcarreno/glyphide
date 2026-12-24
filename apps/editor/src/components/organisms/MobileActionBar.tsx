@@ -578,7 +578,7 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
       ]}
       {...rest}
     >
-      <div class="border-outline bg-surface pointer-events-auto flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
+      <div class="border-outline bg-surface pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
         <MobilePaneToggler />
         <MobilePrimaryAction />
         <MobileContextualAction />

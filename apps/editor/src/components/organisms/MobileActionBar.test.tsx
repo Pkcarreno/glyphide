@@ -411,6 +411,8 @@ describe("MobileActionBar", () => {
     expect(capsuleClasses).toContain("bg-surface");
     expect(capsuleClasses).toContain("border");
     expect(capsuleClasses).toContain("border-outline");
+    expect(capsuleClasses).toContain("relative");
+    expect(capsuleClasses).toContain("z-10");
     expect(capsuleClasses).toContain("rounded-xl");
     expect(capsuleClasses.some((cls) => cls.startsWith("shadow"))).toBe(false);
 
