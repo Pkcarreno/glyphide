@@ -138,6 +138,7 @@ Bit-Perfect Noir is a **Flat/Tonal** system.
 
 - **Depth:** No shadows are used. Hierarchy is established purely through background color shifts (Surface Container tiers) and 1px borders.
 - **Active States:** Elevation is conveyed by "lighting up" a border or background with the Primary color (#bef263) rather than lifting the element physically.
+- **Floating Docks (Mobile):** Detached bottom control bars stay flat with no drop shadows. Separation from scrolling code uses tonal fill (`surface` for actions, `surface-variant` or `background` for context). Borders stay crisp at 1px (`outline` / `outline-variant`) with sharp 8px (`rounded-lg`) corners. Docks respect `bottom`, `left`, and `right` browser safe-area insets. Scrolling panes bleed behind the bottom safe area with explicit bottom scroll clearance.
 - **Modals:** Use a heavy backdrop blur (2px) and a solid 60% black overlay to isolate focus from the high-density background.
 
 ## Shapes
@@ -152,7 +153,8 @@ The shape language is **Precision-Sharp**.
 
 - **Buttons:** Small (24px height), flat backgrounds, and 1px borders. Primary buttons use high-contrast foreground colors. Split-buttons are common, separated by a 1px divider.
 - **Editor:** Pure black background, persistent line numbers on a slightly lighter gutter. Active line highlights are 5% white opacity.
-- **Status Bar:** Locked to the bottom, 24px height, uppercase 10px text. Uses a "status dot" indicator for system state (Idle/Running).
+- **Status Bar:** Desktop-only (`>= 768px`), locked to the bottom at 24px height with uppercase 12px text. Shows language, engine state, output usage with a conditional clear action, cursor position, and engine controls.
+- **Mobile Floating Bar:** Below `768px`, a detached double-tier dock replaces the Header and Status Bar. It respects `bottom`, `left`, and `right` safe-area insets while document-level scrolling lets mobile browser toolbars retract. The upper capsule holds `44px` touch actions (pane toggler, primary run/stop/trust/retry, contextual clear/reload, and upward dropdown). A narrower read-only context strip tucks underneath and expands upward on demand to show full session telemetry.
 - **Inputs:** Content-editable text spans with 1px borders that appear on hover/focus. No "box" around inputs by default to reduce visual clutter.
-- **Console Logs:** Monospaced list with fixed-width timestamps. Color coding restricted to the specific "level" keyword or the entire line for errors.
+- **Console Logs:** Edge-to-edge monospaced list without an internal top header bar. Uses fixed-width timestamps and restricts color coding to the specific "level" keyword or the entire line for errors.
 - **Resizers:** 1px wide lines that change color to the Primary color on hover, providing a clear interactive signal.
