@@ -1,6 +1,14 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor, VoidProps } from "solid-js";
-import { createMemo, Errored, omit, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Errored,
+  omit,
+  Show,
+  untrack,
+} from "solid-js";
 import { useEditor } from "../../core/context.tsx";
 import type {
   ConsoleVariant,
@@ -24,6 +32,7 @@ import { VirtualList } from "../atoms/VirtualList.tsx";
 import { ConsoleGroupView } from "../molecules/ConsoleGroupView.tsx";
 import { ConsoleMessage } from "../molecules/ConsoleMessage.tsx";
 import { ConsoleTokenView } from "../molecules/ConsoleTokenView/ConsoleTokenView.tsx";
+import { useOptionalConsoleScroll } from "../templates/WorkspaceLayout.tsx";
 
 type MessageVariant = Exclude<
   ConsoleVariant,
@@ -182,12 +191,27 @@ function ConsoleRow(props: VoidProps<ConsoleRowProps>) {
 function ConsolePane(props: VoidProps<ConsolePaneProps>) {
   const rest = omit(props, "class");
   const core = useEditor();
+  const consoleScroll = useOptionalConsoleScroll();
   const isMobileViewport = createIsMobileViewport();
   const isVirtualKeyboardOpen = createVirtualKeyboardOpen();
+  const [isAutoTailPinned, setIsAutoTailPinned] = createSignal(true);
   const bottomPadding = createMemo(() =>
     isMobileViewport() && !isVirtualKeyboardOpen()
       ? readMobileDockClearancePx()
       : 0
+  );
+
+  createEffect(
+    () => ({
+      isMobile: isMobileViewport(),
+      isPinned: isAutoTailPinned(),
+    }),
+    ({ isMobile, isPinned }) => {
+      consoleScroll?.setAutoTailPinned(isMobile && isPinned);
+      return () => {
+        consoleScroll?.setAutoTailPinned(false);
+      };
+    }
   );
 
   const projection = createConsoleProjection({
@@ -206,20 +230,26 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
     <section
       aria-label="Output"
       class={cn(
-        "bg-surface flex h-full w-full flex-col overflow-hidden",
+        "bg-surface flex w-full flex-1 flex-col overflow-x-hidden md:h-full md:flex-none md:overflow-hidden",
         props.class
       )}
       {...rest}
     >
-      <div class="relative flex flex-1 flex-col overflow-hidden py-2">
+      <div class="relative flex flex-1 flex-col md:overflow-hidden">
         <ExpandableScope>
           <VirtualList
             autoTail
-            class="h-full w-full"
+            class={isMobileViewport() ? "w-full" : "h-full w-full"}
             count={projection.visibleCount()}
             getItem={(index) => projection.getVisibleItem(index)}
             getKey={(index) => projection.getVisibleKey(index)}
+            isActive={
+              isMobileViewport() && consoleScroll
+                ? consoleScroll.isActive()
+                : true
+            }
             itemHeight={24}
+            onAutoTailPinChange={setIsAutoTailPinned}
             paddingBottom={bottomPadding()}
             renderItem={(item, index) => (
               <ConsoleRow
@@ -228,6 +258,7 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
                 projection={projection}
               />
             )}
+            scrollMode={isMobileViewport() ? "window" : "container"}
           />
         </ExpandableScope>
       </div>

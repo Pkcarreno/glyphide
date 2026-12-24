@@ -19,19 +19,28 @@ const DIRECT_SCROLL_RECENCY_MS = 300;
 
 type ItemKey<T> = T | string | number;
 
+/** Scroll driving mode for `VirtualList`. */
+type VirtualListScrollMode = "container" | "window";
+
 interface VirtualListBaseProps<T> {
   /** Keeps the viewport pinned to the bottom during streaming appends. */
   autoTail?: boolean;
   /** CSS classes for the scroll container. */
   class?: string;
+  /** Whether the list is actively visible in window-scroll mode. Defaults to true. */
+  isActive?: boolean;
   /** Estimated height in pixels for unmeasured items. */
   itemHeight?: number;
+  /** Called whenever sticky auto-tail pin state changes. */
+  onAutoTailPinChange?: (isPinned: boolean) => void;
   /** Number of items to render outside the visible window. */
   overscan?: number;
   /** Extra bottom padding in pixels included in spacer height, scroll mapping, and auto-tail math. */
   paddingBottom?: number;
   /** Render callback for each visible item. */
   renderItem: (item: T, index: Accessor<number>) => JSX.Element;
+  /** Controls whether scrolling is driven by the element container or the window document. Defaults to `"container"`. */
+  scrollMode?: VirtualListScrollMode;
 }
 
 interface VirtualListArrayProps<T> extends VirtualListBaseProps<T> {
@@ -72,6 +81,16 @@ interface VirtualRowProps<T> {
   itemKey: ItemKey<T>;
   observer?: ResizeObserver;
   offset: number;
+}
+
+function getWindowContainerTop(element: HTMLElement): number {
+  let top = 0;
+  let current: HTMLElement | null = element;
+  while (current) {
+    top += current.offsetTop;
+    current = current.offsetParent as HTMLElement | null;
+  }
+  return top;
 }
 
 function areKeyArraysEqual<T>(
@@ -168,7 +187,44 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
   const overscan = () => rawProps.overscan ?? 10;
   const bottomPadding = () => Math.max(0, rawProps.paddingBottom ?? 0);
   const isAutoTail = () => rawProps.autoTail ?? false;
+  const scrollMode = (): VirtualListScrollMode =>
+    rawProps.scrollMode ?? "container";
+  const isWindowMode = () => scrollMode() === "window";
+  const isActive = () => rawProps.isActive ?? true;
   const containerClass = () => rawProps.class ?? "";
+
+  function setPinnedToBottom(nextPinned: boolean): void {
+    const previous = untrack(isPinnedToBottom);
+    if (previous === nextPinned) {
+      return;
+    }
+    setIsPinnedToBottom(nextPinned);
+    rawProps.onAutoTailPinChange?.(nextPinned);
+  }
+
+  function readScrollTop(container: HTMLDivElement): number {
+    if (untrack(isWindowMode)) {
+      const containerTop = getWindowContainerTop(container);
+      return Math.max(0, window.scrollY - containerTop);
+    }
+    return container.scrollTop;
+  }
+
+  function writeScrollTop(container: HTMLDivElement, targetTop: number): void {
+    if (untrack(isWindowMode)) {
+      const containerTop = getWindowContainerTop(container);
+      window.scrollTo(0, containerTop + targetTop);
+      return;
+    }
+    container.scrollTop = targetTop;
+  }
+
+  function readViewportHeight(container: HTMLDivElement): number {
+    if (untrack(isWindowMode)) {
+      return typeof window === "undefined" ? 0 : window.innerHeight;
+    }
+    return container.clientHeight;
+  }
 
   const totalCount = () => {
     if (isIndexed()) {
@@ -279,7 +335,12 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     autoTailFrameId = requestAnimationFrame(() => {
       autoTailFrameId = null;
       if (
-        !(scrollContainerElement && isAutoTail() && untrack(isPinnedToBottom))
+        !(
+          scrollContainerElement &&
+          isAutoTail() &&
+          untrack(isPinnedToBottom) &&
+          untrack(isActive)
+        )
       ) {
         return;
       }
@@ -288,9 +349,10 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
         scrollContainerElement.scrollHeight
       );
       const targetTop = Math.max(0, contentHeight - untrack(clientHeight));
+      const currentScrollTop = readScrollTop(scrollContainerElement);
       // Skip redundant DOM writes at the ceiling so compositor scroll animations are not aborted.
-      if (Math.abs(scrollContainerElement.scrollTop - targetTop) <= 0.5) {
-        lastScrollTop = scrollContainerElement.scrollTop;
+      if (Math.abs(currentScrollTop - targetTop) <= 0.5) {
+        lastScrollTop = currentScrollTop;
         lastMaxPhysicalScrollTop = targetTop;
         if (Math.abs(untrack(scrollTop) - targetTop) > 0.5) {
           setScrollTop(targetTop);
@@ -300,7 +362,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       programmaticScrollTarget = targetTop;
       lastScrollTop = targetTop;
       lastMaxPhysicalScrollTop = targetTop;
-      scrollContainerElement.scrollTop = targetTop;
+      writeScrollTop(scrollContainerElement, targetTop);
       setScrollTop(targetTop);
     });
   }
@@ -318,7 +380,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     }
     setScrollOffset(untrack(logicalScrollOffset));
     setIsScrollAnchored(true);
-    setIsPinnedToBottom(false);
+    setPinnedToBottom(false);
     cancelAutoTailFrame();
     programmaticScrollTarget = null;
   }
@@ -329,6 +391,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
 
   createEffect(
     () => ({
+      active: isActive(),
       autoTail: isAutoTail(),
       clientHeight: clientHeight(),
       count: totalCount(),
@@ -346,13 +409,15 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
         lastMaxPhysicalScrollTop = 0;
         setScrollOffset(0);
         setIsScrollAnchored(false);
-        setIsPinnedToBottom(true);
-        scrollContainerElement.scrollTop = 0;
+        setPinnedToBottom(true);
+        if (state.active) {
+          writeScrollTop(scrollContainerElement, 0);
+        }
         setScrollTop(0);
         return;
       }
 
-      if (state.autoTail && untrack(isPinnedToBottom)) {
+      if (state.active && state.autoTail && untrack(isPinnedToBottom)) {
         scheduleAutoTailScroll();
       }
     }
@@ -390,7 +455,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       maxLogicalScrollTop - nextLogicalScrollTop <= untrack(defaultItemHeight)
     ) {
       setIsScrollAnchored(false);
-      setIsPinnedToBottom(true);
+      setPinnedToBottom(true);
     }
   }
 
@@ -449,7 +514,7 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
       setScrollOffset(reanchored.scrollOffset);
       setIsScrollAnchored(true);
       programmaticScrollTarget = reanchored.physicalScrollTop;
-      scrollContainerElement.scrollTop = reanchored.physicalScrollTop;
+      writeScrollTop(scrollContainerElement, reanchored.physicalScrollTop);
       return {
         didReanchor: true,
         effectiveScrollTop: reanchored.physicalScrollTop,
@@ -504,180 +569,243 @@ export function VirtualList<T>(rawProps: VoidProps<VirtualListProps<T>>) {
     });
     setItemHeightObserver(observer);
 
-    const handleWheel = (event: WheelEvent) => {
-      lastDirectScrollTimestamp = performance.now();
-      isDraggingScrollbar = false;
-      if (event.deltaY !== 0) {
-        anchorCurrentOffset();
-      }
-      if (isAutoTail() && event.deltaY < 0) {
-        detachAutoTailNow();
-      }
-    };
-
-    const handleTouchStart = (event: TouchEvent) => {
-      lastTouchY = event.touches[0]?.clientY ?? null;
-    };
-
-    const handleTouchMove = (event: TouchEvent) => {
-      const currentTouchY = event.touches[0]?.clientY;
-      if (currentTouchY === undefined || lastTouchY === null) {
-        lastTouchY = currentTouchY ?? null;
-        return;
-      }
-      const delta = currentTouchY - lastTouchY;
-      lastTouchY = currentTouchY;
-      if (delta === 0) {
-        return;
-      }
-      lastDirectScrollTimestamp = performance.now();
-      isDraggingScrollbar = false;
-      anchorCurrentOffset();
-      // Dragging finger downward scrolls content upward.
-      if (isAutoTail() && delta > 0) {
-        detachAutoTailNow();
-      }
-    };
-
-    const markDirectScroll = (shouldDetach: boolean) => {
-      lastDirectScrollTimestamp = performance.now();
-      isDraggingScrollbar = false;
-      anchorCurrentOffset();
-      if (shouldDetach && isAutoTail()) {
-        detachAutoTailNow();
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      switch (event.key) {
-        case "ArrowUp":
-        case "PageUp":
-          markDirectScroll(true);
-          break;
-        case "ArrowDown":
-        case "PageDown":
-          markDirectScroll(false);
-          break;
-        case "Home":
-          lastDirectScrollTimestamp = 0;
-          isDraggingScrollbar = false;
-          setIsScrollAnchored(false);
-          if (isAutoTail()) {
-            detachAutoTailNow();
-          }
-          break;
-        case "End":
-          lastDirectScrollTimestamp = 0;
-          isDraggingScrollbar = false;
-          setIsScrollAnchored(false);
-          break;
-        default:
-          break;
-      }
-    };
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.target === container) {
-        isDraggingScrollbar = true;
-        lastDirectScrollTimestamp = 0;
-        setIsScrollAnchored(false);
-      }
-    };
-
-    const handlePointerEnd = () => {
-      isDraggingScrollbar = false;
-    };
-
-    let hasHadNonZeroHeight = false;
-
-    const handleScroll = () => {
-      // Ignore synthetic scrollTop resets emitted while collapsing to display: none.
-      if (container.clientHeight === 0 && hasHadNonZeroHeight) {
-        return;
-      }
-      const nextScrollTop = container.scrollTop;
-      const mappingBefore = untrack(scrollMapping);
-      const currentMax = mappingBefore.maxPhysicalScrollTop;
-      const isDirectViewportScroll =
-        !isDraggingScrollbar &&
-        performance.now() - lastDirectScrollTimestamp <
-          DIRECT_SCROLL_RECENCY_MS;
-
-      const resolved = resolveScaledScrollState(
-        nextScrollTop,
-        isDirectViewportScroll
-      );
-
-      if (isAutoTail() && !resolved.didReanchor) {
-        updateAutoTailPinState(
-          nextScrollTop,
-          currentMax,
-          resolved.nextLogicalScrollTop,
-          mappingBefore.maxLogicalScrollTop
-        );
-      }
-
-      lastScrollTop = resolved.effectiveScrollTop;
-      lastMaxPhysicalScrollTop = currentMax;
-      setScrollTop(resolved.effectiveScrollTop);
-    };
-
-    let previousClientHeight = 0;
-
-    const handleResize = () => {
-      const nextHeight = container.clientHeight;
-      if (nextHeight > 0) {
-        hasHadNonZeroHeight = true;
-      }
-      if (
-        previousClientHeight === 0 &&
-        nextHeight > 0 &&
-        !untrack(isPinnedToBottom)
-      ) {
-        const savedScrollTop = untrack(scrollTop);
-        if (savedScrollTop > 0 && container.scrollTop !== savedScrollTop) {
-          programmaticScrollTarget = savedScrollTop;
-          container.scrollTop = savedScrollTop;
-        }
-      }
-      previousClientHeight = nextHeight;
-      setClientHeight(nextHeight);
-    };
-
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    container.addEventListener("wheel", handleWheel, { passive: true });
-    container.addEventListener("touchstart", handleTouchStart, {
-      passive: true,
-    });
-    container.addEventListener("touchmove", handleTouchMove, { passive: true });
-    container.addEventListener("keydown", handleKeyDown);
-    container.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("pointerup", handlePointerEnd);
-    window.addEventListener("pointercancel", handlePointerEnd);
-
-    handleResize();
-
-    const containerResizeObserver = new ResizeObserver(handleResize);
-    containerResizeObserver.observe(container);
-
     return () => {
       cancelAutoTailFrame();
-      container.removeEventListener("scroll", handleScroll);
-      container.removeEventListener("wheel", handleWheel);
-      container.removeEventListener("touchstart", handleTouchStart);
-      container.removeEventListener("touchmove", handleTouchMove);
-      container.removeEventListener("keydown", handleKeyDown);
-      container.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("pointerup", handlePointerEnd);
-      window.removeEventListener("pointercancel", handlePointerEnd);
-      containerResizeObserver.disconnect();
       observer.disconnect();
     };
   });
 
+  createEffect(
+    () => ({ windowMode: isWindowMode() }),
+    ({ windowMode }) => {
+      const container = scrollContainerElement;
+      if (!container) {
+        return;
+      }
+
+      const eventTarget: EventTarget = windowMode ? window : container;
+      const shouldIgnoreInteraction = () => windowMode && !untrack(isActive);
+
+      const handleWheel = (event: Event) => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        const wheelEvent = event as WheelEvent;
+        lastDirectScrollTimestamp = performance.now();
+        isDraggingScrollbar = false;
+        if (wheelEvent.deltaY !== 0) {
+          anchorCurrentOffset();
+        }
+        if (isAutoTail() && wheelEvent.deltaY < 0) {
+          detachAutoTailNow();
+        }
+      };
+
+      const handleTouchStart = (event: Event) => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        const touchEvent = event as TouchEvent;
+        lastTouchY = touchEvent.touches[0]?.clientY ?? null;
+      };
+
+      const handleTouchMove = (event: Event) => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        const touchEvent = event as TouchEvent;
+        const currentTouchY = touchEvent.touches[0]?.clientY;
+        if (currentTouchY === undefined || lastTouchY === null) {
+          lastTouchY = currentTouchY ?? null;
+          return;
+        }
+        const delta = currentTouchY - lastTouchY;
+        lastTouchY = currentTouchY;
+        if (delta === 0) {
+          return;
+        }
+        lastDirectScrollTimestamp = performance.now();
+        isDraggingScrollbar = false;
+        anchorCurrentOffset();
+        // Dragging finger downward scrolls content upward.
+        if (isAutoTail() && delta > 0) {
+          detachAutoTailNow();
+        }
+      };
+
+      const markDirectScroll = (shouldDetach: boolean) => {
+        lastDirectScrollTimestamp = performance.now();
+        isDraggingScrollbar = false;
+        anchorCurrentOffset();
+        if (shouldDetach && isAutoTail()) {
+          detachAutoTailNow();
+        }
+      };
+
+      const handleKeyDown = (event: Event) => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        const keyEvent = event as KeyboardEvent;
+        switch (keyEvent.key) {
+          case "ArrowUp":
+          case "PageUp":
+            markDirectScroll(true);
+            break;
+          case "ArrowDown":
+          case "PageDown":
+            markDirectScroll(false);
+            break;
+          case "Home":
+            lastDirectScrollTimestamp = 0;
+            isDraggingScrollbar = false;
+            setIsScrollAnchored(false);
+            if (isAutoTail()) {
+              detachAutoTailNow();
+            }
+            break;
+          case "End":
+            lastDirectScrollTimestamp = 0;
+            isDraggingScrollbar = false;
+            setIsScrollAnchored(false);
+            break;
+          default:
+            break;
+        }
+      };
+
+      const handlePointerDown = (event: Event) => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        const pointerEvent = event as PointerEvent;
+        if (
+          pointerEvent.target === container ||
+          (windowMode && pointerEvent.target === document.documentElement)
+        ) {
+          isDraggingScrollbar = true;
+          lastDirectScrollTimestamp = 0;
+          setIsScrollAnchored(false);
+        }
+      };
+
+      const handlePointerEnd = () => {
+        isDraggingScrollbar = false;
+      };
+
+      let hasHadNonZeroHeight = false;
+
+      const handleScroll = () => {
+        if (shouldIgnoreInteraction()) {
+          return;
+        }
+        // Ignore synthetic scrollTop resets emitted while collapsing to display: none.
+        if (
+          !windowMode &&
+          container.clientHeight === 0 &&
+          hasHadNonZeroHeight
+        ) {
+          return;
+        }
+        const nextScrollTop = readScrollTop(container);
+        const mappingBefore = untrack(scrollMapping);
+        const currentMax = mappingBefore.maxPhysicalScrollTop;
+        const isDirectViewportScroll =
+          !isDraggingScrollbar &&
+          performance.now() - lastDirectScrollTimestamp <
+            DIRECT_SCROLL_RECENCY_MS;
+
+        const resolved = resolveScaledScrollState(
+          nextScrollTop,
+          isDirectViewportScroll
+        );
+
+        if (isAutoTail() && !resolved.didReanchor) {
+          updateAutoTailPinState(
+            nextScrollTop,
+            currentMax,
+            resolved.nextLogicalScrollTop,
+            mappingBefore.maxLogicalScrollTop
+          );
+        }
+
+        lastScrollTop = resolved.effectiveScrollTop;
+        lastMaxPhysicalScrollTop = currentMax;
+        setScrollTop(resolved.effectiveScrollTop);
+      };
+
+      let previousClientHeight = 0;
+
+      const handleResize = () => {
+        const nextHeight = readViewportHeight(container);
+        if (nextHeight > 0) {
+          hasHadNonZeroHeight = true;
+        }
+        if (
+          !windowMode &&
+          previousClientHeight === 0 &&
+          nextHeight > 0 &&
+          !untrack(isPinnedToBottom)
+        ) {
+          const savedScrollTop = untrack(scrollTop);
+          if (savedScrollTop > 0 && container.scrollTop !== savedScrollTop) {
+            programmaticScrollTarget = savedScrollTop;
+            container.scrollTop = savedScrollTop;
+          }
+        }
+        previousClientHeight = nextHeight;
+        setClientHeight(nextHeight);
+      };
+
+      eventTarget.addEventListener("scroll", handleScroll, { passive: true });
+      eventTarget.addEventListener("wheel", handleWheel, { passive: true });
+      eventTarget.addEventListener("touchstart", handleTouchStart, {
+        passive: true,
+      });
+      eventTarget.addEventListener("touchmove", handleTouchMove, {
+        passive: true,
+      });
+      eventTarget.addEventListener("keydown", handleKeyDown);
+      eventTarget.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("pointerup", handlePointerEnd);
+      window.addEventListener("pointercancel", handlePointerEnd);
+
+      handleResize();
+
+      let containerResizeObserver: ResizeObserver | undefined;
+      if (windowMode) {
+        window.addEventListener("resize", handleResize);
+      } else {
+        containerResizeObserver = new ResizeObserver(handleResize);
+        containerResizeObserver.observe(container);
+      }
+
+      return () => {
+        eventTarget.removeEventListener("scroll", handleScroll);
+        eventTarget.removeEventListener("wheel", handleWheel);
+        eventTarget.removeEventListener("touchstart", handleTouchStart);
+        eventTarget.removeEventListener("touchmove", handleTouchMove);
+        eventTarget.removeEventListener("keydown", handleKeyDown);
+        eventTarget.removeEventListener("pointerdown", handlePointerDown);
+        window.removeEventListener("pointerup", handlePointerEnd);
+        window.removeEventListener("pointercancel", handlePointerEnd);
+        if (windowMode) {
+          window.removeEventListener("resize", handleResize);
+        } else {
+          containerResizeObserver?.disconnect();
+        }
+      };
+    }
+  );
+
   return (
     <div
-      class={`relative overflow-x-hidden overflow-y-auto ${containerClass()}`}
+      class={
+        isWindowMode()
+          ? `relative overflow-x-hidden ${containerClass()}`
+          : `relative overflow-x-hidden overflow-y-auto ${containerClass()}`
+      }
+      data-scroll-mode={scrollMode()}
       ref={(containerElement) => {
         scrollContainerElement = containerElement;
       }}

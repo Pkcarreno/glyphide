@@ -168,7 +168,7 @@ describe("ConsolePane", () => {
     expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
-  it("removes outer mobile padding classes and applies bottom clearance via VirtualList spacer height", () => {
+  it("uses window scroll mode below 768px and container scroll mode on desktop with mobile bottom clearance", () => {
     const originalInnerWidth = window.innerWidth;
     setEntries([
       {
@@ -184,10 +184,18 @@ describe("ConsolePane", () => {
         value: 390,
       });
       const { container } = render(() => <ConsolePane />);
-      const scrollContainer = container.querySelector(".overflow-y-auto");
-      const spacer = scrollContainer?.firstElementChild as HTMLDivElement;
-      const classes = (scrollContainer?.className ?? "").split(" ");
+      const scrollContainer = container.querySelector(
+        "[data-scroll-mode]"
+      ) as HTMLDivElement;
+      const spacer = scrollContainer.firstElementChild as HTMLDivElement;
+      const classes = (scrollContainer.className ?? "").split(" ");
 
+      const section = container.querySelector("section");
+      const innerWrapper = section?.firstElementChild as HTMLDivElement;
+      expect((section?.className ?? "").split(" ")).toContain("flex-1");
+      expect((innerWrapper.className ?? "").split(" ")).not.toContain("py-2");
+      expect(scrollContainer.getAttribute("data-scroll-mode")).toBe("window");
+      expect(classes).not.toContain("overflow-y-auto");
       expect(classes).not.toContain("pb-32");
       expect(classes).not.toContain("md:pb-0");
       // 1 row (24px) + 120px mobile dock clearance.
@@ -199,6 +207,12 @@ describe("ConsolePane", () => {
       });
       window.dispatchEvent(new Event("resize"));
       flush();
+      expect(scrollContainer.getAttribute("data-scroll-mode")).toBe(
+        "container"
+      );
+      expect((scrollContainer.className ?? "").split(" ")).toContain(
+        "overflow-y-auto"
+      );
       expect(spacer.style.height).toBe("24px");
     } finally {
       Object.defineProperty(window, "innerWidth", {
