@@ -46,8 +46,11 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 /**
- * A single output entry emitted by the execution engine.
+ * A single output row emitted by the execution engine.
  * The `data` field is engine-defined; views decide how to render it.
+ *
+ * Despite its name, this type models an Output Row (see GLOSSARY.md): one row
+ * can fold `repeatCount` Output Entries.
  */
 export interface OutputEntry {
   /** Engine-defined payload. */
@@ -68,11 +71,11 @@ export interface OutputEntry {
  * @public
  */
 export interface OutputStats {
-  /** Total log entries evicted by oldest-page ring eviction (counting folded repeats). */
+  /** Output Entries dropped by oldest-page ring eviction (counting folded repeats). */
   evictedEntries: number;
   /** Active byte budget enforced across hot pages, compressed pages, and active metadata. */
   maxMemoryBytes: number;
-  /** Total log entries currently retained in the arena (counting folded repeats). */
+  /** Output Entries currently retained in the arena (counting folded repeats). */
   retainedEntries: number;
   /** Current bytes used by hot pages, compressed pages, and active metadata. */
   usedBytes: number;

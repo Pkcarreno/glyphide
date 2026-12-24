@@ -140,7 +140,7 @@ vi.mock("../../core/context", () => ({
   }),
 }));
 
-const OMITTED_LOGS_PATTERN = /omitted/iu;
+const OUTPUT_TELEMETRY_PATTERN = /omitted|dropped|entries|\bMB\b/iu;
 
 describe("ConsolePane", () => {
   beforeEach(() => {
@@ -164,13 +164,7 @@ describe("ConsolePane", () => {
     expect(getByText("Output")).toBeTruthy();
   });
 
-  it("when evictedEntries is 0, does not render omitted count indicator", () => {
-    setEntries([]);
-    const { queryByText } = render(() => <ConsolePane />);
-    expect(queryByText(OMITTED_LOGS_PATTERN)).toBeNull();
-  });
-
-  it("when evictedEntries > 0, renders omitted counter in header with retained lines and memory tooltip", () => {
+  it("when output stats report retained and dropped entries, keeps usage telemetry out of the header", () => {
     setEntries([]);
     setStats({
       evictedEntries: 1200,
@@ -178,13 +172,11 @@ describe("ConsolePane", () => {
       retainedEntries: 500,
       usedBytes: 1024 * 1024,
     });
-    const { getByText } = render(() => <ConsolePane />);
-    const badge = getByText("(1.2k omitted)");
-    expect(badge).toBeTruthy();
+    const { container, queryByRole } = render(() => <ConsolePane />);
+    const header = container.querySelector("h2")?.parentElement;
 
-    fireEvent.mouseEnter(badge.parentElement as HTMLElement);
-    flush();
-    expect(document.body.textContent).toContain("500 lines · 1.0 MB / 64.0 MB");
+    expect(header?.textContent).not.toMatch(OUTPUT_TELEMETRY_PATTERN);
+    expect(queryByRole("status")).toBeNull();
   });
 
   it("renders a Clear button and calls clearEntries on click", () => {
