@@ -3,24 +3,14 @@ import RefreshCcw from "lucide-solid/icons/refresh-ccw";
 import Settings2 from "lucide-solid/icons/settings-2";
 import Trash from "lucide-solid/icons/trash";
 import type { FlowProps, VoidProps } from "solid-js";
-import {
-  createEffect,
-  createSignal,
-  Errored,
-  isPending,
-  Loading,
-  latest,
-  merge,
-  omit,
-  Reveal,
-  Show,
-} from "solid-js";
+import { Errored, Loading, latest, merge, omit, Reveal, Show } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
 import { cn } from "../../helpers/cn.ts";
 import { Icon } from "../atoms/Icon.tsx";
 import type { TooltipPosition } from "../atoms/Tooltip.tsx";
 import type { ActionTooltipProps } from "../molecules/ActionTooltip.tsx";
 import { ActionTooltip } from "../molecules/ActionTooltip.tsx";
+import { EngineStatusIndicator } from "../molecules/EngineStatusIndicator.tsx";
 import { OutputUsageIndicator } from "../molecules/OutputUsageIndicator.tsx";
 
 /**
@@ -109,58 +99,6 @@ function StatusBarActionButton(rawProps: StatusBarActionButtonProps) {
   );
 }
 
-function TerminalStatusIndicator(
-  rawProps: VoidProps<{
-    status: string;
-    isDirty?: boolean;
-    isSpinning?: boolean;
-  }>
-) {
-  const props = merge({ isDirty: false, isSpinning: false }, rawProps);
-  const [frame, setFrame] = createSignal(0);
-  const brailleFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-  createEffect(
-    () => props.isSpinning,
-    (isActive) => {
-      if (isActive) {
-        const timer = setInterval(
-          () => setFrame((f) => (f + 1) % brailleFrames.length),
-          80
-        );
-        return () => clearInterval(timer);
-      }
-    }
-  );
-
-  return (
-    <div class="flex items-center gap-1.5">
-      <span>{props.status}</span>
-      <Show when={props.isSpinning}>
-        <span aria-hidden="true" class="w-3 text-center">
-          {brailleFrames[frame()]}
-        </span>
-      </Show>
-      <Show when={props.isDirty}>
-        <span class="rounded bg-amber-500/20 px-1 text-[10px] font-bold tracking-wider text-amber-500 uppercase">
-          Execution Stale
-        </span>
-      </Show>
-    </div>
-  );
-}
-
-function StatusBarEngineInitializing(_props: VoidProps) {
-  const core = useEditor();
-  return (
-    <TerminalStatusIndicator
-      isDirty={core.engine.isDirty()}
-      isSpinning={true}
-      status="initializing"
-    />
-  );
-}
-
 function StatusBarEngineLanguage(_props: VoidProps) {
   const core = useEditor();
   return (
@@ -179,54 +117,6 @@ function StatusBarEngineLanguage(_props: VoidProps) {
         <span class="capitalize">
           {core.engine.engine()?.language ?? core.engine.activeLanguage()}
         </span>
-      </Errored>
-    </Loading>
-  );
-}
-
-function StatusBarEngineStatusContent(_props: VoidProps) {
-  const core = useEditor();
-  const isEnginePending = () => isPending(() => core.engine.engine());
-  const isRunPending = () =>
-    isPending(() => core.commands.runState()) ||
-    isPending(() => core.engine.executionState()) ||
-    core.engine.isRunning();
-
-  const status = (): string => {
-    if (isRunPending()) {
-      return "running";
-    }
-    return core.engine.engine() === null ? "blocked" : "ready";
-  };
-
-  return (
-    <Show
-      fallback={<StatusBarEngineInitializing />}
-      when={isRunPending() || !isEnginePending()}
-    >
-      <TerminalStatusIndicator
-        isDirty={core.engine.isDirty()}
-        isSpinning={isRunPending()}
-        status={status()}
-      />
-    </Show>
-  );
-}
-
-function StatusBarEngineStatus(_props: VoidProps) {
-  const core = useEditor();
-  return (
-    <Loading fallback={<StatusBarEngineInitializing />}>
-      <Errored
-        fallback={
-          <TerminalStatusIndicator
-            isDirty={core.engine.isDirty()}
-            isSpinning={false}
-            status="error"
-          />
-        }
-      >
-        <StatusBarEngineStatusContent />
       </Errored>
     </Loading>
   );
@@ -373,7 +263,7 @@ function StatusBar(props: VoidProps<StatusBarProps>) {
           </StatusBarItem>
 
           <StatusBarItem class="lowercase">
-            <StatusBarEngineStatus />
+            <EngineStatusIndicator />
           </StatusBarItem>
 
           <StatusBarOutputUsage />

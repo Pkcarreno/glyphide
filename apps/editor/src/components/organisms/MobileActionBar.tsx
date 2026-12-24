@@ -29,6 +29,7 @@ import { cn } from "../../helpers/cn.ts";
 import { Button } from "../atoms/Button.tsx";
 import { Dropdown } from "../atoms/Dropdown.tsx";
 import { Icon } from "../atoms/Icon.tsx";
+import { MobileContextBar } from "../molecules/MobileContextBar.tsx";
 import type { WorkspacePane } from "../templates/WorkspaceLayout.tsx";
 import { useWorkspaceLayout } from "../templates/WorkspaceLayout.tsx";
 
@@ -519,10 +520,48 @@ interface MobileActionBarProps
 
 /**
  * Detached floating action bar for mobile viewports below the `md` breakpoint.
- * Holds the pane toggler, primary action, contextual slot, and overflow menu.
+ * Holds the pane toggler, primary action, contextual slot, overflow menu,
+ * and the tucked read-only context bar underneath.
  */
 function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
-  const rest = omit(props, "class");
+  const rest = omit(props, "class", "ref");
+  const [isContextExpanded, setIsContextExpanded] = createSignal(false);
+  let dockRef: HTMLElement | undefined;
+  let contextToggleRef: HTMLButtonElement | undefined;
+
+  createEffect(
+    () => isContextExpanded(),
+    (isExpanded) => {
+      if (!isExpanded) {
+        return;
+      }
+
+      const handleOutsidePointer = (event: Event) => {
+        const target = event.target as Node | null;
+        if (target && dockRef && !dockRef.contains(target)) {
+          setIsContextExpanded(false);
+        }
+      };
+
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.defaultPrevented) {
+          return;
+        }
+        event.preventDefault();
+        setIsContextExpanded(false);
+        contextToggleRef?.focus();
+      };
+
+      document.addEventListener("pointerdown", handleOutsidePointer);
+      document.addEventListener("mousedown", handleOutsidePointer);
+      document.addEventListener("keydown", handleKeyDown);
+      return () => {
+        document.removeEventListener("pointerdown", handleOutsidePointer);
+        document.removeEventListener("mousedown", handleOutsidePointer);
+        document.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  );
 
   return (
     <nav
@@ -531,14 +570,27 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
         "pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 flex flex-col items-center",
         props.class
       )}
+      ref={[
+        (el: HTMLElement) => {
+          dockRef = el;
+        },
+        props.ref,
+      ]}
       {...rest}
     >
-      <div class="border-outline bg-surface pointer-events-auto flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
+      <div class="border-outline bg-surface pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
         <MobilePaneToggler />
         <MobilePrimaryAction />
         <MobileContextualAction />
         <MobileOverflowMenu />
       </div>
+      <MobileContextBar
+        isExpanded={isContextExpanded()}
+        onToggle={() => setIsContextExpanded((current) => !current)}
+        toggleRef={(el) => {
+          contextToggleRef = el;
+        }}
+      />
     </nav>
   );
 }

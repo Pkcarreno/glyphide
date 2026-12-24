@@ -158,7 +158,12 @@ describe("EditorPage", () => {
 
     expect(getByText(TEST_PROJECT_REGEX)).toBeTruthy();
     expect(getByRole("region", { name: "Output" })).toBeTruthy();
-    expect(getByText("ready")).toBeTruthy();
+    expect(within(getByRole("contentinfo")).getByText("ready")).toBeTruthy();
+    expect(
+      within(getByRole("navigation", { name: "Workspace actions" })).getByText(
+        "ready"
+      )
+    ).toBeTruthy();
     expect(getByRole("main")).toBeTruthy();
   });
 
