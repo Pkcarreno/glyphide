@@ -18,6 +18,7 @@ import {
   isPending,
   Loading,
   omit,
+  onCleanup,
   onFlush,
   Show,
   untrack,
@@ -26,12 +27,16 @@ import { useEditor } from "../../core/context.tsx";
 import type { OutputModel } from "../../core/models/output.ts";
 import { usePwaUpdate } from "../../core/pwa-registration.tsx";
 import { cn } from "../../helpers/cn.ts";
+import { createVirtualKeyboardOpen } from "../../helpers/create-virtual-keyboard-open.ts";
 import { Button } from "../atoms/Button.tsx";
 import { Dropdown } from "../atoms/Dropdown.tsx";
 import { Icon } from "../atoms/Icon.tsx";
 import { MobileContextBar } from "../molecules/MobileContextBar.tsx";
 import type { WorkspacePane } from "../templates/WorkspaceLayout.tsx";
-import { useWorkspaceLayout } from "../templates/WorkspaceLayout.tsx";
+import {
+  DESKTOP_BREAKPOINT_PX,
+  useWorkspaceLayout,
+} from "../templates/WorkspaceLayout.tsx";
 
 type OutputIndicatorState = "none" | "unread" | "error";
 
@@ -46,6 +51,44 @@ type OutputIndicatorSource = Pick<
 >;
 
 const MOBILE_MENU_ITEM_CLASS = "min-h-11 px-3 py-2.5";
+
+function isBelowDesktopBreakpoint(): boolean {
+  return (
+    typeof window !== "undefined" && window.innerWidth < DESKTOP_BREAKPOINT_PX
+  );
+}
+
+function createIsMobileViewport(): Accessor<boolean> {
+  const [isMobile, setIsMobile] = createSignal(isBelowDesktopBreakpoint());
+
+  if (typeof window !== "undefined") {
+    const handleResize = () => {
+      setIsMobile(isBelowDesktopBreakpoint());
+    };
+    const mediaQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`)
+        : null;
+
+    window.addEventListener("resize", handleResize);
+    if (
+      mediaQuery &&
+      typeof mediaQuery.addEventListener === "function" &&
+      typeof mediaQuery.removeEventListener === "function"
+    ) {
+      mediaQuery.addEventListener("change", handleResize);
+    }
+
+    onCleanup(() => {
+      window.removeEventListener("resize", handleResize);
+      if (mediaQuery && typeof mediaQuery.removeEventListener === "function") {
+        mediaQuery.removeEventListener("change", handleResize);
+      }
+    });
+  }
+
+  return isMobile;
+}
 
 function isErrorTypeCode(typeCode: number): boolean {
   return (
@@ -214,14 +257,10 @@ function createOutputUnreadIndicator(
   return indicator;
 }
 
-function MobilePaneToggler(_props: VoidProps) {
-  const core = useEditor();
+function MobilePaneToggler(
+  props: VoidProps<{ outputIndicator: OutputIndicatorState }>
+) {
   const layout = useWorkspaceLayout();
-  const outputIndicator = createOutputUnreadIndicator(
-    core.output,
-    layout.activePane
-  );
-
   const isConsoleActive = () => layout.activePane() === "console";
 
   function handleTogglePane() {
@@ -248,14 +287,14 @@ function MobilePaneToggler(_props: VoidProps) {
         <Icon icon={Code} />
         <span>Code</span>
       </Show>
-      <Show when={outputIndicator() !== "none"}>
+      <Show when={props.outputIndicator !== "none"}>
         <span
           aria-hidden="true"
           class={cn(
             "border-surface pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border",
-            outputIndicator() === "error" ? "bg-error" : "bg-primary"
+            props.outputIndicator === "error" ? "bg-error" : "bg-primary"
           )}
-          data-indicator={outputIndicator()}
+          data-indicator={props.outputIndicator}
         />
       </Show>
     </Button>
@@ -525,9 +564,27 @@ interface MobileActionBarProps
  */
 function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
   const rest = omit(props, "class", "ref");
+  const core = useEditor();
+  const layout = useWorkspaceLayout();
+  const outputIndicator = createOutputUnreadIndicator(
+    core.output,
+    layout.activePane
+  );
+  const isMobileViewport = createIsMobileViewport();
+  const isVirtualKeyboardOpen = createVirtualKeyboardOpen();
+  const isDockHidden = () => isMobileViewport() && isVirtualKeyboardOpen();
   const [isContextExpanded, setIsContextExpanded] = createSignal(false);
   let dockRef: HTMLElement | undefined;
   let contextToggleRef: HTMLButtonElement | undefined;
+
+  createEffect(
+    () => isDockHidden(),
+    (isHidden) => {
+      if (isHidden) {
+        setIsContextExpanded(false);
+      }
+    }
+  );
 
   createEffect(
     () => isContextExpanded(),
@@ -564,34 +621,36 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
   );
 
   return (
-    <nav
-      aria-label="Workspace actions"
-      class={cn(
-        "pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 flex flex-col items-center",
-        props.class
-      )}
-      ref={[
-        (el: HTMLElement) => {
-          dockRef = el;
-        },
-        props.ref,
-      ]}
-      {...rest}
-    >
-      <div class="border-outline bg-surface pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
-        <MobilePaneToggler />
-        <MobilePrimaryAction />
-        <MobileContextualAction />
-        <MobileOverflowMenu />
-      </div>
-      <MobileContextBar
-        isExpanded={isContextExpanded()}
-        onToggle={() => setIsContextExpanded((current) => !current)}
-        toggleRef={(el) => {
-          contextToggleRef = el;
-        }}
-      />
-    </nav>
+    <Show when={!isDockHidden()}>
+      <nav
+        aria-label="Workspace actions"
+        class={cn(
+          "pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 flex flex-col items-center",
+          props.class
+        )}
+        ref={[
+          (el: HTMLElement) => {
+            dockRef = el;
+          },
+          props.ref,
+        ]}
+        {...rest}
+      >
+        <div class="border-outline bg-surface pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
+          <MobilePaneToggler outputIndicator={outputIndicator()} />
+          <MobilePrimaryAction />
+          <MobileContextualAction />
+          <MobileOverflowMenu />
+        </div>
+        <MobileContextBar
+          isExpanded={isContextExpanded()}
+          onToggle={() => setIsContextExpanded((current) => !current)}
+          toggleRef={(el) => {
+            contextToggleRef = el;
+          }}
+        />
+      </nav>
+    </Show>
   );
 }
 

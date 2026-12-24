@@ -589,7 +589,6 @@ async function runSingleSoakCycle(
     ReturnType<Awaited<ReturnType<typeof chromium.launch>>["newPage"]>
   >
 ): Promise<void> {
-  await clickClearOutput(page);
   await clickRunAndWait(page);
   await clickClearOutput(page);
 
@@ -665,6 +664,7 @@ async function runMemorySoak(
 
     await page.goto(PREVIEW_URL, { waitUntil: "load" });
     await waitForEngineReady(page);
+    await clickClearOutput(page);
     await replaceEditorCode(
       page,
       'for (let i = 0; i < 200; i += 1) { console.log("soak-" + i); }'
