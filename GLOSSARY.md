@@ -59,3 +59,13 @@ _Avoid_: Budget (in user-facing text), Buffer size
 **Host Bridge**:
 A controlled binding that exposes a Worker host API to guest code under sandbox policies and context-generation tracking.
 _Avoid_: Polyfill, Shim, Global injection
+
+### Configuration
+
+**Editor Setting**:
+A global user preference for the editor interface or behavior. The editor persists it locally and applies changes immediately without a Reset of the execution engine.
+_Avoid_: Engine setting, Option, Config
+
+**Engine Parameter**:
+A runtime initialization value scoped to one execution engine. It takes effect only after an explicit Apply action that re-initializes the execution engine.
+_Avoid_: Editor setting, Preference, Flag

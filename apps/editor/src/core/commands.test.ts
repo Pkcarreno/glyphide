@@ -111,6 +111,7 @@ describe("createEditorCommands", () => {
 
     mockSettings = {
       dispose: vi.fn(),
+      isModified: vi.fn(() => false),
       resetSetting: vi.fn(),
       resolvedTheme: vi.fn(() => "light" as const),
       settings: {
