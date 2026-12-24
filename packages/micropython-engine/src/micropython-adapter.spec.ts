@@ -353,7 +353,7 @@ raise ValueError("fail-after-output")
     ).toBe(true);
   });
 
-  it("amortizes performance.now() checks every 32 emits and flushes after 16 ms", async () => {
+  it("amortizes performance.now() checks after 32 emits and flushes after 16 ms", async () => {
     const perfSpy = vi.spyOn(performance, "now").mockReturnValue(100);
     const batches: EngineOutputBatchPayload[] = [];
 
@@ -369,54 +369,179 @@ raise ValueError("fail-after-output")
       }
     );
 
-    adapter.handleMessage({
-      id: 1,
-      jsonrpc: "2.0",
-      method: EngineMethod.Init,
-      params: {},
-    });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: {},
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
 
-    perfSpy.mockClear();
+      perfSpy.mockClear();
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+for i in range(256):
+    print(i)
+`,
+        },
+      });
+
+      // Emits 1..32 read the clock; emits 33..256 check every 32 emits (7 reads) => 39 reads total.
+      expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(40);
+      expect(perfSpy.mock.calls.length).toBeLessThan(256);
+      expect(batches).toHaveLength(1);
+      expect(batches[0].count).toBe(256);
+
+      // Once a burst enters strided mode, an elapsed >= 16 ms interval flushes on the next check.
+      batches.length = 0;
+      let calls = 0;
+      perfSpy.mockImplementation(() => {
+        calls += 1;
+        return calls >= 33 ? 120 : 100;
+      });
+      adapter.handleMessage({
+        id: 3,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+for i in range(70):
+    print(i)
+`,
+        },
+      });
+
+      expect(batches).toHaveLength(2);
+      expect(batches[0].count).toBe(64);
+      expect(batches[1].count).toBe(6);
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
+
+  it("flushes sporadic low-volume logs under 32 emits after 16 ms", async () => {
+    const perfSpy = vi.spyOn(performance, "now");
+    const rawBatches: Array<{
+      payload: EngineOutputBatchPayload;
+      transfer?: Transferable[];
+    }> = [];
+
+    adapter.setup(
+      () => undefined,
+      (method, params, transfer) => {
+        if (
+          method === EngineMethod.OutputBatch &&
+          isEngineOutputBatchPayload(params)
+        ) {
+          rawBatches.push({ payload: params, transfer });
+        }
+      }
+    );
+
+    try {
+      adapter.handleMessage({
+        id: 1,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: {},
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      // Sub-case 1: emits spaced >= 16 ms apart flush [2, 1, 1] without waiting for 32 emits.
+      const spacedTimesMs = [100, 120, 140, 160];
+      let spacedCallIndex = 0;
+      perfSpy.mockImplementation(() => {
+        const nextTime =
+          spacedTimesMs[Math.min(spacedCallIndex, spacedTimesMs.length - 1)];
+        spacedCallIndex += 1;
+        return nextTime;
+      });
+
+      adapter.handleMessage({
+        id: 2,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+print("a")
+print("b")
+print("c")
+print("d")
+`,
+        },
+      });
+
+      expect(rawBatches.map((batch) => batch.payload.count)).toEqual([2, 1, 1]);
+      for (const batch of rawBatches) {
+        expect(batch.transfer).toEqual([batch.payload.buffer]);
+      }
+      expect(
+        rawBatches
+          .flatMap((batch) => decodeOutputBatch(batch.payload))
+          .map((record) => record.data)
+      ).toEqual(["a", "b", "c", "d"]);
+
+      // Sub-case 2: a small burst (< 32 emits) flushes as soon as the clock jumps >= 16 ms.
+      rawBatches.length = 0;
+      let burstCallCount = 0;
+      perfSpy.mockImplementation(() => {
+        burstCallCount += 1;
+        return burstCallCount >= 6 ? 120 : 100;
+      });
+
+      adapter.handleMessage({
+        id: 3,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+for i in range(7):
+    print(i)
+`,
+        },
+      });
+
+      expect(rawBatches.map((batch) => batch.payload.count)).toEqual([6, 1]);
+    } finally {
+      perfSpy.mockRestore();
+    }
+
+    // Sub-case 3: real monotonic elapsed time with MicroPython time.ticks_ms().
+    rawBatches.length = 0;
     adapter.handleMessage({
-      id: 2,
+      id: 4,
       jsonrpc: "2.0",
       method: EngineMethod.Run,
       params: {
         code: `
-for i in range(65):
-    print(i)
+import time
+def wait_ms(duration):
+    start = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), start) < duration:
+        pass
+print("first")
+wait_ms(25)
+print("second")
+wait_ms(25)
+print("third")
 `,
       },
     });
 
-    expect(perfSpy.mock.calls.length).toBeLessThanOrEqual(4);
-    expect(batches).toHaveLength(1);
-    expect(batches[0].count).toBe(65);
-
-    batches.length = 0;
-    let calls = 0;
-    perfSpy.mockImplementation(() => {
-      calls += 1;
-      return calls >= 2 ? 120 : 100;
-    });
-    adapter.handleMessage({
-      id: 3,
-      jsonrpc: "2.0",
-      method: EngineMethod.Run,
-      params: {
-        code: `
-for i in range(34):
-    print(i)
-`,
-      },
-    });
-
-    expect(batches).toHaveLength(2);
-    expect(batches[0].count).toBe(33);
-    expect(batches[1].count).toBe(1);
-
-    perfSpy.mockRestore();
+    expect(rawBatches.length).toBeGreaterThanOrEqual(2);
+    for (const batch of rawBatches) {
+      expect(batch.transfer).toEqual([batch.payload.buffer]);
+    }
+    expect(
+      rawBatches
+        .flatMap((batch) => decodeOutputBatch(batch.payload))
+        .map((record) => record.data)
+    ).toEqual(["first", "second", "third"]);
   });
 
   it("executes python code containing comments and functions cleanly", async () => {

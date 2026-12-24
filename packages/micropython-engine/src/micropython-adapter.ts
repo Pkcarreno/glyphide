@@ -64,6 +64,7 @@ export class MicropythonEngineAdapter {
   #onNotification: NotificationHandler;
   readonly #outputBatchWriter = new OutputBatchWriter();
   #batchStartTimeMs: number | null = null;
+  #lastBatchFlushTimeMs: number | null = null;
   #emitsSinceClockCheck = 0;
 
   constructor(config: MicropythonEngineConfig = {}) {
@@ -94,36 +95,54 @@ export class MicropythonEngineAdapter {
     this.#mp = null;
   }
 
+  #flushPendingOutputBatchIfDue(): void {
+    if (this.#batchStartTimeMs === null) {
+      return;
+    }
+    const nowMs = getMonotonicTimeMs();
+    if (nowMs - this.#batchStartTimeMs >= BATCH_FLUSH_INTERVAL_MS) {
+      this.#flushOutputBatch(nowMs);
+    }
+  }
+
+  // micropython.wasm exposes no periodic VM interrupt hook during runPython,
+  // so time-based flushing can run only on stdout/stderr emits and run end.
   #maybeFlushOutputBatch(): void {
     if (this.#outputBatchWriter.byteLength >= BATCH_FLUSH_BYTE_THRESHOLD) {
-      this.#flushOutputBatch();
+      this.#flushOutputBatch(getMonotonicTimeMs());
       return;
     }
 
     if (this.#batchStartTimeMs === null) {
-      this.#batchStartTimeMs = getMonotonicTimeMs();
+      const nowMs = getMonotonicTimeMs();
+      if (
+        this.#lastBatchFlushTimeMs !== null &&
+        nowMs - this.#lastBatchFlushTimeMs >= BATCH_FLUSH_INTERVAL_MS
+      ) {
+        this.#flushOutputBatch(nowMs);
+        return;
+      }
+      this.#batchStartTimeMs = nowMs;
       this.#emitsSinceClockCheck = 0;
       return;
     }
 
-    this.#emitsSinceClockCheck += 1;
-    if (this.#emitsSinceClockCheck < BATCH_CLOCK_CHECK_STRIDE) {
-      return;
+    if (this.#outputBatchWriter.count > BATCH_CLOCK_CHECK_STRIDE) {
+      this.#emitsSinceClockCheck += 1;
+      if (this.#emitsSinceClockCheck < BATCH_CLOCK_CHECK_STRIDE) {
+        return;
+      }
+      this.#emitsSinceClockCheck = 0;
     }
 
-    this.#emitsSinceClockCheck = 0;
-    if (
-      getMonotonicTimeMs() - this.#batchStartTimeMs >=
-      BATCH_FLUSH_INTERVAL_MS
-    ) {
-      this.#flushOutputBatch();
-    }
+    this.#flushPendingOutputBatchIfDue();
   }
 
-  #flushOutputBatch(): void {
+  #flushOutputBatch(flushedAtMs?: number): void {
     const batch = this.#outputBatchWriter.flush();
     this.#batchStartTimeMs = null;
     this.#emitsSinceClockCheck = 0;
+    this.#lastBatchFlushTimeMs = flushedAtMs ?? null;
     if (batch !== null) {
       this.#onNotification(EngineMethod.OutputBatch, batch, [batch.buffer]);
     }
@@ -133,6 +152,7 @@ export class MicropythonEngineAdapter {
     this.#outputBatchWriter.reset();
     this.#batchStartTimeMs = null;
     this.#emitsSinceClockCheck = 0;
+    this.#lastBatchFlushTimeMs = null;
   }
 
   handleMessage(message: JsonRpcMessage): void {
