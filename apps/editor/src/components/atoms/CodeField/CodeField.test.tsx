@@ -547,13 +547,18 @@ describe("CodeField", () => {
     });
   });
 
-  it("defines unlayered theme bottom padding on .cm-content for desktop and mobile dock clearance", () => {
+  it("defines unlayered theme bottom padding and mobile auto-height rules with visible vertical overflow", () => {
     const { container } = render(() => <CodeField value="const a = 1;" />);
     const wrapperClasses = (container.firstElementChild?.className ?? "").split(
       " "
     );
     expect(wrapperClasses).not.toContain("[&_.cm-content]:pb-32");
     expect(wrapperClasses).not.toContain("md:[&_.cm-content]:pb-1");
+    expect(wrapperClasses).toContain("min-h-dvh");
+    expect(wrapperClasses).toContain("md:h-full");
+    expect(wrapperClasses).toContain("md:overflow-hidden");
+    expect(wrapperClasses).not.toContain("h-full");
+    expect(wrapperClasses).not.toContain("overflow-hidden");
 
     const themeExtension = getEditorAppearance(false) as unknown as Array<{
       value?: { getRules?: () => string };
@@ -561,6 +566,10 @@ describe("CodeField", () => {
     const rules = themeExtension[1]?.value?.getRules?.() ?? "";
     expect(rules).toContain("padding-bottom: 4px");
     expect(rules).toContain("@media (max-width: 767px)");
+    expect(rules).toContain("height: auto");
+    expect(rules).toContain("min-height: 100dvh");
+    expect(rules).toContain("overflow-x: auto");
+    expect(rules).toContain("overflow-y: visible");
     expect(rules).toContain("padding-bottom: var(--mobile-dock-clearance)");
   });
 

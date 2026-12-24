@@ -274,7 +274,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
 
   return (
     <div
-      class="bg-editor-bg h-full min-h-[300px] w-full overflow-hidden"
+      class="bg-editor-bg min-h-dvh w-full md:h-full md:min-h-[300px] md:overflow-hidden"
       ref={(el) => {
         containerRef = el;
       }}

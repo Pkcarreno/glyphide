@@ -137,22 +137,46 @@ describe("WorkspaceLayout", () => {
     expect(getByTestId("status").className).toContain("custom-status");
   });
 
-  it("when rendered, uses h-dvh instead of h-screen", () => {
+  it("unlocks vertical document scrolling below md and preserves locked viewport layout on desktop", () => {
     const { container } = render(() => (
       <WorkspaceLayout.Root>
         <WorkspaceLayout.Main>
-          <WorkspaceLayout.Editor>
+          <WorkspaceLayout.Editor data-testid="editor-pane">
             <div />
           </WorkspaceLayout.Editor>
+          <WorkspaceLayout.Console data-testid="console-pane">
+            <div />
+          </WorkspaceLayout.Console>
         </WorkspaceLayout.Main>
       </WorkspaceLayout.Root>
     ));
 
-    expect(container.firstElementChild?.className).toContain("h-dvh");
-    expect(container.firstElementChild?.className).not.toContain("h-screen");
+    const rootClasses = (container.firstElementChild?.className ?? "").split(
+      " "
+    );
+    expect(rootClasses).toContain("min-h-dvh");
+    expect(rootClasses).toContain("md:h-dvh");
+    expect(rootClasses).toContain("md:overflow-hidden");
+    expect(rootClasses).not.toContain("h-dvh");
+    expect(rootClasses).not.toContain("overflow-hidden");
+    expect(rootClasses).not.toContain("h-screen");
+
+    const mainClasses = (
+      container.querySelector("main")?.className ?? ""
+    ).split(" ");
+    expect(mainClasses).not.toContain("overflow-hidden");
+    expect(mainClasses).toContain("md:overflow-hidden");
+
+    const editorClasses = (
+      container.querySelector('[data-testid="editor-pane"]')?.className ?? ""
+    ).split(" ");
+    expect(editorClasses).not.toContain("h-full");
+    expect(editorClasses).not.toContain("overflow-hidden");
+    expect(editorClasses).toContain("md:h-auto");
+    expect(editorClasses).toContain("md:overflow-hidden");
   });
 
-  it("when rendered, wraps children in SafeAreaContainer", () => {
+  it("wraps children in SafeAreaContainer without bottom safe-area clipping on mobile and retains it on desktop", () => {
     const { container } = render(() => (
       <WorkspaceLayout.Root>
         <WorkspaceLayout.Main>
@@ -165,6 +189,16 @@ describe("WorkspaceLayout", () => {
 
     const safeAreaContainer = container.querySelector("div.pt-safearea-t");
     expect(safeAreaContainer).toBeTruthy();
+
+    const safeAreaClasses = (safeAreaContainer?.className ?? "").split(" ");
+    expect(safeAreaClasses).toContain("pt-safearea-t");
+    expect(safeAreaClasses).toContain("pr-safearea-r");
+    expect(safeAreaClasses).toContain("pl-safearea-l");
+    expect(safeAreaClasses).toContain("pb-0");
+    expect(safeAreaClasses).not.toContain("pb-safearea-b");
+    expect(safeAreaClasses).toContain("md:pb-safearea-b");
+    expect(safeAreaClasses).not.toContain("overflow-hidden");
+    expect(safeAreaClasses).toContain("md:overflow-hidden");
   });
 
   it("sets default --editor-size CSS variable to 50% and supports defaultEditorSize", () => {
@@ -388,7 +422,7 @@ describe("WorkspaceLayout", () => {
     expect(editorPane.className.split(" ")).not.toContain("border-b");
     expect(consolePane.className.split(" ")).toContain("hidden");
     expect(consolePane.className.split(" ")).toContain("md:flex");
-    expect(consolePane.className.split(" ")).toContain("h-full");
+    expect(consolePane.className.split(" ")).toContain("h-dvh");
     expect(consolePane.className.split(" ")).toContain("flex-1");
     expect(consolePane.className.split(" ")).toContain("md:h-auto");
     expect(consolePane.className.split(" ")).not.toContain("h-1/3");
@@ -423,6 +457,98 @@ describe("WorkspaceLayout", () => {
     expect(consoleCounter.textContent).toBe("console:1");
     expect(editorMounts).toHaveBeenCalledOnce();
     expect(consoleMounts).toHaveBeenCalledOnce();
+  });
+
+  it("saves and restores window.scrollY per pane when switching below 768px", async () => {
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(() => undefined);
+
+    let currentScrollY = 0;
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentScrollY,
+    });
+
+    function PaneControls() {
+      const { setActivePane } = useWorkspaceLayout();
+      return (
+        <div>
+          <button onClick={() => setActivePane("console")} type="button">
+            Show console
+          </button>
+          <button onClick={() => setActivePane("editor")} type="button">
+            Show editor
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      setViewportWidth(390);
+      const { getByRole } = render(() => (
+        <WorkspaceLayout.Root>
+          <WorkspaceLayout.Main>
+            <WorkspaceLayout.Editor>
+              <div />
+            </WorkspaceLayout.Editor>
+            <WorkspaceLayout.Console>
+              <div />
+            </WorkspaceLayout.Console>
+          </WorkspaceLayout.Main>
+          <WorkspaceLayout.MobileBar>
+            <PaneControls />
+          </WorkspaceLayout.MobileBar>
+        </WorkspaceLayout.Root>
+      ));
+
+      // Scroll inside Code pane, then switch to Output.
+      currentScrollY = 320;
+      getByRole("button", { name: "Show console" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 0);
+
+      // Scroll inside Output pane, then switch back to Code.
+      currentScrollY = 140;
+      getByRole("button", { name: "Show editor" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 320);
+
+      // Switching back to the same pane is a no-op.
+      scrollToSpy.mockClear();
+      getByRole("button", { name: "Show editor" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      // Switch to Output again and verify saved Output offset restores.
+      currentScrollY = 500;
+      getByRole("button", { name: "Show console" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 140);
+
+      // Switching on desktop (>= 768px) does not touch window scroll.
+      scrollToSpy.mockClear();
+      setViewportWidth(1024);
+      getByRole("button", { name: "Show editor" }).click();
+      flush();
+      await Promise.resolve();
+      expect(scrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      scrollToSpy.mockRestore();
+      if (originalScrollY) {
+        Object.defineProperty(window, "scrollY", originalScrollY);
+      } else {
+        Object.defineProperty(window, "scrollY", {
+          configurable: true,
+          value: 0,
+        });
+      }
+    }
   });
 });
 

@@ -625,7 +625,7 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
       <nav
         aria-label="Workspace actions"
         class={cn(
-          "pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 flex flex-col items-center",
+          "pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] left-[calc(env(safe-area-inset-left,0px)+0.75rem)] z-30 flex flex-col items-center",
           props.class
         )}
         ref={[

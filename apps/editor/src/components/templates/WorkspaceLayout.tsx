@@ -6,6 +6,7 @@ import {
   merge,
   omit,
   onCleanup,
+  onFlush,
   untrack,
   useContext,
 } from "solid-js";
@@ -72,9 +73,35 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
 
   let containerElement: HTMLElement | undefined;
   const [activePane, setActivePane] = createSignal<WorkspacePane>("editor");
+  const paneScrollY: Record<WorkspacePane, number> = {
+    console: 0,
+    editor: 0,
+  };
   const [editorSize, setEditorSize] = createSignal<number>(
     untrack(() => clampEditorSize(props.defaultEditorSize))
   );
+
+  function selectActivePane(nextPane: WorkspacePane) {
+    const currentPane = untrack(activePane);
+    if (currentPane === nextPane) {
+      return;
+    }
+
+    if (
+      typeof window !== "undefined" &&
+      window.innerWidth < DESKTOP_BREAKPOINT_PX
+    ) {
+      paneScrollY[currentPane] = window.scrollY;
+      setActivePane(nextPane);
+      const targetScrollY = paneScrollY[nextPane];
+      onFlush(() => {
+        window.scrollTo(0, targetScrollY);
+      });
+      return;
+    }
+
+    setActivePane(nextPane);
+  }
 
   function setContainerElement(el: HTMLElement | undefined) {
     containerElement = el;
@@ -111,19 +138,19 @@ function WorkspaceLayoutRoot(rawProps: ParentProps<WorkspaceLayoutRootProps>) {
         activePane,
         editorSize,
         resizeByDelta,
-        setActivePane,
+        setActivePane: selectActivePane,
         setContainerElement,
       }}
     >
       <div
         class={cn(
-          "bg-background flex h-dvh w-screen flex-col overflow-hidden",
+          "bg-background flex min-h-dvh w-screen flex-col md:h-dvh md:overflow-hidden",
           props.class
         )}
         style={rootStyle()}
         {...rest}
       >
-        <SafeAreaContainer class="flex flex-1 flex-col overflow-hidden">
+        <SafeAreaContainer class="md:pb-safearea-b flex flex-1 flex-col pb-0 md:overflow-hidden">
           {props.children}
         </SafeAreaContainer>
       </div>
@@ -172,7 +199,7 @@ function WorkspaceLayoutMain(props: ParentProps<WorkspaceLayoutMainProps>) {
   return (
     <main
       class={cn(
-        "relative z-0 flex flex-1 flex-col overflow-hidden md:flex-row",
+        "relative z-0 flex flex-1 flex-col md:flex-row md:overflow-hidden",
         props.class
       )}
       ref={[setContainerElement, props.ref]}
@@ -199,7 +226,7 @@ function WorkspaceLayoutEditor(props: ParentProps<WorkspaceLayoutEditorProps>) {
   return (
     <div
       class={cn(
-        "h-full flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-(--editor-size)",
+        "flex-1 flex-col transition-none md:h-auto md:flex-none md:basis-(--editor-size) md:overflow-hidden",
         isActive() ? "flex" : "hidden md:flex",
         props.class
       )}
@@ -252,7 +279,7 @@ function WorkspaceLayoutConsole(
   return (
     <div
       class={cn(
-        "h-full flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)]",
+        "h-dvh flex-1 flex-col overflow-hidden transition-none md:h-auto md:flex-none md:basis-[calc(100%-var(--editor-size)-1px)]",
         isActive() ? "flex" : "hidden md:flex",
         props.class
       )}
