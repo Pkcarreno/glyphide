@@ -1,87 +1,99 @@
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SettingsModel } from "../../core/models/settings.ts";
+import { createSettingsModel } from "../../core/models/settings.ts";
+import type { PersistencePort } from "../../core/ports/persistence.ts";
 import { SettingsModal } from "./SettingsModal.tsx";
 
-const updateSettingsMock = vi.fn();
-const resetSettingMock = vi.fn();
+function createMemoryPersistence(): PersistencePort {
+  const store = new Map<string, string>();
+  return {
+    get: (key) => store.get(key) ?? null,
+    remove: (key) => {
+      store.delete(key);
+    },
+    set: (key, value) => {
+      store.set(key, value);
+    },
+  };
+}
+
 const mockCloseOverlay = vi.fn();
 const mockOpenOverlay = vi.fn();
-
 const [mockIsOpen, setMockIsOpen] = createSignal(false);
-const [mockSettings, setMockSettings] = createSignal({
-  autoRunDelay: 750,
-  bufferFontSize: 15,
-  bufferLineHeight: 1.3,
-  isAutoRunEnabled: false,
-  isClearOnRunEnabled: true,
-  isDefaultCodeEnabled: true,
-  isWordWrapEnabled: false,
-  theme: "system",
-  uiFontSize: 14,
-});
+let mockSettingsModel: SettingsModel;
 
-vi.mock("../../core/context", () => ({
+vi.mock("../../core/context.tsx", () => ({
   useEditor: () => ({
     overlays: {
       close: mockCloseOverlay,
       isOpen: (id: string) => id === "settings" && mockIsOpen(),
       open: mockOpenOverlay,
     },
-    settings: {
-      resetSetting: resetSettingMock,
-      get settings() {
-        return mockSettings();
-      },
-      updateSettings: updateSettingsMock,
-    },
+    settings: mockSettingsModel,
   }),
 }));
 
 const originalMatchMedia = window.matchMedia;
+const RESET_ALL_REGEX = /reset all/iu;
 
-function createMockMatchMedia(initialMatches: boolean) {
-  const listeners = new Set<(event: MediaQueryListEvent) => void>();
-  const mediaQueryList = {
-    addEventListener: vi.fn(
-      (event: string, listener: (e: MediaQueryListEvent) => void) => {
-        if (event === "change") {
-          listeners.add(listener);
-        }
-      }
-    ),
-    matches: initialMatches,
-    media: "(min-width: 768px)",
-    removeEventListener: vi.fn(
-      (event: string, listener: (e: MediaQueryListEvent) => void) => {
-        if (event === "change") {
-          listeners.delete(listener);
-        }
-      }
-    ),
-  };
-
+function mockReducedMotion(matches: boolean): void {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
-    value: vi.fn(() => mediaQueryList),
+    value: vi.fn((query: string) => ({
+      addEventListener: vi.fn(),
+      matches: query === "(prefers-reduced-motion: reduce)" ? matches : false,
+      media: query,
+      removeEventListener: vi.fn(),
+    })),
     writable: true,
   });
+}
 
-  return {
-    mediaQueryList,
-    triggerChange(matches: boolean) {
-      mediaQueryList.matches = matches;
-      const event = { matches } as MediaQueryListEvent;
-      for (const listener of listeners) {
-        listener(event);
-      }
-    },
-  };
+function setRectTop(element: Element, top: number): void {
+  Object.defineProperty(element, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      bottom: top + 200,
+      height: 200,
+      left: 0,
+      right: 400,
+      toJSON: () => ({}),
+      top,
+      width: 400,
+      x: 0,
+      y: top,
+    }),
+  });
+}
+
+function setScrollMetrics(
+  element: HTMLElement,
+  metrics: { clientHeight: number; scrollHeight: number; scrollTop: number }
+): void {
+  Object.defineProperty(element, "clientHeight", {
+    configurable: true,
+    value: metrics.clientHeight,
+  });
+  Object.defineProperty(element, "scrollHeight", {
+    configurable: true,
+    value: metrics.scrollHeight,
+  });
+  element.scrollTop = metrics.scrollTop;
 }
 
 describe("SettingsModal", () => {
+  beforeEach(() => {
+    mockSettingsModel = createSettingsModel(createMemoryPersistence());
+    mockCloseOverlay.mockClear();
+    mockOpenOverlay.mockClear();
+    setMockIsOpen(false);
+  });
+
   afterEach(() => {
     cleanup();
+    mockSettingsModel.dispose();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       value: originalMatchMedia,
@@ -89,210 +101,442 @@ describe("SettingsModal", () => {
     });
   });
 
-  it("when core.overlays is false, modal is not in the DOM", () => {
-    setMockIsOpen(false);
+  it("hides and shows reactively with core.overlays.isOpen('settings')", () => {
     const { queryByRole } = render(() => <SettingsModal />);
     expect(queryByRole("dialog")).toBeNull();
-  });
 
-  it("when core.overlays is true, modal is rendered with title", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByText } = render(() => <SettingsModal />);
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByText("Settings")).toBeTruthy();
-  });
-
-  it("when rendered, displays the Appearance tab and its components by default", () => {
-    setMockIsOpen(true);
-    const { getAllByText, getByRole, getAllByRole } = render(() => (
-      <SettingsModal />
-    ));
-
-    expect(getAllByText("Appearance").length).toBeGreaterThan(0);
-
-    expect(getByRole("combobox")).toBeTruthy();
-
-    // Only the Appearance panel is visible; Editor/Execution are hidden.
-    const panels = getAllByRole("tabpanel", { hidden: true });
-    const editorPanel = panels.find((p) =>
-      p.textContent?.includes("Word Wrap")
-    );
-    const executionPanel = panels.find((p) =>
-      p.textContent?.includes("Auto-run on type")
-    );
-    expect(editorPanel?.hasAttribute("hidden")).toBe(true);
-    expect(executionPanel?.hasAttribute("hidden")).toBe(true);
-  });
-
-  it("changes tab to Editor when clicked", () => {
-    setMockIsOpen(true);
-    const { getByRole, getAllByRole } = render(() => <SettingsModal />);
-
-    const editorTab = getByRole("tab", { name: "Editor" });
-    editorTab.click();
-
-    expect(getByRole("switch", { name: "Word Wrap" })).toBeTruthy();
-
-    // Appearance panel must be hidden now; Editor panel must be visible
-    const panels = getAllByRole("tabpanel", { hidden: true });
-    const appearancePanel = panels.find((p) =>
-      p.textContent?.includes("Theme Preference")
-    );
-    const editorPanel = panels.find((p) =>
-      p.textContent?.includes("Word Wrap")
-    );
-    expect(appearancePanel?.hasAttribute("hidden")).toBe(true);
-    expect(editorPanel?.hasAttribute("hidden")).toBe(false);
-  });
-
-  it("changes tab when navigation buttons are clicked", () => {
-    setMockIsOpen(true);
-    const { getByRole, getAllByRole } = render(() => <SettingsModal />);
-
-    const executionTab = getByRole("tab", { name: "Execution" });
-    executionTab.click();
-
-    expect(getByRole("switch", { name: "Auto-run on type" })).toBeTruthy();
-    expect(getByRole("switch", { name: "Clear console on run" })).toBeTruthy();
-    expect(
-      getByRole("spinbutton", { name: "Auto-run delay (ms)" })
-    ).toBeTruthy();
-
-    // Appearance panel must be hidden
-    const panels = getAllByRole("tabpanel", { hidden: true });
-    const appearancePanel = panels.find((p) =>
-      p.textContent?.includes("Theme Preference")
-    );
-    expect(appearancePanel?.hasAttribute("hidden")).toBe(true);
-  });
-
-  it("when close button clicked, closes settings overlay", () => {
-    setMockIsOpen(true);
-    mockCloseOverlay.mockClear();
-    const { getByRole } = render(() => <SettingsModal />);
-    getByRole("button", { name: "Close settings" }).click();
-    expect(mockCloseOverlay).toHaveBeenCalledWith("settings");
-  });
-
-  it("when controlled via core state, opens and closes", () => {
-    setMockIsOpen(false);
-    const { queryByRole } = render(() => <SettingsModal />);
-
-    expect(queryByRole("dialog")).toBeNull();
     setMockIsOpen(true);
     flush();
     expect(queryByRole("dialog")).not.toBeNull();
+
+    setMockIsOpen(false);
+    flush();
+    expect(queryByRole("dialog")).toBeNull();
   });
 
-  it("when setting is modified, displays reset button and calls resetSetting on click", () => {
-    setMockSettings((prev) => ({ ...prev, theme: "dark" as const }));
-    setMockIsOpen(true);
-    resetSettingMock.mockClear();
-
-    const { getByRole } = render(() => <SettingsModal />);
-
-    const resetButton = getByRole("button", {
-      name: "Reset Theme Preference to default",
-    });
-    expect(resetButton).toBeTruthy();
-
-    resetButton.click();
-    expect(resetSettingMock).toHaveBeenCalledWith("theme");
-  });
-
-  it("renders a tablist labeled by the Settings heading with one tab per section", () => {
+  it("renders a unified header with Settings title and normal-flow close button", () => {
     setMockIsOpen(true);
     const { getAllByRole, getByRole } = render(() => <SettingsModal />);
 
-    expect(getByRole("tablist", { name: "Settings" })).toBeTruthy();
-    expect(getAllByRole("tab")).toHaveLength(3);
-  });
-
-  it("syncs tablist orientation with the md breakpoint and supports vertical arrow navigation on desktop", () => {
-    const mockMedia = createMockMatchMedia(true);
-    setMockIsOpen(true);
-    const { getByRole, unmount } = render(() => <SettingsModal />);
-
-    const tablist = getByRole("tablist", { name: "Settings" });
-    expect(tablist.getAttribute("aria-orientation")).toBe("vertical");
-
-    const appearanceTab = getByRole("tab", { name: "Appearance" });
-    const editorTab = getByRole("tab", { name: "Editor" });
-    appearanceTab.focus();
-    fireEvent.keyDown(appearanceTab, { key: "ArrowDown" });
-
-    expect(document.activeElement).toBe(editorTab);
-    expect(editorTab.getAttribute("aria-selected")).toBe("true");
-
-    mockMedia.triggerChange(false);
-    flush();
-    expect(tablist.getAttribute("aria-orientation")).toBe("horizontal");
-
-    unmount();
-    expect(mockMedia.mediaQueryList.removeEventListener).toHaveBeenCalledWith(
-      "change",
-      expect.any(Function)
-    );
-  });
-
-  it("renders one tabpanel per settings section (most hidden by default)", () => {
-    setMockIsOpen(true);
-    const { getAllByRole } = render(() => <SettingsModal />);
-
-    // 3 panels mounted; only the active (Appearance) is visible to the role query.
-    expect(getAllByRole("tabpanel", { hidden: true })).toHaveLength(3);
-    expect(getAllByRole("tabpanel")).toHaveLength(1);
-  });
-
-  it("renders a single floating close button in the content area", () => {
-    setMockIsOpen(true);
-    const { getAllByRole } = render(() => <SettingsModal />);
-
+    const dialog = getByRole("dialog");
+    const heading = getByRole("heading", { level: 2, name: "Settings" });
     const closeButtons = getAllByRole("button", { name: "Close settings" });
+
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
     expect(closeButtons).toHaveLength(1);
-    expect(closeButtons[0].classList.contains("absolute")).toBe(true);
-    expect(closeButtons[0].classList.contains("top-3")).toBe(true);
-    expect(closeButtons[0].classList.contains("right-3")).toBe(true);
-    expect(closeButtons[0].classList.contains("z-10")).toBe(true);
+
+    const [closeButton] = closeButtons;
+    expect(heading.parentElement).toBe(closeButton.parentElement);
+    expect(closeButton.classList.contains("absolute")).toBe(false);
+    expect(closeButton.classList.contains("top-3")).toBe(false);
+    expect(closeButton.classList.contains("right-3")).toBe(false);
+    expect(closeButton.classList.contains("z-10")).toBe(false);
+
+    closeButton.click();
+    expect(mockCloseOverlay).toHaveBeenCalledWith("settings");
   });
 
-  it("Editor tab exposes a Default Code toggle that updates the setting", () => {
-    setMockSettings((prev) => ({ ...prev, isDefaultCodeEnabled: true }));
+  it("constrains height with dvh units, configures the scroll chain, and removes dead classes and tab roles", () => {
     setMockIsOpen(true);
-    updateSettingsMock.mockClear();
+    const { getByRole, queryAllByRole, queryByRole } = render(() => (
+      <SettingsModal />
+    ));
 
+    const dialog = getByRole("dialog");
+    const dialogClasses = dialog.className.split(" ");
+
+    expect(dialogClasses).toContain("h-[min(85dvh,calc(100dvh-2rem))]");
+    expect(dialogClasses).toContain("md:h-[min(640px,82dvh)]");
+    expect(dialogClasses).not.toContain("h-[80vh]");
+    expect(dialogClasses).toContain(
+      "max-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-2rem)]"
+    );
+
+    const scrollContainer = dialog.querySelector(
+      "[data-settings-scroll-container]"
+    );
+    expect(scrollContainer).not.toBeNull();
+    const scrollClasses = scrollContainer?.className.split(" ") ?? [];
+    expect(scrollClasses).toContain("min-h-0");
+    expect(scrollClasses).toContain("min-w-0");
+    expect(scrollClasses).toContain("flex-1");
+    expect(scrollClasses).toContain("overflow-y-auto");
+    expect(scrollClasses).toContain("overscroll-contain");
+
+    const parentRowClasses =
+      scrollContainer?.parentElement?.className.split(" ") ?? [];
+    expect(parentRowClasses).toContain("min-h-0");
+    expect(parentRowClasses).toContain("flex-1");
+    expect(parentRowClasses).toContain("overflow-hidden");
+
+    expect(dialog.outerHTML).not.toContain("scrollbar-hide");
+    expect(dialog.outerHTML).not.toContain("fade-in");
+    expect(dialog.outerHTML).not.toContain("animate-in");
+    expect(queryByRole("tablist")).toBeNull();
+    expect(queryAllByRole("tab")).toHaveLength(0);
+    expect(queryAllByRole("tabpanel", { hidden: true })).toHaveLength(0);
+  });
+
+  it("renders Appearance, Editor, and Execution sections continuously with unique IDs, focusable uppercase headings, icons, and flat dividers", () => {
+    setMockIsOpen(true);
     const { getByRole } = render(() => <SettingsModal />);
 
-    // Switch to Editor tab
-    getByRole("tab", { name: "Editor" }).click();
+    const sections = [
+      getByRole("region", { name: "Appearance" }),
+      getByRole("region", { name: "Editor" }),
+      getByRole("region", { name: "Execution" }),
+    ];
+
+    const ids = sections.map((section) => section.id);
+    expect(ids.every((id) => id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+
+    for (const [index, label] of [
+      "Appearance",
+      "Editor",
+      "Execution",
+    ].entries()) {
+      const section = sections[index];
+      const heading = within(section).getByRole("heading", {
+        level: 3,
+        name: label,
+      });
+      expect(heading.getAttribute("tabindex")).toBe("-1");
+      expect(heading.className.split(" ")).toContain("uppercase");
+      expect(heading.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+
+      const rowList = section.querySelector(".divide-y");
+      expect(rowList).not.toBeNull();
+      expect(rowList?.className).not.toContain("shadow");
+      expect(rowList?.className).not.toContain("rounded-");
+      expect(rowList?.className).not.toContain("bg-surface");
+    }
+  });
+
+  it("renders all nine controls with domain numeric constraints and supports per-field inline reset without a global reset button", () => {
+    setMockIsOpen(true);
+    const { getByRole, queryByRole } = render(() => <SettingsModal />);
+
+    expect(queryByRole("button", { name: RESET_ALL_REGEX })).toBeNull();
+    expect(getByRole("combobox", { name: "Theme Preference" })).toBeTruthy();
+
+    const expectedNumericBounds = [
+      { label: "Interface Font Size", max: "24", min: "10", step: "1" },
+      { label: "Buffer Font Size", max: "32", min: "8", step: "1" },
+      { label: "Buffer Line Height", max: "2.5", min: "1", step: "0.1" },
+      { label: "Auto-run delay (ms)", max: "5000", min: "100", step: "50" },
+    ];
+    for (const bound of expectedNumericBounds) {
+      const input = getByRole("spinbutton", { name: bound.label });
+      expect(input.getAttribute("min")).toBe(bound.min);
+      expect(input.getAttribute("max")).toBe(bound.max);
+      expect(input.getAttribute("step")).toBe(bound.step);
+    }
+
+    expect(getByRole("switch", { name: "Word Wrap" })).toBeTruthy();
+    expect(
+      getByRole("switch", { name: "Default Code on New Project" })
+    ).toBeTruthy();
+    expect(getByRole("switch", { name: "Auto-run on type" })).toBeTruthy();
+    expect(getByRole("switch", { name: "Clear console on run" })).toBeTruthy();
+
+    expect(
+      queryByRole("button", { name: "Reset Theme Preference to default" })
+    ).toBeNull();
+
+    const themeSelect = getByRole("combobox", {
+      name: "Theme Preference",
+    }) as HTMLSelectElement;
+    fireEvent.change(themeSelect, { target: { value: "dark" } });
+    flush();
+
+    expect(mockSettingsModel.settings.theme).toBe("dark");
+    const themeResetButton = getByRole("button", {
+      name: "Reset Theme Preference to default",
+    });
+    expect(
+      queryByRole("button", { name: "Reset Interface Font Size to default" })
+    ).toBeNull();
+
+    themeResetButton.click();
+    flush();
+    expect(mockSettingsModel.settings.theme).toBe("system");
+    expect(
+      queryByRole("button", { name: "Reset Theme Preference to default" })
+    ).toBeNull();
 
     const defaultCodeSwitch = getByRole("switch", {
       name: "Default Code on New Project",
     });
-    expect(defaultCodeSwitch).toBeTruthy();
-
-    // Toggling off should call updateSettings
     defaultCodeSwitch.click();
-    expect(updateSettingsMock).toHaveBeenCalledWith({
-      isDefaultCodeEnabled: false,
-    });
+    flush();
+    expect(mockSettingsModel.settings.isDefaultCodeEnabled).toBe(false);
+    getByRole("button", {
+      name: "Reset Default Code on New Project to default",
+    }).click();
+    flush();
+    expect(mockSettingsModel.settings.isDefaultCodeEnabled).toBe(true);
   });
 
-  it("Default Code toggle reflects setting's modified state via reset button", () => {
-    setMockSettings((prev) => ({ ...prev, isDefaultCodeEnabled: false }));
+  it("disables Auto-run delay row and stepper controls when Auto-run on type is off", () => {
     setMockIsOpen(true);
-    resetSettingMock.mockClear();
-
     const { getByRole } = render(() => <SettingsModal />);
 
-    getByRole("tab", { name: "Editor" }).click();
+    const autoRunSwitch = getByRole("switch", { name: "Auto-run on type" });
+    const delayInput = getByRole("spinbutton", {
+      name: "Auto-run delay (ms)",
+    }) as HTMLInputElement;
+    const delayRow = delayInput.closest("[data-disabled], .flex.min-w-0");
+    const delayGroup = delayInput.parentElement;
 
-    const resetButton = getByRole("button", {
-      name: "Reset Default Code on New Project to default",
+    expect(delayInput.disabled).toBe(false);
+    expect(delayRow?.getAttribute("data-disabled")).toBeNull();
+
+    autoRunSwitch.click();
+    flush();
+
+    expect(mockSettingsModel.settings.isAutoRunEnabled).toBe(false);
+    const disabledRow = delayInput.closest("[data-disabled]");
+    expect(disabledRow?.getAttribute("data-disabled")).toBe("true");
+    expect(delayInput.disabled).toBe(true);
+    const stepperButtons = delayGroup
+      ? Array.from(delayGroup.querySelectorAll("button"))
+      : [];
+    expect(stepperButtons).toHaveLength(2);
+    for (const button of stepperButtons) {
+      expect(button.disabled).toBe(true);
+    }
+
+    autoRunSwitch.click();
+    flush();
+
+    expect(mockSettingsModel.settings.isAutoRunEnabled).toBe(true);
+    expect(delayInput.closest("[data-disabled]")).toBeNull();
+    expect(delayInput.disabled).toBe(false);
+    for (const button of stepperButtons) {
+      expect(button.disabled).toBe(false);
+    }
+  });
+
+  it("renders a desktop navigation rail with icons, active location marker, and per-section modified dots", () => {
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const nav = getByRole("navigation", { name: "Settings sections" });
+    const navClasses = nav.className.split(" ");
+    expect(navClasses).toContain("hidden");
+    expect(navClasses).toContain("md:flex");
+
+    const appearanceButton = within(nav).getByRole("button", {
+      name: "Appearance",
     });
-    expect(resetButton).toBeTruthy();
+    const editorButton = within(nav).getByRole("button", { name: "Editor" });
+    const executionButton = within(nav).getByRole("button", {
+      name: "Execution",
+    });
 
-    resetButton.click();
-    expect(resetSettingMock).toHaveBeenCalledWith("isDefaultCodeEnabled");
+    for (const button of [appearanceButton, editorButton, executionButton]) {
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(button.getAttribute("data-modified")).toBeNull();
+    }
+
+    expect(appearanceButton.getAttribute("aria-current")).toBe("location");
+    expect(appearanceButton.className.split(" ")).toContain("border-primary");
+    expect(editorButton.getAttribute("aria-current")).toBeNull();
+    expect(executionButton.getAttribute("aria-current")).toBeNull();
+
+    const wordWrapSwitch = getByRole("switch", { name: "Word Wrap" });
+    wordWrapSwitch.click();
+    flush();
+
+    expect(appearanceButton.getAttribute("data-modified")).toBeNull();
+    expect(editorButton.getAttribute("data-modified")).toBe("true");
+    expect(editorButton.querySelector("span.bg-primary")).not.toBeNull();
+    expect(executionButton.getAttribute("data-modified")).toBeNull();
+
+    getByRole("button", { name: "Reset Word Wrap to default" }).click();
+    flush();
+
+    expect(editorButton.getAttribute("data-modified")).toBeNull();
+    expect(editorButton.querySelector("span.bg-primary")).toBeNull();
+  });
+
+  it("synchronizes active nav item on scroll and activates Execution at the bottom boundary", () => {
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const dialog = getByRole("dialog");
+    const nav = getByRole("navigation", { name: "Settings sections" });
+    const scrollContainer = dialog.querySelector(
+      "[data-settings-scroll-container]"
+    ) as HTMLDivElement;
+    const appearanceSection = getByRole("region", { name: "Appearance" });
+    const editorSection = getByRole("region", { name: "Editor" });
+    const executionSection = getByRole("region", { name: "Execution" });
+
+    const appearanceButton = within(nav).getByRole("button", {
+      name: "Appearance",
+    });
+    const editorButton = within(nav).getByRole("button", { name: "Editor" });
+    const executionButton = within(nav).getByRole("button", {
+      name: "Execution",
+    });
+
+    setRectTop(scrollContainer, 0);
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 220,
+    });
+    setRectTop(appearanceSection, -200);
+    setRectTop(editorSection, 24);
+    setRectTop(executionSection, 500);
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(appearanceButton.getAttribute("aria-current")).toBeNull();
+    expect(editorButton.getAttribute("aria-current")).toBe("location");
+    expect(executionButton.getAttribute("aria-current")).toBeNull();
+
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 598,
+    });
+    setRectTop(editorSection, -100);
+    setRectTop(executionSection, 260);
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(editorButton.getAttribute("aria-current")).toBeNull();
+    expect(executionButton.getAttribute("aria-current")).toBe("location");
+  });
+
+  it("holds clicked target during smooth scroll, focuses heading without scroll, and releases lock on scrollend", () => {
+    mockReducedMotion(false);
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const dialog = getByRole("dialog");
+    const nav = getByRole("navigation", { name: "Settings sections" });
+    const scrollContainer = dialog.querySelector(
+      "[data-settings-scroll-container]"
+    ) as HTMLDivElement;
+    const appearanceSection = getByRole("region", { name: "Appearance" });
+    const editorSection = getByRole("region", { name: "Editor" });
+    const executionSection = getByRole("region", { name: "Execution" });
+    const executionHeading = within(executionSection).getByRole("heading", {
+      level: 3,
+      name: "Execution",
+    });
+
+    const scrollToMock = vi.fn();
+    Object.defineProperty(scrollContainer, "scrollTo", {
+      configurable: true,
+      value: scrollToMock,
+    });
+    const focusSpy = vi.spyOn(executionHeading, "focus");
+
+    setRectTop(scrollContainer, 100);
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 0,
+    });
+    setRectTop(appearanceSection, 132);
+    setRectTop(editorSection, 350);
+    setRectTop(executionSection, 700);
+
+    const executionButton = within(nav).getByRole("button", {
+      name: "Execution",
+    });
+    const editorButton = within(nav).getByRole("button", { name: "Editor" });
+    executionButton.click();
+    flush();
+
+    expect(executionButton.getAttribute("aria-current")).toBe("location");
+    expect(scrollToMock).toHaveBeenCalledWith({
+      behavior: "smooth",
+      top: 600,
+    });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+
+    // Intermediate scroll events during smooth scroll must not flicker back to Editor.
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 250,
+    });
+    setRectTop(appearanceSection, -118);
+    setRectTop(editorSection, 100);
+    setRectTop(executionSection, 450);
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(executionButton.getAttribute("aria-current")).toBe("location");
+    expect(editorButton.getAttribute("aria-current")).toBeNull();
+
+    // After scrollend releases the lock, scrolling syncs active state again.
+    fireEvent(scrollContainer, new Event("scrollend"));
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(editorButton.getAttribute("aria-current")).toBe("location");
+    expect(executionButton.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("uses instant scroll when prefers-reduced-motion matches and resets active section when reopened", () => {
+    mockReducedMotion(true);
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const dialog = getByRole("dialog");
+    const nav = getByRole("navigation", { name: "Settings sections" });
+    const scrollContainer = dialog.querySelector(
+      "[data-settings-scroll-container]"
+    ) as HTMLDivElement;
+    const editorSection = getByRole("region", { name: "Editor" });
+    const editorHeading = within(editorSection).getByRole("heading", {
+      level: 3,
+      name: "Editor",
+    });
+
+    const scrollToMock = vi.fn();
+    Object.defineProperty(scrollContainer, "scrollTo", {
+      configurable: true,
+      value: scrollToMock,
+    });
+    const focusSpy = vi.spyOn(editorHeading, "focus");
+
+    setRectTop(scrollContainer, 50);
+    setRectTop(editorSection, 300);
+
+    const editorButton = within(nav).getByRole("button", { name: "Editor" });
+    editorButton.click();
+    flush();
+
+    expect(scrollToMock).toHaveBeenCalledWith({
+      behavior: "instant",
+      top: 250,
+    });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(editorButton.getAttribute("aria-current")).toBe("location");
+
+    setMockIsOpen(false);
+    flush();
+    setMockIsOpen(true);
+    flush();
+
+    const reopenedNav = getByRole("navigation", { name: "Settings sections" });
+    expect(
+      within(reopenedNav)
+        .getByRole("button", { name: "Appearance" })
+        .getAttribute("aria-current")
+    ).toBe("location");
+    expect(
+      within(reopenedNav)
+        .getByRole("button", { name: "Editor" })
+        .getAttribute("aria-current")
+    ).toBeNull();
   });
 });
