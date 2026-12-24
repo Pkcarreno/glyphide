@@ -966,4 +966,110 @@ describe("VirtualList", () => {
       globalThis.ResizeObserver = originalResizeObserver;
     }
   });
+
+  it("includes paddingBottom in spacer height, scroll mapping, and autoTail bottom targeting", () => {
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLDivElement.prototype,
+      "clientHeight"
+    );
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 240,
+    });
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    let nextRafId = 1;
+    const rafMap = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = (callback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafMap.set(id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      rafMap.delete(id);
+    };
+
+    const flushRaf = () => {
+      const entries = [...rafMap.entries()];
+      rafMap.clear();
+      for (const [, cb] of entries) {
+        cb(performance.now());
+      }
+      flush();
+    };
+
+    try {
+      const [count, setCount] = createSignal(0);
+      const [paddingBottom, setPaddingBottom] = createSignal(120);
+
+      const { container } = render(() => (
+        <VirtualList
+          autoTail
+          class="virtual-list"
+          count={count()}
+          getItem={(index) => `padded-${index}`}
+          getKey={(index) => index}
+          itemHeight={24}
+          overscan={0}
+          paddingBottom={paddingBottom()}
+          renderItem={(item, index) => (
+            <div data-testid={`padded-${index()}`}>{item}</div>
+          )}
+        />
+      ));
+
+      const scrollContainer = container.querySelector(
+        ".virtual-list"
+      ) as HTMLDivElement;
+      const spacer = scrollContainer.firstElementChild as HTMLDivElement;
+
+      // Empty list keeps spacer height at 0px regardless of paddingBottom.
+      expect(spacer.style.height).toBe("0px");
+
+      // 20 * 24 = 480 + 120 paddingBottom = 600; autoTail target = 600 - 240 = 360.
+      setCount(20);
+      flush();
+      flushRaf();
+      expect(spacer.style.height).toBe("600px");
+      expect(scrollContainer.scrollTop).toBe(360);
+
+      // Removing paddingBottom (e.g. desktop viewport) collapses spacer and autoTail target.
+      setPaddingBottom(0);
+      flush();
+      flushRaf();
+      expect(spacer.style.height).toBe("480px");
+      expect(scrollContainer.scrollTop).toBe(240);
+
+      // Scaled list (2,000,000 rows) keeps the final row clearing paddingBottom above the bottom edge.
+      setPaddingBottom(120);
+      setCount(2_000_000);
+      flush();
+      flushRaf();
+      expect(spacer.style.height).toBe("10000000px");
+      expect(scrollContainer.scrollTop).toBe(9_999_760);
+
+      const lastRow = container.querySelector('[data-testid="padded-1999999"]')
+        ?.parentElement as HTMLDivElement;
+      expect(lastRow).not.toBeNull();
+      // Last row bottom (translateY + 24) sits at 10,000,000 - 120 = 9,999,880.
+      expect(lastRow.style.transform).toBe("translateY(9999856px)");
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCancelRaf;
+      if (originalClientHeight) {
+        Object.defineProperty(
+          HTMLDivElement.prototype,
+          "clientHeight",
+          originalClientHeight
+        );
+      } else {
+        Object.defineProperty(HTMLDivElement.prototype, "clientHeight", {
+          configurable: true,
+          get: () => 0,
+        });
+      }
+    }
+  });
 });

@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import { CodeField } from "./CodeField.tsx";
 import * as languageModule from "./language.ts";
+import { getEditorAppearance } from "./theme.ts";
 
 vi.mock("./language.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./language.ts")>();
@@ -546,13 +547,115 @@ describe("CodeField", () => {
     });
   });
 
-  it("applies mobile-only bottom scroll clearance on .cm-content", () => {
+  it("defines unlayered theme bottom padding on .cm-content for desktop and mobile dock clearance", () => {
     const { container } = render(() => <CodeField value="const a = 1;" />);
     const wrapperClasses = (container.firstElementChild?.className ?? "").split(
       " "
     );
-    expect(wrapperClasses).toContain("[&_.cm-content]:pb-32");
-    expect(wrapperClasses).toContain("md:[&_.cm-content]:pb-1");
+    expect(wrapperClasses).not.toContain("[&_.cm-content]:pb-32");
+    expect(wrapperClasses).not.toContain("md:[&_.cm-content]:pb-1");
+
+    const themeExtension = getEditorAppearance(false) as unknown as Array<{
+      value?: { getRules?: () => string };
+    }>;
+    const rules = themeExtension[1]?.value?.getRules?.() ?? "";
+    expect(rules).toContain("padding-bottom: 4px");
+    expect(rules).toContain("@media (max-width: 767px)");
+    expect(rules).toContain("padding-bottom: var(--mobile-dock-clearance)");
+  });
+
+  it("reserves scrollMargins bottom clearance below 768px and returns 0 on desktop or with virtual keyboard open", () => {
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    const originalVisualViewport = window.visualViewport;
+
+    let viewportHeight = 800;
+    const listeners = new Set<() => void>();
+    const mockVisualViewport = {
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "resize") {
+          listeners.add(listener);
+        }
+      },
+      get height() {
+        return viewportHeight;
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        if (type === "resize") {
+          listeners.delete(listener);
+        }
+      },
+    };
+
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: mockVisualViewport,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    });
+
+    const readBottomScrollMargin = (view: EditorView): number => {
+      let bottom = 0;
+      for (const provider of view.state.facet(EditorView.scrollMargins)) {
+        const margin = provider(view)?.bottom ?? 0;
+        if (margin > bottom) {
+          bottom = margin;
+        }
+      }
+      return bottom;
+    };
+
+    try {
+      const { container } = render(() => <CodeField value="const a = 1;" />);
+      const view = getEditorView(container);
+
+      // Mobile (< 768px) with keyboard closed reserves dock clearance.
+      expect(readBottomScrollMargin(view)).toBe(120);
+
+      // Mobile with virtual keyboard open hides dock so margin returns 0.
+      viewportHeight = 500;
+      for (const listener of listeners) {
+        listener();
+      }
+      flush();
+      expect(readBottomScrollMargin(view)).toBe(0);
+
+      // Closing keyboard restores mobile dock clearance.
+      viewportHeight = 800;
+      for (const listener of listeners) {
+        listener();
+      }
+      flush();
+      expect(readBottomScrollMargin(view)).toBe(120);
+
+      // Desktop (>= 768px) returns 0 bottom margin.
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 1024,
+      });
+      window.dispatchEvent(new Event("resize"));
+      flush();
+      expect(readBottomScrollMargin(view)).toBe(0);
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalInnerWidth,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalInnerHeight,
+      });
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: originalVisualViewport,
+      });
+    }
   });
 
   it("requests measure and restores scroll offset after hidden-to-visible transition", () => {

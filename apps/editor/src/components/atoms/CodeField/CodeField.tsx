@@ -10,6 +10,11 @@ import {
   onCleanup,
   onSettled,
 } from "solid-js";
+import { createVirtualKeyboardOpen } from "../../../helpers/create-virtual-keyboard-open.ts";
+import {
+  createIsMobileViewport,
+  readMobileDockClearancePx,
+} from "../../../helpers/mobile-dock-clearance.ts";
 import { loadLanguageExtension } from "./language.ts";
 import { getEditorAppearance, glyphideSyntaxHighlight } from "./theme.ts";
 
@@ -88,6 +93,8 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
   const appearanceCompartment = new Compartment();
   const wordWrapCompartment = new Compartment();
   const readOnlyCompartment = new Compartment();
+  const isMobileViewport = createIsMobileViewport();
+  const isVirtualKeyboardOpen = createVirtualKeyboardOpen();
 
   onSettled(() => {
     const updateListener = EditorView.updateListener.of((update) => {
@@ -125,6 +132,13 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
       },
     });
 
+    const scrollMargins = EditorView.scrollMargins.of((currentView) => {
+      if (!isMobileViewport() || isVirtualKeyboardOpen()) {
+        return { bottom: 0 };
+      }
+      return { bottom: readMobileDockClearancePx(currentView.contentDOM) };
+    });
+
     const initialValue = props.value ?? "";
     const state = EditorState.create({
       doc: initialValue,
@@ -132,6 +146,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
         basicSetup,
         updateListener,
         blurHandler,
+        scrollMargins,
         glyphideSyntaxHighlight,
         appearanceCompartment.of(getEditorAppearance(props.isDark)),
         languageCompartment.of([]),
@@ -220,6 +235,17 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
   createCompartmentEffect(view, languageCompartment, languageExtension);
 
   createEffect(
+    () => ({
+      currentView: view(),
+      isMobile: isMobileViewport(),
+      isKeyboardOpen: isVirtualKeyboardOpen(),
+    }),
+    ({ currentView }) => {
+      currentView?.requestMeasure();
+    }
+  );
+
+  createEffect(
     () => ({ currentView: view(), value: props.value }),
     ({ currentView, value }) => {
       if (!currentView || value === undefined || value === lastSyncedValue) {
@@ -248,7 +274,7 @@ export function CodeField(rawProps: VoidProps<CodeFieldProps>) {
 
   return (
     <div
-      class="bg-editor-bg h-full min-h-[300px] w-full overflow-hidden [&_.cm-content]:pb-32 md:[&_.cm-content]:pb-1"
+      class="bg-editor-bg h-full min-h-[300px] w-full overflow-hidden"
       ref={(el) => {
         containerRef = el;
       }}

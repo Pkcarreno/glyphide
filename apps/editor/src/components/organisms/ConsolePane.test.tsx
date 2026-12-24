@@ -168,14 +168,44 @@ describe("ConsolePane", () => {
     expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
-  it("applies mobile-only bottom scroll clearance on the VirtualList container", () => {
-    setEntries([]);
-    const { container } = render(() => <ConsolePane />);
-    const scrollContainer = container.querySelector(".overflow-y-auto");
-    const classes = (scrollContainer?.className ?? "").split(" ");
+  it("removes outer mobile padding classes and applies bottom clearance via VirtualList spacer height", () => {
+    const originalInnerWidth = window.innerWidth;
+    setEntries([
+      {
+        data: { args: ["hello"] },
+        id: 1,
+        type: "log",
+      },
+    ]);
 
-    expect(classes).toContain("pb-32");
-    expect(classes).toContain("md:pb-0");
+    try {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+      const { container } = render(() => <ConsolePane />);
+      const scrollContainer = container.querySelector(".overflow-y-auto");
+      const spacer = scrollContainer?.firstElementChild as HTMLDivElement;
+      const classes = (scrollContainer?.className ?? "").split(" ");
+
+      expect(classes).not.toContain("pb-32");
+      expect(classes).not.toContain("md:pb-0");
+      // 1 row (24px) + 120px mobile dock clearance.
+      expect(spacer.style.height).toBe("144px");
+
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 1024,
+      });
+      window.dispatchEvent(new Event("resize"));
+      flush();
+      expect(spacer.style.height).toBe("24px");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalInnerWidth,
+      });
+    }
   });
 
   it("when output stats report retained and dropped entries, keeps usage telemetry out of the console pane", () => {
