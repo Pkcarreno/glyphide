@@ -32,10 +32,44 @@ export interface StepperInputProps {
   value: number;
 }
 
+const EXPONENT_SEPARATOR_REGEX = /[eE]/u;
+
+function getDecimalPlaces(step: number): number {
+  if (!Number.isFinite(step) || step <= 0) {
+    return 0;
+  }
+  const [coefficient, exponentPart] = step
+    .toString()
+    .split(EXPONENT_SEPARATOR_REGEX);
+  const fractionalLength = coefficient.split(".")[1]?.length ?? 0;
+  const exponent = exponentPart ? Number.parseInt(exponentPart, 10) : 0;
+  return Math.max(0, fractionalLength - exponent);
+}
+
+function normalizeStepperValue(
+  value: number,
+  step: number,
+  min?: number,
+  max?: number
+): number {
+  const decimals = Math.min(getDecimalPlaces(step), 100);
+  // Round before clamping so floating-point step drift never pushes a value outside [min, max].
+  const rounded = Number(value.toFixed(decimals));
+  let clamped = rounded;
+  if (min !== undefined && clamped < min) {
+    clamped = min;
+  }
+  if (max !== undefined && clamped > max) {
+    clamped = max;
+  }
+  return Object.is(clamped, -0) ? 0 : clamped;
+}
+
 /**
  * Numeric input with increment/decrement stepper buttons.
  * Built on top of InputGroup compound component for consistent
- * styling and reusability.
+ * styling and reusability. Clamps committed values and stepper
+ * actions within `[min, max]` using the decimal precision of `step`.
  */
 export function StepperInput(rawProps: VoidProps<StepperInputProps>) {
   const props = merge(
@@ -49,32 +83,92 @@ export function StepperInput(rawProps: VoidProps<StepperInputProps>) {
   const isAtMin = () => props.min !== undefined && props.value <= props.min;
   const isAtMax = () => props.max !== undefined && props.value >= props.max;
 
-  const handleDecrement = () => {
-    const next = Number((props.value - props.step).toFixed(2));
-    if (isAtMin()) {
+  const stepBy = (direction: -1 | 1, input?: HTMLInputElement) => {
+    if (props.disabled) {
       return;
     }
-    props.onValueChange(next);
+    const isAtBoundary = direction === -1 ? isAtMin() : isAtMax();
+    if (isAtBoundary) {
+      if (input) {
+        input.value = String(props.value);
+      }
+      return;
+    }
+    const next = normalizeStepperValue(
+      props.value + direction * props.step,
+      props.step,
+      props.min,
+      props.max
+    );
+    if (input) {
+      input.value = String(next);
+    }
+    if (next !== props.value) {
+      props.onValueChange(next);
+    }
+  };
+
+  const commitInput = (target: HTMLInputElement) => {
+    const parsed = Number.parseFloat(target.value);
+    if (!Number.isFinite(parsed)) {
+      // Restore the DOM input when the user leaves it empty or invalid.
+      target.value = String(props.value);
+      return;
+    }
+    const next = normalizeStepperValue(
+      parsed,
+      props.step,
+      props.min,
+      props.max
+    );
+    // Sync DOM text explicitly because Solid skips updates when props.value does not change.
+    target.value = String(next);
+    if (next !== props.value) {
+      props.onValueChange(next);
+    }
+  };
+
+  const handleDecrement = () => {
+    stepBy(-1);
   };
 
   const handleIncrement = () => {
-    const next = Number((props.value + props.step).toFixed(2));
-    if (isAtMax()) {
-      return;
-    }
-    props.onValueChange(next);
+    stepBy(1);
   };
 
   const handleChange = (e: Event) => {
-    const target = e.target as HTMLInputElement;
-    const val = Number.parseFloat(target.value);
-    if (!Number.isNaN(val)) {
-      props.onValueChange(val);
+    commitInput(e.currentTarget as HTMLInputElement);
+  };
+
+  const handleBlur = (e: FocusEvent) => {
+    commitInput(e.currentTarget as HTMLInputElement);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      stepBy(1, e.currentTarget as HTMLInputElement);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      stepBy(-1, e.currentTarget as HTMLInputElement);
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitInput(e.currentTarget as HTMLInputElement);
     }
   };
 
   return (
-    <InputGroup class={cn(props.disabled && "opacity-50", props.class)}>
+    <InputGroup
+      class={cn(
+        "w-28 min-w-28 shrink-0 pointer-coarse:h-auto pointer-coarse:min-h-11 pointer-coarse:min-w-36",
+        props.disabled && "opacity-50",
+        props.class
+      )}
+    >
       <InputGroupAddon align="inline-start">
         <InputGroupButton
           aria-label="Decrease"
@@ -87,12 +181,14 @@ export function StepperInput(rawProps: VoidProps<StepperInputProps>) {
       </InputGroupAddon>
       <InputGroupInput
         aria-label={props.inputAriaLabel}
-        class="[appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        class="[appearance:textfield] text-center font-mono text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         disabled={props.disabled}
         id={props.id}
         max={props.max}
         min={props.min}
+        onBlur={handleBlur}
         onChange={handleChange}
+        onKeyDown={handleKeyDown}
         role="spinbutton"
         step={props.step}
         type="number"

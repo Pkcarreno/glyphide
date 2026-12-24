@@ -24,7 +24,7 @@ Five usability issues result from this layout:
 Keep desktop (`>= 768px`) in its existing split horizontal layout (`Header`, `EditorPane`, `Resizer`, `ConsolePane`, `StatusBar`), while turning mobile (`< 768px`) into a single-pane edge-to-edge workspace controlled from the bottom thumb zone:
 
 1. **Single-pane mobile workspace (`< 768px`).** Hide `Header` and `StatusBar` below `md`. Show either `EditorPane` or `ConsolePane` across the full viewport while keeping both panes mounted to preserve editor and console state. Unlock root document vertical scrolling (`min-h-dvh`) below `md` so scrolling in `Code` or `Output` retracts the mobile browser address bar. Keep desktop (`>= 768px`) in locked container scrolling.
-2. **Double-tier floating action bar (`MobileActionBar`).** Render a detached floating dock above `safe-area-inset-bottom` in *Bit-Perfect Noir* style (flat tonal surfaces, crisp `1px` borders, `rounded-lg` corners, no blurred drop shadows). Respect `bottom`, `left`, and `right` browser safe-area insets with explicit `0px` fallbacks. Let mobile panes bleed behind the bottom safe area with shared dock scroll clearance (`--mobile-dock-clearance`):
+2. **Double-tier floating action bar (`MobileActionBar`).** Render a detached floating dock above `safe-area-inset-bottom` in _Bit-Perfect Noir_ style (flat tonal surfaces, crisp `1px` borders, `rounded-lg` corners, no blurred drop shadows). Respect `bottom`, `left`, and `right` browser safe-area insets with explicit `0px` fallbacks. Let mobile panes bleed behind the bottom safe area with shared dock scroll clearance (`--mobile-dock-clearance`):
    - **Upper action capsule:** Houses the `Code`/`Output` toggler, state-driven primary action (`Run`/`Stop`/`Trust`/`Retry`), one contextual action slot (`Clear` or `Reload`), and an overflow `More` menu using the existing upward `Dropdown`.
    - **Lower tucked context bar:** A narrower read-only tray attached below the upper capsule. Collapsed, it shows engine status and one active-pane metric with an expand toggle. Expanded, it grows upward to show complete read-only session telemetry.
 3. **Headerless `ConsolePane` on all viewports.** Remove the internal `Output` / `Clear` bar from `ConsolePane`. Place `Clear` in `StatusBar` next to `OutputUsageIndicator` on desktop, and in the contextual slot of `MobileActionBar` on mobile.
@@ -78,7 +78,7 @@ Keep desktop (`>= 768px`) in its existing split horizontal layout (`Header`, `Ed
 
 Create a dedicated mobile organism (for example `apps/editor/src/components/organisms/MobileActionBar.tsx`) composed of clean subcomponents following `atomic-design-fundamentals` and `solid-composition-patterns`.
 
-#### Visual Container (*Bit-Perfect Noir*)
+#### Visual Container (_Bit-Perfect Noir_)
 
 - Anchor the dock fixed at the bottom center with full safe-area insets (`bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]`, `left-[calc(env(safe-area-inset-left,0px)+0.75rem)]`, `right-[calc(env(safe-area-inset-right,0px)+0.75rem)]`) and `z-30` (below `Dropdown` and `Dialog` portals at `z-50`). Explicit `0px` fallbacks keep the dock clear of landscape notches and dynamic browser bottom toolbars as they retract or appear.
 - Use tonal surface contrast (`bg-surface` for the upper capsule, `bg-surface-variant` or `bg-background` for the tucked lower tray) and crisp `1px` borders (`border-outline` / `border-outline-variant`) with `rounded-lg` corners and no blurred drop shadows.
@@ -167,7 +167,7 @@ Narrower container inset horizontally directly underneath the upper capsule, sha
 
 ### 6. Design System Updates (`DESIGN.md`)
 
-- Extend `DESIGN.md` under `Elevation & Depth` and `Components` to formalize the *Bit-Perfect Noir* floating dock pattern (tonal surface separation + `1px` borders, `rounded-lg`, no soft shadows, tucked secondary context strip).
+- Extend `DESIGN.md` under `Elevation & Depth` and `Components` to formalize the _Bit-Perfect Noir_ floating dock pattern (tonal surface separation + `1px` borders, `rounded-lg`, no soft shadows, tucked secondary context strip).
 - Update `Components` entries for `Status Bar` (desktop-only with conditional output clear action) and `Console Logs` (edge-to-edge without an internal top bar).
 
 ---

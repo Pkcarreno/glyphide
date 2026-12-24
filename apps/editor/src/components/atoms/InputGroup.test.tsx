@@ -25,6 +25,8 @@ describe("InputGroup", () => {
       expect(root.className).toContain("bg-surface");
       expect(root.className).toContain("h-7");
       expect(root.className).toContain("rounded-sm");
+      expect(root.classList.contains("border")).toBe(true);
+      expect(root.classList.contains("border-0")).toBe(false);
     });
 
     it("merges custom class with default classes", () => {
@@ -56,6 +58,8 @@ describe("InputGroup", () => {
       ) as HTMLElement;
       expect(addon.getAttribute("data-align")).toBe("inline-start");
       expect(addon.className).toContain("order-first");
+      expect(addon.className).toContain("shrink-0");
+      expect(addon.className).not.toContain("py-2");
     });
 
     it("applies inline-end alignment variant", () => {
@@ -73,6 +77,25 @@ describe("InputGroup", () => {
       ) as HTMLElement;
       expect(addon.getAttribute("data-align")).toBe("inline-end");
       expect(addon.className).toContain("order-last");
+      expect(addon.className).toContain("shrink-0");
+      expect(addon.className).not.toContain("py-2");
+    });
+
+    it("keeps vertical padding on block addons", () => {
+      const { container } = render(() => (
+        <InputGroup>
+          <InputGroupAddon align="block-start" data-testid="addon">
+            <span>Header</span>
+          </InputGroupAddon>
+          <InputGroupInput aria-label="test" />
+        </InputGroup>
+      ));
+
+      const addon = container.querySelector(
+        "[data-testid='addon']"
+      ) as HTMLElement;
+      expect(addon.getAttribute("data-align")).toBe("block-start");
+      expect(addon.className).toContain("py-2");
     });
   });
 
@@ -159,6 +182,8 @@ describe("InputGroup", () => {
       expect(input.className).toContain("bg-transparent");
       expect(input.className).toContain("border-0");
       expect(input.className).toContain("outline-none");
+      expect(input.className).toContain("w-full");
+      expect(input.className).toContain("min-w-0");
     });
 
     it("defaults to text type when no type is specified", () => {
