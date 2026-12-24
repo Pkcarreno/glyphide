@@ -18,6 +18,7 @@ import {
 } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEditorCommands } from "../../core/commands.ts";
+import { createEngineRegistry } from "../../core/engine/registry.ts";
 import type { EngineModel } from "../../core/models/engine.ts";
 import { createOutputModel } from "../../core/models/output.ts";
 import type { SettingsModel } from "../../core/models/settings.ts";
@@ -39,9 +40,11 @@ const VERSION_LABELS_REGEX = /Glyphide v/u;
 
 interface MockEngineEntry {
   engineId: string;
+  initParams: Record<string, unknown>;
   language: string;
 }
 
+const engineRegistry = createEngineRegistry();
 const openOverlayMock = vi.fn();
 const toggleOverlayMock = vi.fn();
 const openShareMock = vi.fn();
@@ -62,10 +65,24 @@ let engineResolver:
 let disposeEngineRoot: (() => void) | null = null;
 
 const [mockIsRunning, setMockIsRunning] = createSignal(false);
+const [mockIsDirty, setMockIsDirty] = createSignal(false);
 const [mockIsTrustRequired, setMockIsTrustRequired] = createSignal(false);
 const [mockUpdateAvailable, setMockUpdateAvailable] = createSignal(false);
 const [mockRunState, setMockRunState] = createSignal(0);
 const [mockExecutionState, setMockExecutionState] = createSignal(0);
+const [mockActiveEngineId, setMockActiveEngineId] = createSignal("quickjs");
+const [mockActiveLanguage, setMockActiveLanguage] = createSignal("javascript");
+const [mockActiveInitParams, setMockActiveInitParams] = createSignal<Record<
+  string,
+  unknown
+> | null>(null);
+const [mockDisplayName, setMockDisplayName] = createSignal("Untitled");
+const [mockCursorPosition, setMockCursorPosition] = createSignal({
+  column: 1,
+  line: 1,
+  selectionLength: 0,
+  selectionLines: 0,
+});
 const [mockStatsOverride, setMockStatsOverride] = createSignal<{
   evictedEntries: number;
   maxMemoryBytes: number;
@@ -82,7 +99,16 @@ const createEngineAccessor = () => {
   createRoot((dispose) => {
     disposeEngineRoot = dispose;
     memo = createMemo<MockEngineEntry | null>(() => {
-      const entry = { engineId: "quickjs", language: "javascript" };
+      const engineId = mockActiveEngineId();
+      const language = mockActiveLanguage();
+      const entry: MockEngineEntry = {
+        engineId,
+        initParams: mockActiveInitParams() ?? {
+          language,
+          ...engineRegistry.getDefinition(engineId).defaultInitParams,
+        },
+        language,
+      };
       if (engineResolver) {
         return engineResolver(entry);
       }
@@ -168,8 +194,8 @@ function createTestCommands() {
       toggle: toggleOverlayMock,
     },
     session: {
-      activeEngineId: () => "quickjs",
-      activeLanguage: () => "javascript",
+      activeEngineId: () => mockActiveEngineId(),
+      activeLanguage: () => mockActiveLanguage(),
       code: mockCode,
       flushUrlPersistence: vi.fn(),
       isTrustRequired: mockIsTrustRequired,
@@ -207,13 +233,16 @@ vi.mock("../../core/context.tsx", () => ({
   useEditor: () => ({
     commands,
     engine: {
-      activeEngineId: () => "quickjs",
-      activeLanguage: () => "javascript",
+      activeEngineId: () => mockActiveEngineId(),
+      activeInitParams: () => currentEngineMemo()?.initParams ?? null,
+      activeLanguage: () => mockActiveLanguage(),
       engine: currentEngineMemo,
       executionState: () => mockExecutionState(),
       isBlocked: () => mockIsTrustRequired(),
+      isDirty: () => mockIsDirty(),
       isRunning: () => mockIsRunning(),
     },
+    engineRegistry,
     output: {
       clearEntries: () => outputModel.clearEntries(),
       getGeneration: () => outputModel.getGeneration(),
@@ -230,6 +259,8 @@ vi.mock("../../core/context.tsx", () => ({
       toggle: toggleOverlayMock,
     },
     session: {
+      cursorPosition: () => mockCursorPosition(),
+      displayName: () => mockDisplayName(),
       isTrustRequired: () => mockIsTrustRequired(),
     },
   }),
@@ -333,10 +364,21 @@ describe("MobileActionBar", () => {
     engineResolver = null;
     mockAutoRunEnabled = false;
     setMockIsRunning(false);
+    setMockIsDirty(false);
     setMockIsTrustRequired(false);
     setMockUpdateAvailable(false);
     setMockRunState(0);
     setMockExecutionState(0);
+    setMockActiveEngineId("quickjs");
+    setMockActiveLanguage("javascript");
+    setMockActiveInitParams(null);
+    setMockDisplayName("Untitled");
+    setMockCursorPosition({
+      column: 1,
+      line: 1,
+      selectionLength: 0,
+      selectionLines: 0,
+    });
     setMockStatsOverride(null);
     setMockCode("console.log('hi');");
     currentEngineMemo = createEngineAccessor();
@@ -623,7 +665,14 @@ describe("MobileActionBar", () => {
       expect(getActivePane()).toBe("console");
     });
 
-    resolveEngine({ engineId: "quickjs", language: "javascript" });
+    resolveEngine({
+      engineId: "quickjs",
+      initParams: {
+        language: "javascript",
+        ...engineRegistry.getDefinition("quickjs").defaultInitParams,
+      },
+      language: "javascript",
+    });
   });
 
   it("never switches activePane on debounced Auto-Run and updates only the indicator dot", () => {
@@ -781,5 +830,463 @@ describe("MobileActionBar", () => {
     fireEvent.click(getByRole("button", { name: "More" }));
 
     expect(screen.queryByRole("menuitem", { name: "Reload App" })).toBeNull();
+  });
+
+  it("renders a narrower flat Bit-Perfect Noir context strip tucked beneath the upper capsule", () => {
+    const { getByRole } = renderMobileBar();
+    const nav = getByRole("navigation", { name: "Workspace actions" });
+    const contextStrip = nav.children[1] as HTMLElement;
+    const stripClasses = contextStrip.className.split(" ");
+
+    expect(nav.children.length).toBe(2);
+    expect(stripClasses).toContain("bg-surface-variant");
+    expect(stripClasses).toContain("border");
+    expect(stripClasses).toContain("border-t-0");
+    expect(stripClasses).toContain("border-outline-variant");
+    expect(stripClasses).toContain("rounded-b-xl");
+    expect(stripClasses).toContain("w-11/12");
+    expect(stripClasses).toContain("max-w-104");
+    expect(stripClasses).toContain("-mt-px");
+    expect(stripClasses.some((cls) => cls.startsWith("shadow"))).toBe(false);
+
+    const toggleButton = within(contextStrip).getByRole("button", {
+      name: "Expand session telemetry",
+    });
+    expect(toggleButton.getAttribute("type")).toBe("button");
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
+    expect(toggleButton.getAttribute("aria-controls")).toBeTruthy();
+  });
+
+  it("displays all five engine statuses and the Execution Stale badge in the collapsed context strip", async () => {
+    let resolveEngine!: (entry: MockEngineEntry | null) => void;
+    engineResolver = () =>
+      new Promise<MockEngineEntry | null>((resolve) => {
+        resolveEngine = resolve;
+      });
+    currentEngineMemo = createEngineAccessor();
+    commands = createTestCommands();
+
+    const { getByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+
+    expect(within(contextStrip).getByText("initializing")).toBeTruthy();
+
+    resolveEngine({
+      engineId: "quickjs",
+      initParams: {
+        language: "javascript",
+        ...engineRegistry.getDefinition("quickjs").defaultInitParams,
+      },
+      language: "javascript",
+    });
+
+    await waitFor(() => {
+      expect(within(contextStrip).getByText("ready")).toBeTruthy();
+    });
+
+    setMockIsRunning(true);
+    setMockIsDirty(true);
+    flush();
+    expect(within(contextStrip).getByText("running")).toBeTruthy();
+    expect(within(contextStrip).getByText("Execution Stale")).toBeTruthy();
+
+    setMockIsRunning(false);
+    setMockIsDirty(false);
+    setMockIsTrustRequired(true);
+    flush();
+    engineResolver = null;
+    affects(currentEngineMemo);
+    void refresh(currentEngineMemo);
+    flush();
+    await waitFor(() => {
+      expect(within(contextStrip).getByText("blocked")).toBeTruthy();
+    });
+
+    setMockIsTrustRequired(false);
+    engineResolver = () => Promise.reject(new Error("WASM load failed"));
+    affects(currentEngineMemo);
+    void refresh(currentEngineMemo).catch(() => undefined);
+    flush();
+
+    await waitFor(() => {
+      expect(within(contextStrip).getByText("error")).toBeTruthy();
+    });
+  });
+
+  it("switches the collapsed context metric between Code cursor dimensions and Output summary", () => {
+    const { getByRole, setActivePane } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+
+    expect(within(contextStrip).getByText("1:1")).toBeTruthy();
+
+    setMockCursorPosition({
+      column: 10,
+      line: 2,
+      selectionLength: 42,
+      selectionLines: 4,
+    });
+    flush();
+    expect(within(contextStrip).getByText("2:10 (4l, 42c)")).toBeTruthy();
+
+    setActivePane("console");
+    flush();
+    expect(within(contextStrip).getByText("0 entries")).toBeTruthy();
+
+    setMockStatsOverride({
+      evictedEntries: 0,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1,
+      usedBytes: 1024,
+    });
+    flush();
+    expect(within(contextStrip).getByText("1 entry")).toBeTruthy();
+
+    setMockStatsOverride({
+      evictedEntries: 0,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1200,
+      usedBytes: 1024,
+    });
+    flush();
+    expect(within(contextStrip).getByText("1.2k entries")).toBeTruthy();
+
+    setMockStatsOverride({
+      evictedEntries: 612_000,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1_834_221,
+      usedBytes: 61.8 * 1024 * 1024,
+    });
+    flush();
+    expect(
+      within(contextStrip).getByText("1.8m entries - 612k dropped")
+    ).toBeTruthy();
+  });
+
+  it("expands upward above the summary row with a capped scrollable read-only panel and zero shadows", () => {
+    const { getByRole, queryByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+    const toggleButton = within(contextStrip).getByRole("button", {
+      name: "Expand session telemetry",
+    });
+
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+
+    fireEvent.click(toggleButton);
+    flush();
+
+    expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
+    expect(toggleButton.getAttribute("aria-label")).toBe(
+      "Collapse session telemetry"
+    );
+
+    const panel = within(contextStrip).getByRole("region", {
+      name: "Session telemetry",
+    });
+    expect(panel.id).toBe(toggleButton.getAttribute("aria-controls"));
+    expect(contextStrip.firstElementChild).toBe(panel);
+    expect(panel.className.split(" ")).toContain("max-h-[55dvh]");
+    expect(panel.className.split(" ")).toContain("overflow-y-auto");
+    expect(
+      panel.className.split(" ").some((cls) => cls.startsWith("shadow"))
+    ).toBe(false);
+
+    // Strictly read-only: only the chevron toggle button exists inside the context bar.
+    expect(within(contextStrip).getAllByRole("button")).toEqual([toggleButton]);
+    expect(
+      contextStrip.querySelectorAll("input, select, textarea, a").length
+    ).toBe(0);
+  });
+
+  it("renders session, glossary-aligned output, cursor, and QuickJS parameter telemetry in the expanded panel", () => {
+    setMockDisplayName("Demo Project");
+    setMockCursorPosition({
+      column: 10,
+      line: 2,
+      selectionLength: 42,
+      selectionLines: 4,
+    });
+    setMockStatsOverride({
+      evictedEntries: 0,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1200,
+      usedBytes: 3 * 1024 * 1024,
+    });
+
+    const { getByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      })
+    );
+    flush();
+
+    const panel = within(contextStrip).getByRole("region", {
+      name: "Session telemetry",
+    });
+    const text = panel.textContent ?? "";
+
+    expect(text).toContain("Demo Project");
+    expect(text).toContain("javascript");
+    expect(text).toContain("quickjs");
+    expect(text).toContain("In memory");
+    expect(text).toContain("1,200 entries");
+    expect(text).toContain("Dropped");
+    expect(text).toContain("0 entries");
+    expect(text).toContain("Total emitted");
+    expect(text).toContain("Memory");
+    expect(text).toContain("3.0 MB / 64.0 MB");
+    expect(text).not.toContain(
+      "Oldest entries are dropped when output memory reaches the limit."
+    );
+    expect(text).toContain("Execution Timeout (s)");
+    expect(text).toContain("30");
+    expect(text).toContain("Max Output Memory (MB)");
+    expect(text).toContain("64");
+    expect(text).toContain("Max Active Timers");
+    expect(text).toContain("1024");
+    expect(text).toContain("Max Fetch Response (MB)");
+    expect(text).toContain("4");
+    expect(text).toContain("Line");
+    expect(text).toContain("2");
+    expect(text).toContain("Column");
+    expect(text).toContain("10");
+    expect(text).toContain("Selection");
+    expect(text).toContain("4l, 42c");
+
+    // Updated init params and evicted output reflect live in expanded telemetry.
+    setMockActiveInitParams({
+      language: "javascript",
+      maxFetchResponseBytes: 8 * 1024 * 1024,
+      maxOutputMemory: 128 * 1024 * 1024,
+      maxTimers: 2048,
+      timeout: 45_000,
+    });
+    setMockStatsOverride({
+      evictedEntries: 612_000,
+      maxMemoryBytes: 64 * 1024 * 1024,
+      retainedEntries: 1_834_221,
+      usedBytes: 61.8 * 1024 * 1024,
+    });
+    flush();
+
+    const updatedText = panel.textContent ?? "";
+    expect(updatedText).toContain("1,834,221 entries");
+    expect(updatedText).toContain("612,000 entries");
+    expect(updatedText).toContain("2,446,221 entries");
+    expect(updatedText).toContain("61.8 MB / 64.0 MB");
+    expect(updatedText).toContain(
+      "Oldest entries are dropped when output memory reaches the limit."
+    );
+    expect(updatedText).toContain("45");
+    expect(updatedText).toContain("128");
+    expect(updatedText).toContain("2048");
+    expect(updatedText).toContain("8");
+  });
+
+  it("formats MicroPython parameter descriptors dynamically and omits QuickJS-only descriptors", async () => {
+    setMockActiveEngineId("micropython");
+    setMockActiveLanguage("python");
+    setMockActiveInitParams({
+      language: "python",
+      maxOutputMemory: 96 * 1024 * 1024,
+      timeout: 15_000,
+    });
+    flush();
+
+    const { getByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      })
+    );
+    flush();
+
+    const panel = within(contextStrip).getByRole("region", {
+      name: "Session telemetry",
+    });
+
+    await waitFor(() => {
+      const text = panel.textContent ?? "";
+      expect(text).toContain("python");
+      expect(text).toContain("micropython");
+      expect(text).toContain("Execution Timeout (s)");
+      expect(text).toContain("15");
+      expect(text).toContain("Max Output Memory (MB)");
+      expect(text).toContain("96");
+      expect(text).not.toContain("Max Active Timers");
+      expect(text).not.toContain("Max Fetch Response (MB)");
+      expect(text).toContain("None");
+    });
+  });
+
+  it("keeps expanded telemetry available with descriptor defaults during initializing, blocked, and error states", async () => {
+    let resolveEngine!: (entry: MockEngineEntry | null) => void;
+    engineResolver = () =>
+      new Promise<MockEngineEntry | null>((resolve) => {
+        resolveEngine = resolve;
+      });
+    currentEngineMemo = createEngineAccessor();
+    commands = createTestCommands();
+
+    const { getByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      })
+    );
+    flush();
+
+    const panel = within(contextStrip).getByRole("region", {
+      name: "Session telemetry",
+    });
+    expect(panel.textContent).toContain("initializing");
+    expect(panel.textContent).toContain("Untitled");
+    expect(panel.textContent).toContain("Max Active Timers");
+    expect(panel.textContent).toContain("1024");
+
+    resolveEngine(null);
+    await waitFor(() => {
+      expect(panel.textContent).toContain("blocked");
+    });
+    expect(panel.textContent).toContain("1024");
+
+    engineResolver = () => Promise.reject(new Error("WASM load failed"));
+    affects(currentEngineMemo);
+    void refresh(currentEngineMemo).catch(() => undefined);
+    flush();
+
+    await waitFor(() => {
+      expect(panel.textContent).toContain("error");
+    });
+    expect(panel.textContent).toContain("Max Output Memory (MB)");
+    expect(panel.textContent).toContain("64");
+  });
+
+  it("collapses the expanded tray on a second chevron tap", () => {
+    const { getByRole, queryByRole } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+    const expandButton = within(contextStrip).getByRole("button", {
+      name: "Expand session telemetry",
+    });
+
+    fireEvent.click(expandButton);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
+
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Collapse session telemetry",
+      })
+    );
+    flush();
+
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+    expect(expandButton.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("collapses the expanded tray on outside pointerDown or mouseDown but stays open on inside taps", () => {
+    const { getByRole, queryByRole } = renderMobileBar();
+    const nav = getByRole("navigation", { name: "Workspace actions" });
+    const upperCapsule = nav.firstElementChild as HTMLElement;
+    const contextStrip = nav.children[1] as HTMLElement;
+
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      })
+    );
+    flush();
+
+    const panel = within(contextStrip).getByRole("region", {
+      name: "Session telemetry",
+    });
+
+    // Taps inside the expanded panel or upper action capsule keep the tray open.
+    fireEvent.pointerDown(panel);
+    fireEvent.mouseDown(panel);
+    fireEvent.pointerDown(upperCapsule);
+    fireEvent.mouseDown(upperCapsule);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
+
+    // Outside pointerDown collapses the tray.
+    fireEvent.pointerDown(document.body);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+
+    // Reopen and verify mouseDown outside also collapses the tray.
+    fireEvent.click(
+      within(contextStrip).getByRole("button", {
+        name: "Expand session telemetry",
+      })
+    );
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
+
+    fireEvent.mouseDown(document.body);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+  });
+
+  it("collapses on Escape, restores focus to the chevron button, and ignores defaultPrevented Escape events", () => {
+    const { getByRole, queryByRole, unmount } = renderMobileBar();
+    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
+      .children[1] as HTMLElement;
+    const toggleButton = within(contextStrip).getByRole("button", {
+      name: "Expand session telemetry",
+    });
+
+    fireEvent.click(toggleButton);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
+
+    // Already-consumed Escape (for example, handled by the More dropdown) leaves the tray open.
+    const consumedEscape = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+    consumedEscape.preventDefault();
+    document.dispatchEvent(consumedEscape);
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).not.toBeNull();
+
+    // Unconsumed Escape collapses the tray and moves focus back to the chevron toggle.
+    fireEvent.keyDown(document, { key: "Escape" });
+    flush();
+    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
+    expect(document.activeElement).toBe(toggleButton);
+
+    // Reopen and unmount to ensure listeners clean up without errors.
+    fireEvent.click(toggleButton);
+    flush();
+    const removeEventListenerSpy = vi.spyOn(document, "removeEventListener");
+    unmount();
+    expect(removeEventListenerSpy).toHaveBeenCalledWith(
+      "pointerdown",
+      expect.any(Function)
+    );
+    expect(removeEventListenerSpy).toHaveBeenCalledWith(
+      "mousedown",
+      expect.any(Function)
+    );
+    expect(removeEventListenerSpy).toHaveBeenCalledWith(
+      "keydown",
+      expect.any(Function)
+    );
+    removeEventListenerSpy.mockRestore();
   });
 });
