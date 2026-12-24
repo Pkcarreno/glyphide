@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import RefreshCcw from "lucide-solid/icons/refresh-ccw";
 import Settings2 from "lucide-solid/icons/settings-2";
+import Trash from "lucide-solid/icons/trash";
 import type { FlowProps, VoidProps } from "solid-js";
 import {
   createEffect,
@@ -241,6 +242,13 @@ function StatusBarOutputUsage(_props: VoidProps) {
       {/* Hidden on mobile, where the bar keeps only language, status, and cursor */}
       <StatusBarItem class="hidden lowercase md:flex">
         <OutputUsageIndicator stats={stats()} />
+        <StatusBarActionButton
+          aria-label="Clear Output"
+          onClick={() => core.output.clearEntries()}
+          text="Clear Output"
+        >
+          <Icon icon={Trash} size={12} />
+        </StatusBarActionButton>
       </StatusBarItem>
     </Show>
   );

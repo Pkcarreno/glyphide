@@ -151,7 +151,7 @@ describe("EditorPage", () => {
     const { getByText, getByRole } = render(() => <EditorPage />);
 
     expect(getByText(TEST_PROJECT_REGEX)).toBeTruthy();
-    expect(getByText("Output")).toBeTruthy();
+    expect(getByRole("region", { name: "Output" })).toBeTruthy();
     expect(getByText("ready")).toBeTruthy();
     expect(getByRole("main")).toBeTruthy();
   });

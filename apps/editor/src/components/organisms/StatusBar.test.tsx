@@ -19,11 +19,13 @@ import { ActionTooltip } from "../molecules/ActionTooltip.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 
 const {
+  clearEntriesMock,
   mockCursorPositionFn,
   mockGetBindingFn,
   retryEngineInitMock,
   openOverlayMock,
 } = vi.hoisted(() => ({
+  clearEntriesMock: vi.fn(),
   mockCursorPositionFn: vi.fn(() => ({
     column: 5,
     line: 1,
@@ -117,6 +119,7 @@ vi.mock("../../core/context.tsx", () => ({
       getDefinition: () => ({ paramDescriptors: [] }),
     },
     output: {
+      clearEntries: clearEntriesMock,
       stats: mockOutputStats,
     },
     notifications: {
@@ -157,6 +160,7 @@ afterEach(() => {
     selectionLines: 0,
   });
   mockGetBindingFn.mockReset();
+  clearEntriesMock.mockClear();
   retryEngineInitMock.mockClear();
   openOverlayMock.mockClear();
 });
@@ -321,9 +325,29 @@ describe("StatusBar", () => {
 });
 
 describe("StatusBar - Output usage", () => {
-  it("when the output is empty, does not render the output usage indicator", () => {
+  it("when the output is empty, does not render the output usage indicator or Clear Output button", () => {
     render(() => <StatusBar />);
     expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear Output" })).toBeNull();
+  });
+
+  it("when the output has retained entries, renders the Clear Output button next to the usage indicator with a tooltip", () => {
+    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 1200 });
+    flush();
+    const { getByRole, getByText } = render(() => <StatusBar />);
+
+    const indicator = getByText("1.2k entries");
+    const clearButton = getByRole("button", { name: "Clear Output" });
+    expect(indicator.closest(".px-1\\.5")).toBe(
+      clearButton.closest(".px-1\\.5")
+    );
+
+    fireEvent.mouseEnter(clearButton);
+    const popup = screen.queryByRole("tooltip");
+    expect(popup?.textContent).toContain("Clear Output");
+
+    fireEvent.click(clearButton);
+    expect(clearEntriesMock).toHaveBeenCalledOnce();
   });
 
   it("when the output has retained entries, renders the usage indicator after the engine status", () => {
@@ -372,15 +396,19 @@ describe("StatusBar - Output usage", () => {
     expect(item?.className).toContain("lowercase");
   });
 
-  it("when the output is cleared, hides the indicator reactively", () => {
+  it("when the output is cleared, hides the indicator and Clear Output button reactively", () => {
     setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 5 });
     flush();
     render(() => <StatusBar />);
     expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear Output" })
+    ).not.toBeNull();
 
     setMockOutputStats(EMPTY_OUTPUT_STATS);
     flush();
     expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear Output" })).toBeNull();
   });
 });
 

@@ -236,9 +236,7 @@ export async function readGlyphideMeasures(
 }
 
 export function getOutputSection(page: Page) {
-  return page.locator("section", {
-    has: page.getByRole("heading", { name: "Output" }),
-  });
+  return page.getByRole("region", { name: "Output" });
 }
 
 export async function waitForEngineReady(page: Page): Promise<void> {
@@ -276,7 +274,7 @@ export async function clickRunAndWait(page: Page): Promise<void> {
 }
 
 export async function clickClearOutput(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Clear" }).click();
+  await page.getByRole("button", { name: "Clear Output" }).click();
 }
 
 export async function switchToMicroPython(page: Page): Promise<void> {
