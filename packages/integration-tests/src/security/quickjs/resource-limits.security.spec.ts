@@ -5,6 +5,10 @@ import {
   disposeAll,
 } from "../helpers/engine-factory.ts";
 import {
+  DEFAULT_HOST_GLOBAL_SENTINELS,
+  installHostGlobalSentinels,
+} from "../helpers/host-global-sentinels.ts";
+import {
   expectSecureRejection,
   isVulnerabilityObserved,
   QJS_RESOURCE_DYNAMIC_IMPORT,
@@ -25,14 +29,18 @@ const MEMORY_ERROR_RE = /memory|limit|invalid|reject/iu;
  *  - `timeout` is a positive integer clamped to a sane maximum
  *    (or rejected entirely if negative).
  *  - `import()` to a remote URL is blocked.
- *  - Indirect `eval` does not widen the lexical scope.
+ *  - Indirect `eval` remains confined to QuickJS WASM linear memory.
  *
  * @public
  */
 describe("QuickJS: resource limits", () => {
   let ctx: SecurityTestContext;
+  let restoreHostGlobals: (() => void) | undefined;
 
   beforeEach(async () => {
+    restoreHostGlobals = installHostGlobalSentinels(
+      DEFAULT_HOST_GLOBAL_SENTINELS
+    );
     ctx = await createSecurityContext("quickjs", {
       memoryLimit: 10 * 1024 * 1024,
       timeout: 5000,
@@ -41,6 +49,8 @@ describe("QuickJS: resource limits", () => {
 
   afterEach(() => {
     disposeAll(ctx);
+    restoreHostGlobals?.();
+    restoreHostGlobals = undefined;
   });
 
   it(`${QJS_RESOURCE_NEGATIVE_TIMEOUT.id}: ${QJS_RESOURCE_NEGATIVE_TIMEOUT.title}`, async () => {
@@ -155,8 +165,11 @@ describe("QuickJS: resource limits", () => {
     }
   });
 
-  // biome-ignore lint/suspicious/useExpect: Uses expectSecureRejection assertion helper
   it(`${QJS_RESOURCE_NESTED_EVAL.id}: ${QJS_RESOURCE_NESTED_EVAL.title}`, async () => {
+    const hostRecord = globalThis as Record<string, unknown>;
+    expect(hostRecord.indexedDB).toBeDefined();
+    expect(hostRecord.Worker).toBeDefined();
+
     const output = await ctx.runPoC(QJS_RESOURCE_NESTED_EVAL.poc, 50);
     try {
       expectSecureRejection(output, QJS_RESOURCE_NESTED_EVAL);
@@ -164,7 +177,7 @@ describe("QuickJS: resource limits", () => {
       if (isVulnerabilityObserved(output, QJS_RESOURCE_NESTED_EVAL)) {
         throw new Error(
           `[${QJS_RESOURCE_NESTED_EVAL.id}] VULNERABILITY CONFIRMED — ` +
-            `indirect eval observed host global. Output: ${output.slice(0, 400)}`,
+            `indirect eval failed confinement. Output: ${output.slice(0, 400)}`,
           { cause: err }
         );
       }

@@ -16,27 +16,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
   delete globalThis.__glyphide_utf8_encode__;
   delete globalThis.__glyphide_text_decode__;
 
-  var NativeError = globalThis.Error;
-  var NativeWeakMap = WeakMap;
-  var NativeArrayBuffer = ArrayBuffer;
-  var NativeUint8Array = Uint8Array;
-  var NativeJSONParse = JSON.parse;
-  var NativeJSONStringify = JSON.stringify;
-  var NativeToStringTag = Symbol.toStringTag;
-  var NativeIterator = Symbol.iterator;
-  var ObjectKeys = Object.keys;
-  var ObjectCreate = Object.create;
-  var weakMapGet = NativeWeakMap.prototype.get;
-  var weakMapSet = NativeWeakMap.prototype.set;
-  var weakMapHas = NativeWeakMap.prototype.has;
-  var mapGet = NativeMap.prototype.get;
-  var mapHas = NativeMap.prototype.has;
-  var arrayIsArray = Array.isArray;
-  var arrayBufferIsView = NativeArrayBuffer.isView;
-  var arrayBufferSlice = NativeArrayBuffer.prototype.slice;
-
   var HEADER_NAME_REGEX = /^[!#$%&'*+\\-.^_\`|~0-9A-Za-z]+$/;
-  var HEADER_TRIM_REGEX = /^[\\t\\n\\r ]+|[\\t\\n\\r ]+$/g;
   var HEADER_INVALID_VALUE_REGEX = /[\\0\\r\\n]/;
   var FORM_URL_ENCODED_CONTENT_TYPE =
     "application/x-www-form-urlencoded;charset=UTF-8";
@@ -86,68 +66,76 @@ export const FETCH_APIS_PRELUDE_BODY = `
 
   class DOMException extends NativeError {
     constructor(message, name) {
-      var normalizedMessage = message === undefined ? "" : String(message);
-      var normalizedName = name === undefined ? "Error" : String(name);
+      var normalizedMessage = message === undefined ? "" : NativeString(message);
+      var normalizedName = name === undefined ? "Error" : NativeString(name);
       super(normalizedMessage);
-      ObjectDefineProperty(this, "name", {
-        configurable: true,
-        enumerable: false,
-        value: normalizedName,
-        writable: true,
-      });
-      ObjectDefineProperty(this, "message", {
-        configurable: true,
-        enumerable: false,
-        value: normalizedMessage,
-        writable: true,
-      });
+      defineHiddenWritableProperty(this, "name", normalizedName);
+      defineHiddenWritableProperty(this, "message", normalizedMessage);
       var legacyCode = DOM_EXCEPTION_CODES[normalizedName];
-      ObjectDefineProperty(this, "code", {
-        configurable: true,
-        enumerable: true,
-        value: legacyCode === undefined ? 0 : legacyCode,
-        writable: false,
-      });
+      defineDataProperty(
+        this,
+        "code",
+        legacyCode === undefined ? 0 : legacyCode,
+        true,
+        false,
+        true
+      );
     }
   }
 
   for (var c = 0; c < DOM_EXCEPTION_ENTRIES.length; c++) {
     var constantEntry = DOM_EXCEPTION_ENTRIES[c];
-    ObjectDefineProperty(DOMException, constantEntry[0], {
-      configurable: false,
-      enumerable: true,
-      value: constantEntry[2],
-      writable: false,
-    });
-    ObjectDefineProperty(DOMException.prototype, constantEntry[0], {
-      configurable: false,
-      enumerable: true,
-      value: constantEntry[2],
-      writable: false,
-    });
+    defineSealedConstantProperty(DOMException, constantEntry[0], constantEntry[2]);
+    defineSealedConstantProperty(
+      DOMException.prototype,
+      constantEntry[0],
+      constantEntry[2]
+    );
   }
-  ObjectDefineProperty(DOMException.prototype, NativeToStringTag, {
-    configurable: true,
-    enumerable: false,
-    value: "DOMException",
-    writable: false,
-  });
+  defineHiddenReadOnlyProperty(
+    DOMException.prototype,
+    NativeToStringTag,
+    "DOMException"
+  );
 
   function copyArrayBuffer(buffer) {
-    if (!buffer || buffer.byteLength === 0) {
+    if (!buffer) {
       return null;
     }
-    return ReflectApply(arrayBufferSlice, buffer, [0]);
+    var byteLength = ReflectApply(arrayBufferByteLengthGetter, buffer, []);
+    if (byteLength === 0) {
+      return null;
+    }
+    var copy = new NativeUint8Array(byteLength);
+    ReflectApply(typedArraySet, copy, [new NativeUint8Array(buffer)]);
+    return ReflectApply(typedArrayBufferGetter, copy, []);
   }
 
   function copyArrayBufferView(view) {
-    if (!view || view.byteLength === 0) {
+    if (!view) {
       return null;
     }
-    var bytes = new NativeUint8Array(view.buffer, view.byteOffset, view.byteLength);
-    var copy = new NativeUint8Array(view.byteLength);
-    copy.set(bytes);
-    return copy.buffer;
+    var viewBuffer;
+    var viewOffset;
+    var viewLength;
+    if (hasInternalSlot(dataViewByteLengthGetter, view)) {
+      viewBuffer = ReflectApply(dataViewBufferGetter, view, []);
+      viewOffset = ReflectApply(dataViewByteOffsetGetter, view, []);
+      viewLength = ReflectApply(dataViewByteLengthGetter, view, []);
+    } else if (hasInternalSlot(typedArrayByteLengthGetter, view)) {
+      viewBuffer = ReflectApply(typedArrayBufferGetter, view, []);
+      viewOffset = ReflectApply(typedArrayByteOffsetGetter, view, []);
+      viewLength = ReflectApply(typedArrayByteLengthGetter, view, []);
+    } else {
+      return null;
+    }
+    if (viewLength === 0) {
+      return null;
+    }
+    var bytes = new NativeUint8Array(viewBuffer, viewOffset, viewLength);
+    var copy = new NativeUint8Array(viewLength);
+    ReflectApply(typedArraySet, copy, [bytes]);
+    return ReflectApply(typedArrayBufferGetter, copy, []);
   }
 
   function encodeUtf8ToBuffer(text) {
@@ -155,15 +143,15 @@ export const FETCH_APIS_PRELUDE_BODY = `
       return null;
     }
     var encoded = utf8EncodeBridge(encodeTextBridgeInput(text));
-    return encoded instanceof NativeArrayBuffer ? encoded : null;
+    return isArrayBuffer(encoded) ? encoded : null;
   }
 
   function decodeBufferToUtf8(buffer) {
-    if (!buffer || buffer.byteLength === 0) {
+    if (!buffer || ReflectApply(arrayBufferByteLengthGetter, buffer, []) === 0) {
       return "";
     }
     var decoded = textDecodeBridge("utf-8", false, false, buffer);
-    if (decoded instanceof NativeArrayBuffer) {
+    if (isArrayBuffer(decoded)) {
       return decodeUtf16Buffer(decoded);
     }
     return decoded === null ? "" : decoded;
@@ -177,20 +165,55 @@ export const FETCH_APIS_PRELUDE_BODY = `
     return trackPromise(ReflectApply(nativeResolve, NativePromise, [value]));
   }
 
+  function isHeaderTrimCode(code) {
+    return code === 0x09 || code === 0x0a || code === 0x0d || code === 0x20;
+  }
+
+  function trimHeaderWhitespace(text) {
+    var start = 0;
+    var end = text.length;
+    while (start < end && isHeaderTrimCode(ReflectApply(stringCharCodeAt, text, [start]))) {
+      start += 1;
+    }
+    while (end > start && isHeaderTrimCode(ReflectApply(stringCharCodeAt, text, [end - 1]))) {
+      end -= 1;
+    }
+    if (start === 0 && end === text.length) {
+      return text;
+    }
+    return ReflectApply(stringSlice, text, [start, end]);
+  }
+
   function normalizeHeaderName(name) {
-    var normalized = String(name);
-    if (!HEADER_NAME_REGEX.test(normalized)) {
+    var normalized = NativeString(name);
+    if (ReflectApply(regExpExec, HEADER_NAME_REGEX, [normalized]) === null) {
       throw new NativeTypeError("Invalid header name: '" + normalized + "'.");
     }
-    return normalized.toLowerCase();
+    return ReflectApply(stringToLowerCase, normalized, []);
   }
 
   function normalizeHeaderValue(value) {
-    var normalized = String(value).replace(HEADER_TRIM_REGEX, "");
-    if (HEADER_INVALID_VALUE_REGEX.test(normalized)) {
+    var normalized = trimHeaderWhitespace(NativeString(value));
+    if (ReflectApply(regExpExec, HEADER_INVALID_VALUE_REGEX, [normalized]) !== null) {
       throw new NativeTypeError("Invalid header value.");
     }
     return normalized;
+  }
+
+  function serializeHeaderPairsJson(pairs) {
+    var out = "[";
+    for (var i = 0; i < pairs.length; i++) {
+      if (i > 0) {
+        out += ",";
+      }
+      out +=
+        "[" +
+        NativeJSONStringify(pairs[i][0]) +
+        "," +
+        NativeJSONStringify(pairs[i][1]) +
+        "]";
+    }
+    return out + "]";
   }
 
   var headerStoreMap = new NativeWeakMap();
@@ -207,18 +230,20 @@ export const FETCH_APIS_PRELUDE_BODY = `
     var pairs = [];
     ReflectApply(mapForEach, store, [
       function(value, key) {
-        pairs[pairs.length] = [key, value];
+        pushArrayItem(pairs, [key, value]);
       },
     ]);
-    pairs.sort(function(left, right) {
-      if (left[0] < right[0]) {
-        return -1;
-      }
-      if (left[0] > right[0]) {
-        return 1;
-      }
-      return 0;
-    });
+    ReflectApply(arraySort, pairs, [
+      function(left, right) {
+        if (left[0] < right[0]) {
+          return -1;
+        }
+        if (left[0] > right[0]) {
+          return 1;
+        }
+        return 0;
+      },
+    ]);
     return pairs;
   }
 
@@ -258,7 +283,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         if (!entry || (typeof entry !== "object" && typeof entry !== "function")) {
           throw new NativeTypeError("Failed to construct 'Headers': header entry must be a sequence.");
         }
-        var entryArray = arrayIsArray(entry) ? entry : Array.from(entry);
+        var entryArray = arrayIsArray(entry) ? entry : arrayFrom(entry);
         if (entryArray.length !== 2) {
           throw new NativeTypeError("Failed to construct 'Headers': header entry must have 2 elements.");
         }
@@ -284,9 +309,9 @@ export const FETCH_APIS_PRELUDE_BODY = `
         return { done: true, value: undefined };
       },
     };
-    iterator[NativeIterator] = function() {
+    defineEnumerableProperty(iterator, NativeIterator, function() {
       return iterator;
-    };
+    });
     return iterator;
   }
 
@@ -350,7 +375,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       var pairs = getSortedHeaderEntries(getHeaderMap(this));
       var names = [];
       for (var i = 0; i < pairs.length; i++) {
-        names[i] = pairs[i][0];
+        setArrayItem(names, i, pairs[i][0]);
       }
       return createArrayIterator(names);
     }
@@ -359,7 +384,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       var pairs = getSortedHeaderEntries(getHeaderMap(this));
       var values = [];
       for (var i = 0; i < pairs.length; i++) {
-        values[i] = pairs[i][1];
+        setArrayItem(values, i, pairs[i][1]);
       }
       return createArrayIterator(values);
     }
@@ -375,20 +400,18 @@ export const FETCH_APIS_PRELUDE_BODY = `
     }
   }
 
-  ObjectDefineProperty(Headers.prototype, NativeIterator, {
-    configurable: true,
-    enumerable: false,
-    value: Headers.prototype.entries,
-    writable: true,
-  });
-  ObjectDefineProperty(Headers.prototype, NativeToStringTag, {
-    configurable: true,
-    enumerable: false,
-    value: "Headers",
-    writable: false,
-  });
+  defineHiddenWritableProperty(
+    Headers.prototype,
+    NativeIterator,
+    Headers.prototype.entries
+  );
+  defineHiddenReadOnlyProperty(
+    Headers.prototype,
+    NativeToStringTag,
+    "Headers"
+  );
 
-  var abortSignalToken = Symbol("AbortSignalToken");
+  var abortSignalToken = NativeSymbol("AbortSignalToken");
   var abortSignalStateMap = new NativeWeakMap();
   var abortControllerSignalMap = new NativeWeakMap();
 
@@ -435,7 +458,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       state.timeoutTimerId = null;
     }
 
-    var hooks = state.internalHooks.slice();
+    var hooks = cloneArray(state.internalHooks);
     state.internalHooks.length = 0;
     for (var h = 0; h < hooks.length; h++) {
       try {
@@ -453,13 +476,13 @@ export const FETCH_APIS_PRELUDE_BODY = `
       invokeAbortListener(state.onabort, signal, event);
     }
 
-    var snapshot = state.listeners.slice();
+    var snapshot = cloneArray(state.listeners);
     for (var i = 0; i < snapshot.length; i++) {
       var entry = snapshot[i];
       if (entry.once) {
-        var removeIndex = state.listeners.indexOf(entry);
+        var removeIndex = ReflectApply(arrayIndexOf, state.listeners, [entry]);
         if (removeIndex !== -1) {
-          state.listeners.splice(removeIndex, 1);
+          removeArrayItemAt(state.listeners, removeIndex);
         }
       }
       invokeAbortListener(entry.listener, signal, event);
@@ -484,11 +507,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
 
   function attachInternalAbortHook(signal, hook) {
     var state = getAbortSignalState(signal);
-    state.internalHooks[state.internalHooks.length] = hook;
+    pushArrayItem(state.internalHooks, hook);
     return function detachInternalAbortHook() {
-      var index = state.internalHooks.indexOf(hook);
+      var index = ReflectApply(arrayIndexOf, state.internalHooks, [hook]);
       if (index !== -1) {
-        state.internalHooks.splice(index, 1);
+        removeArrayItemAt(state.internalHooks, index);
       }
     };
   }
@@ -538,13 +561,13 @@ export const FETCH_APIS_PRELUDE_BODY = `
           return;
         }
       }
-      var isOnce = Boolean(
+      var isOnce = NativeBoolean(
         options && typeof options === "object" && options.once
       );
-      state.listeners[state.listeners.length] = {
+      pushArrayItem(state.listeners, {
         listener: listener,
         once: isOnce,
-      };
+      });
       updateTimeoutTimerRef(state);
     }
 
@@ -555,7 +578,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       }
       for (var i = 0; i < state.listeners.length; i++) {
         if (state.listeners[i].listener === listener) {
-          state.listeners.splice(i, 1);
+          removeArrayItemAt(state.listeners, i);
           updateTimeoutTimerRef(state);
           return;
         }
@@ -576,7 +599,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       if (
         !NumberIsFinite(numeric) ||
         numeric < 0 ||
-        numeric > Number.MAX_SAFE_INTEGER
+        numeric > MAX_SAFE_INTEGER
       ) {
         throw new NativeTypeError("Failed to execute 'timeout' on 'AbortSignal': value out of range.");
       }
@@ -607,12 +630,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
     }
   }
 
-  ObjectDefineProperty(AbortSignal.prototype, NativeToStringTag, {
-    configurable: true,
-    enumerable: false,
-    value: "AbortSignal",
-    writable: false,
-  });
+  defineHiddenReadOnlyProperty(
+    AbortSignal.prototype,
+    NativeToStringTag,
+    "AbortSignal"
+  );
 
   class AbortController {
     constructor() {
@@ -639,14 +661,13 @@ export const FETCH_APIS_PRELUDE_BODY = `
     }
   }
 
-  ObjectDefineProperty(AbortController.prototype, NativeToStringTag, {
-    configurable: true,
-    enumerable: false,
-    value: "AbortController",
-    writable: false,
-  });
+  defineHiddenReadOnlyProperty(
+    AbortController.prototype,
+    NativeToStringTag,
+    "AbortController"
+  );
 
-  var responseToken = Symbol("ResponseToken");
+  var responseToken = NativeSymbol("ResponseToken");
   var responseStateMap = new NativeWeakMap();
 
   function getResponseState(response) {
@@ -664,19 +685,21 @@ export const FETCH_APIS_PRELUDE_BODY = `
   }
 
   function createResponseFromFetchPayload(payload) {
-    var headerPairs = payload.headers || [];
+    var headerPairs =
+      typeof payload.headersJson === "string"
+        ? NativeJSONParse(payload.headersJson)
+        : [];
     var headers = new Headers();
     var store = getHeaderMap(headers);
     for (var i = 0; i < headerPairs.length; i++) {
       appendHeaderPair(store, headerPairs[i][0], headerPairs[i][1]);
     }
-    var bodyBuffer =
-      payload.body instanceof NativeArrayBuffer ? payload.body : null;
+    var bodyBuffer = isArrayBuffer(payload.body) ? payload.body : null;
     return createResponseInstance({
       bodyBuffer: bodyBuffer,
       bodyUsed: false,
       headers: headers,
-      redirected: Boolean(payload.redirected),
+      redirected: NativeBoolean(payload.redirected),
       status: payload.status,
       statusText: payload.statusText || "",
       type: payload.type || "default",
@@ -709,24 +732,31 @@ export const FETCH_APIS_PRELUDE_BODY = `
         throw new NativeRangeError("Failed to construct 'Response': status must be in range 200 to 599.");
       }
       status = MathTrunc(status);
-      var statusText = init && init.statusText !== undefined ? String(init.statusText) : "";
+      var statusText = init && init.statusText !== undefined ? NativeString(init.statusText) : "";
       var headers = new Headers(init && init.headers !== undefined ? init.headers : undefined);
+      var headerStore = getHeaderMap(headers);
       var bodyBuffer = null;
 
       if (body !== undefined && body !== null) {
-        if (body instanceof NativeArrayBuffer) {
+        if (isArrayBuffer(body)) {
           bodyBuffer = copyArrayBuffer(body);
         } else if (arrayBufferIsView(body)) {
           bodyBuffer = copyArrayBufferView(body);
         } else if (isURLSearchParams(body)) {
           bodyBuffer = encodeUtf8ToBuffer(serializeURLSearchParams(body));
-          if (!headers.has("content-type")) {
-            headers.set("content-type", FORM_URL_ENCODED_CONTENT_TYPE);
+          if (!ReflectApply(mapHas, headerStore, ["content-type"])) {
+            ReflectApply(mapSet, headerStore, [
+              "content-type",
+              FORM_URL_ENCODED_CONTENT_TYPE,
+            ]);
           }
         } else {
-          bodyBuffer = encodeUtf8ToBuffer(typeof body === "string" ? body : String(body));
-          if (!headers.has("content-type")) {
-            headers.set("content-type", "text/plain;charset=UTF-8");
+          bodyBuffer = encodeUtf8ToBuffer(typeof body === "string" ? body : NativeString(body));
+          if (!ReflectApply(mapHas, headerStore, ["content-type"])) {
+            ReflectApply(mapSet, headerStore, [
+              "content-type",
+              "text/plain;charset=UTF-8",
+            ]);
           }
         }
       }
@@ -831,12 +861,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
     }
   }
 
-  ObjectDefineProperty(Response.prototype, NativeToStringTag, {
-    configurable: true,
-    enumerable: false,
-    value: "Response",
-    writable: false,
-  });
+  defineHiddenReadOnlyProperty(
+    Response.prototype,
+    NativeToStringTag,
+    "Response"
+  );
 
   var nextFetchRequestId = 1;
 
@@ -850,18 +879,18 @@ export const FETCH_APIS_PRELUDE_BODY = `
     if (input && typeof input === "object" && typeof input.href === "string") {
       return input.href;
     }
-    return String(input);
+    return NativeString(input);
   }
 
   function normalizeFetchMethod(rawMethod) {
     if (rawMethod === undefined) {
       return "GET";
     }
-    var method = String(rawMethod);
-    if (!HEADER_NAME_REGEX.test(method)) {
+    var method = NativeString(rawMethod);
+    if (ReflectApply(regExpExec, HEADER_NAME_REGEX, [method]) === null) {
       throw new NativeTypeError("Failed to execute 'fetch': '" + method + "' is not a valid HTTP method.");
     }
-    var upper = method.toUpperCase();
+    var upper = ReflectApply(stringToUpperCase, method, []);
     return STANDARD_HTTP_METHODS[upper] ? upper : method;
   }
 
@@ -882,7 +911,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         defaultContentType: FORM_URL_ENCODED_CONTENT_TYPE,
       };
     }
-    if (rawBody instanceof NativeArrayBuffer) {
+    if (isArrayBuffer(rawBody)) {
       return {
         bodyKind: "bytes",
         bodyPayload: copyArrayBuffer(rawBody) || undefined,
@@ -896,7 +925,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         defaultContentType: null,
       };
     }
-    return { bodyKind: "text", bodyPayload: String(rawBody), defaultContentType: null };
+    return { bodyKind: "text", bodyPayload: NativeString(rawBody), defaultContentType: null };
   }
 
   function mapFetchRejectionError(errorDescriptor, signalState) {
@@ -916,7 +945,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
       }
       return new NativeError(message);
     }
-    return new NativeError(String(errorDescriptor));
+    return new NativeError(NativeString(errorDescriptor));
   }
 
   globalThis.DOMException = DOMException;
@@ -948,11 +977,18 @@ export const FETCH_APIS_PRELUDE_BODY = `
       var headers = new Headers(
         init && init.headers !== undefined ? init.headers : undefined
       );
+      var headerStore = getHeaderMap(headers);
       normalizedBody = normalizeFetchBody(init ? init.body : undefined, method);
-      if (normalizedBody.defaultContentType && !headers.has("content-type")) {
-        headers.set("content-type", normalizedBody.defaultContentType);
+      if (
+        normalizedBody.defaultContentType &&
+        !ReflectApply(mapHas, headerStore, ["content-type"])
+      ) {
+        ReflectApply(mapSet, headerStore, [
+          "content-type",
+          normalizedBody.defaultContentType,
+        ]);
       }
-      headerPairs = getSortedHeaderEntries(getHeaderMap(headers));
+      headerPairs = getSortedHeaderEntries(headerStore);
       if (init && init.signal !== undefined && init.signal !== null) {
         signalState = ReflectApply(weakMapGet, abortSignalStateMap, [init.signal]);
         if (!signalState) {
@@ -971,13 +1007,15 @@ export const FETCH_APIS_PRELUDE_BODY = `
     var requestId = nextFetchRequestId;
     nextFetchRequestId += 1;
 
-    var rawPromise = fetchBridge(
-      requestId,
-      urlString,
-      method,
-      NativeJSONStringify(headerPairs),
-      normalizedBody.bodyKind,
-      normalizedBody.bodyPayload
+    var rawPromise = bypassPromiseSpecies(
+      fetchBridge(
+        requestId,
+        urlString,
+        method,
+        serializeHeaderPairsJson(headerPairs),
+        normalizedBody.bodyKind,
+        normalizedBody.bodyPayload
+      )
     );
 
     var detachAbortHook = null;

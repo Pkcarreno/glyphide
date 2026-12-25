@@ -5113,4 +5113,434 @@ describe("QuickJSEngineAdapter", () => {
       });
     });
   });
+
+  describe("standard guest JavaScript and prelude primordial hygiene", () => {
+    it("allows eval, indirect eval, new Function, and guest prototype mutations", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, {
+        id: "std-js-init",
+        method: EngineMethod.Init,
+      });
+
+      const response = await sendRequest(adapter, {
+        id: "std-js-run",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            const directEval = eval("20 + 22");
+            const indirect = eval;
+            const indirectEval = indirect("10 * 4 + 2");
+            const dynamicFn = new Function("a", "b", "return a + b");
+            const fnResult = dynamicFn(19, 23);
+
+            Object.prototype.customMarker = "guest-ok";
+            const plain = {};
+            const hasMarker = plain.customMarker === "guest-ok";
+            delete Object.prototype.customMarker;
+
+            console.log(JSON.stringify({
+              directEval,
+              fnResult,
+              hasMarker,
+              indirectEval,
+            }));
+          `,
+        },
+      });
+
+      expect(response.error).toBeUndefined();
+      expect(readLoggedJson<Record<string, unknown>>(notifications)).toEqual({
+        directEval: 42,
+        fnResult: 42,
+        hasMarker: true,
+        indirectEval: 42,
+      });
+      expect(Object.hasOwn(Object.prototype, "customMarker")).toBe(false);
+    });
+
+    it("keeps console serialization working after heavy guest prototype and JSON pollution", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, {
+        id: "console-primordial-init",
+        method: EngineMethod.Init,
+      });
+
+      const response = await sendRequest(adapter, {
+        id: "console-primordial-run",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            const sampleDate = new Date("2025-05-01T12:00:00.000Z");
+            const sampleMap = new Map([["k", "v"]]);
+            const sampleSet = new Set(["s1"]);
+            const sampleErr = new Error("boom");
+            const sampleRegex = /abc/gi;
+            const sampleObj = { answer: 42 };
+            const sampleArr = [1, 2, 3];
+
+            Object.prototype.toString = () => { throw new Error("polluted Object.toString"); };
+            Object.prototype.toJSON = () => "polluted-object-json";
+            Object.prototype.get = () => { throw new Error("polluted descriptor get"); };
+            Object.prototype.set = () => { throw new Error("polluted descriptor set"); };
+            Object.prototype[Symbol.toStringTag] = "Map";
+            Object.defineProperty(Array.prototype, "0", {
+              configurable: true,
+              set() { throw new Error("polluted Array index 0 setter"); },
+            });
+            Array.prototype.push = () => { throw new Error("polluted Array.push"); };
+            Array.prototype.slice = () => { throw new Error("polluted Array.slice"); };
+            Array.prototype.concat = () => { throw new Error("polluted Array.concat"); };
+            Array.prototype.join = () => { throw new Error("polluted Array.join"); };
+            Array.prototype.shift = () => { throw new Error("polluted Array.shift"); };
+            Array.prototype.toJSON = () => "polluted-array-json";
+            Function.prototype.call = () => { throw new Error("polluted Function.call"); };
+            Function.prototype.apply = () => { throw new Error("polluted Function.apply"); };
+            Function.prototype.toString = () => { throw new Error("polluted Function.toString"); };
+            Function.prototype[Symbol.hasInstance] = () => { throw new Error("polluted hasInstance"); };
+            String.prototype.slice = () => { throw new Error("polluted String.slice"); };
+            String.prototype.charCodeAt = () => { throw new Error("polluted String.charCodeAt"); };
+            String.prototype.indexOf = () => { throw new Error("polluted String.indexOf"); };
+            String.prototype.split = () => { throw new Error("polluted String.split"); };
+            String.prototype.trimEnd = () => { throw new Error("polluted String.trimEnd"); };
+            WeakSet.prototype.has = () => { throw new Error("polluted WeakSet.has"); };
+            WeakSet.prototype.add = () => { throw new Error("polluted WeakSet.add"); };
+            WeakSet.prototype.delete = () => { throw new Error("polluted WeakSet.delete"); };
+            Map.prototype.entries = () => { throw new Error("polluted Map.entries"); };
+            Object.defineProperty(Map.prototype, "size", {
+              configurable: true,
+              get() { throw new Error("polluted Map.size"); },
+            });
+            Set.prototype.values = () => { throw new Error("polluted Set.values"); };
+            Object.defineProperty(Set.prototype, "size", {
+              configurable: true,
+              get() { throw new Error("polluted Set.size"); },
+            });
+            Date.prototype.getTime = () => { throw new Error("polluted Date.getTime"); };
+            Date.prototype.toISOString = () => { throw new Error("polluted Date.toISOString"); };
+            Date.now = () => { throw new Error("polluted Date.now"); };
+            Object.defineProperty(RegExp.prototype, "global", {
+              configurable: true,
+              get() { throw new Error("polluted RegExp.global"); },
+            });
+            JSON.stringify = () => { throw new Error("polluted JSON.stringify"); };
+
+            console.log("primitive-ok", 7, true);
+            console.log("fmt %s %d", "hi", 9);
+            console.log(sampleObj, sampleArr, sampleMap, sampleSet, sampleDate, sampleRegex, sampleErr);
+            console.time("t");
+            console.timeEnd("t");
+            console.count("c");
+            console.trace("tr");
+          `,
+        },
+      });
+
+      expect(response.error).toBeUndefined();
+
+      const firstLog = notifications[0]?.params?.data as ConsoleToken[];
+      expect(firstLog).toEqual([
+        { type: "string", value: "primitive-ok" },
+        { type: "number", value: 7 },
+        { type: "boolean", value: true },
+      ]);
+
+      const formattedLog = notifications[1]?.params?.data as ConsoleToken[];
+      expect(formattedLog).toEqual([{ type: "string", value: "fmt hi 9" }]);
+
+      const richLog = notifications[2]?.params?.data as ConsoleToken[];
+      expect(richLog[0]).toEqual({
+        properties: { answer: { type: "number", value: 42 } },
+        type: "object",
+      });
+      expect(richLog[1]).toEqual({
+        elements: [
+          { type: "number", value: 1 },
+          { type: "number", value: 2 },
+          { type: "number", value: 3 },
+        ],
+        length: 3,
+        type: "array",
+      });
+      expect(richLog[2]).toEqual({
+        entries: [
+          [
+            { type: "string", value: "k" },
+            { type: "string", value: "v" },
+          ],
+        ],
+        size: 1,
+        type: "map",
+      });
+      expect(richLog[3]).toEqual({
+        elements: [{ type: "string", value: "s1" }],
+        size: 1,
+        type: "set",
+      });
+      expect(richLog[4]).toEqual({
+        type: "date",
+        value: "2025-05-01T12:00:00.000Z",
+      });
+      expect(richLog[5]).toEqual({
+        flags: "gi",
+        source: "abc",
+        type: "regexp",
+      });
+      expect(richLog[6]).toMatchObject({
+        message: "boom",
+        name: "Error",
+        type: "error",
+      });
+
+      const types = notifications.map((entry) => entry.params?.type);
+      expect(types).toContain("timeEnd");
+      expect(types).toContain("count");
+      expect(types).toContain("trace");
+    });
+
+    it("keeps timers, fetch policy, fetch responses, URL, utilities, and structuredClone working after heavy guest prototype pollution", async () => {
+      const originalFetch = globalThis.fetch;
+      const mockFetch = vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ ok: true }), {
+            headers: { "Content-Type": "application/json", "X-Reply": "clean" },
+            status: 200,
+          })
+        )
+      );
+      globalThis.fetch = mockFetch as unknown as typeof globalThis.fetch;
+
+      try {
+        const responses: CapturedResponse[] = [];
+        const notifications: CapturedNotification[] = [];
+        wireAdapter(adapter, responses, notifications);
+
+        await sendRequest(adapter, {
+          id: "bridges-primordial-init",
+          method: EngineMethod.Init,
+        });
+
+        const response = await sendRequest(adapter, {
+          id: "bridges-primordial-run",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              const nativeThen = Promise.prototype.then;
+              const nativeReflectApply = Reflect.apply;
+
+              Object.prototype.toString = () => { throw new Error("polluted Object.toString"); };
+              Object.prototype.toJSON = () => "polluted-object-json";
+              Object.prototype.get = () => { throw new Error("polluted descriptor get"); };
+              Object.prototype.set = () => { throw new Error("polluted descriptor set"); };
+              Object.defineProperty(Object.prototype, "status", {
+                configurable: true,
+                set() { throw new Error("polluted status setter"); },
+              });
+              Object.defineProperty(Object.prototype, "errorKind", {
+                configurable: true,
+                set() { throw new Error("polluted errorKind setter"); },
+              });
+              Object.defineProperty(Object.prototype, "read", {
+                configurable: true,
+                set() { throw new Error("polluted read setter"); },
+              });
+              Object.defineProperty(Array.prototype, "0", {
+                configurable: true,
+                set() { throw new Error("polluted Array[0] setter"); },
+              });
+              Array.prototype.slice = () => { throw new Error("polluted Array.slice"); };
+              Array.prototype.sort = () => { throw new Error("polluted Array.sort"); };
+              Array.prototype.join = () => { throw new Error("polluted Array.join"); };
+              Array.prototype.indexOf = () => { throw new Error("polluted Array.indexOf"); };
+              Array.prototype.splice = () => { throw new Error("polluted Array.splice"); };
+              Array.prototype.constructor = function() { throw new Error("polluted Array.constructor"); };
+              Array.prototype.toJSON = () => "polluted-array-json";
+              ArrayBuffer.prototype.constructor = function() { throw new Error("polluted ArrayBuffer.constructor"); };
+              Uint8Array.prototype.constructor = function() { throw new Error("polluted Uint8Array.constructor"); };
+              Promise.prototype.then = () => { throw new Error("polluted Promise.then"); };
+              Promise.prototype.catch = () => { throw new Error("polluted Promise.catch"); };
+              Promise.prototype.constructor = function() { throw new Error("polluted Promise.constructor"); };
+              Function.prototype.call = () => { throw new Error("polluted Function.call"); };
+              Function.prototype.apply = () => { throw new Error("polluted Function.apply"); };
+              Function.prototype[Symbol.hasInstance] = () => { throw new Error("polluted hasInstance"); };
+              RegExp.prototype.test = () => { throw new Error("polluted RegExp.test"); };
+              RegExp.prototype.exec = () => { throw new Error("polluted RegExp.exec"); };
+              Object.defineProperty(RegExp.prototype, "global", {
+                configurable: true,
+                get() { throw new Error("polluted RegExp.global"); },
+              });
+              String.prototype.toLowerCase = () => { throw new Error("polluted toLowerCase"); };
+              String.prototype.toUpperCase = () => { throw new Error("polluted toUpperCase"); };
+              String.prototype.replace = () => { throw new Error("polluted replace"); };
+              String.prototype.slice = () => { throw new Error("polluted slice"); };
+              String.prototype.split = () => { throw new Error("polluted split"); };
+              String.prototype.indexOf = () => { throw new Error("polluted indexOf"); };
+              String.prototype.charAt = () => { throw new Error("polluted charAt"); };
+              String.prototype.charCodeAt = () => { throw new Error("polluted charCodeAt"); };
+              Headers.prototype.has = () => { throw new Error("polluted Headers.has"); };
+              Headers.prototype.set = () => { throw new Error("polluted Headers.set"); };
+              const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
+              TypedArrayProto.set = () => { throw new Error("polluted TypedArray.set"); };
+              TypedArrayProto.subarray = () => { throw new Error("polluted TypedArray.subarray"); };
+              TypedArrayProto.slice = () => { throw new Error("polluted TypedArray.slice"); };
+              Object.defineProperty(TypedArrayProto, "buffer", {
+                configurable: true,
+                get() { throw new Error("polluted TypedArray.buffer"); },
+              });
+              Object.defineProperty(TypedArrayProto, "byteLength", {
+                configurable: true,
+                get() { throw new Error("polluted TypedArray.byteLength"); },
+              });
+              Object.defineProperty(TypedArrayProto, "length", {
+                configurable: true,
+                get() { throw new Error("polluted TypedArray.length"); },
+              });
+              Object.defineProperty(ArrayBuffer.prototype, "byteLength", {
+                configurable: true,
+                get() { throw new Error("polluted ArrayBuffer.byteLength"); },
+              });
+              Object.defineProperty(Map.prototype, "size", {
+                configurable: true,
+                get() { throw new Error("polluted Map.size"); },
+              });
+              JSON.stringify = () => { throw new Error("polluted JSON.stringify"); };
+              JSON.parse = () => { throw new Error("polluted JSON.parse"); };
+
+              // 1. URL + URLSearchParams Host Bridge
+              const url = new URL("https://example.com/path?b=2&a=1");
+              url.searchParams.sort();
+              url.searchParams.append("c", "3");
+              const urlHref = url.href;
+
+              // 2. TextEncoder / TextDecoder / atob / btoa / crypto / structuredClone
+              const encoded = new TextEncoder().encode("hi");
+              const intoTarget = new Uint8Array(4);
+              const encodeIntoRes = new TextEncoder().encodeInto("hi", intoTarget);
+              const decoded = new TextDecoder().decode(encoded);
+              const b64 = btoa("hello");
+              const unb64 = atob(b64);
+              const uuid = crypto.randomUUID();
+              const randomBuf = new Uint8Array(4);
+              crypto.getRandomValues(randomBuf);
+              const sampleBuffer = new ArrayBuffer(4);
+              new Uint8Array(sampleBuffer)[0] = 9;
+              const cloned = structuredClone({
+                buf: sampleBuffer,
+                err: new TypeError("oops"),
+                nested: [1, 2],
+                regex: /abc/gi,
+              });
+
+              // 3. Timers + queueMicrotask
+              let microtaskRan = false;
+              queueMicrotask(() => {
+                microtaskRan = true;
+              });
+
+              let timerArg = "";
+              setTimeout((arg) => {
+                timerArg = arg;
+                console.log("timer-ok", timerArg, microtaskRan);
+              }, 1, "scheduled");
+
+              // 4. Fetch policy enforcement with AbortSignal under pollution
+              const controller = new AbortController();
+              const blockedFetch = fetch("http://127.0.0.1/secret", {
+                signal: controller.signal,
+              });
+              nativeReflectApply(nativeThen, blockedFetch, [
+                () => console.log("policy-failed"),
+                (err) => console.log("policy-blocked", err.message),
+              ]);
+
+              // 5. Public fetch success + Response.json() + Headers under pollution
+              const okFetch = fetch("https://api.example.com/data", {
+                headers: { "X-Client": "guest" },
+                method: "POST",
+                body: new URLSearchParams({ k: "v" }),
+              });
+              nativeReflectApply(nativeThen, okFetch, [
+                (res) => {
+                  const replyHeader = res.headers.get("x-reply");
+                  nativeReflectApply(nativeThen, res.json(), [
+                    (data) => {
+                      console.log(
+                        "fetch-ok",
+                        res.status,
+                        replyHeader,
+                        data.ok,
+                        urlHref,
+                        encodeIntoRes.written,
+                        decoded,
+                        unb64,
+                        uuid.length > 0,
+                        cloned.nested[1],
+                        cloned.err.message,
+                        cloned.regex.source,
+                        new Uint8Array(cloned.buf)[0]
+                      );
+                    },
+                  ]);
+                },
+                (err) => console.log("fetch-failed", err.message),
+              ]);
+            `,
+          },
+        });
+
+        expect(response.error).toBeUndefined();
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        const logs = notifications.map(
+          (entry) => entry.params?.data as ConsoleToken[]
+        );
+        expect(logs).toContainEqual([
+          { type: "string", value: "timer-ok" },
+          { type: "string", value: "scheduled" },
+          { type: "boolean", value: true },
+        ]);
+
+        const policyLog = logs.find(
+          (tokens) =>
+            tokens[0]?.type === "string" && tokens[0].value === "policy-blocked"
+        );
+        expect(policyLog).toBeDefined();
+        expect(
+          policyLog?.[1]?.type === "string" ? policyLog[1].value : ""
+        ).toContain("Blocked by fetch network policy");
+
+        const fetchOkLog = logs.find(
+          (tokens) =>
+            tokens[0]?.type === "string" && tokens[0].value === "fetch-ok"
+        );
+        expect(fetchOkLog).toEqual([
+          { type: "string", value: "fetch-ok" },
+          { type: "number", value: 200 },
+          { type: "string", value: "clean" },
+          { type: "boolean", value: true },
+          { type: "string", value: "https://example.com/path?a=1&b=2&c=3" },
+          { type: "number", value: 2 },
+          { type: "string", value: "hi" },
+          { type: "string", value: "hello" },
+          { type: "boolean", value: true },
+          { type: "number", value: 2 },
+          { type: "string", value: "oops" },
+          { type: "string", value: "abc" },
+          { type: "number", value: 9 },
+        ]);
+
+        expect(Object.hasOwn(Object.prototype, "status")).toBe(false);
+        expect(Object.hasOwn(Object.prototype, "toJSON")).toBe(false);
+        expect(Object.hasOwn(Array.prototype, "toJSON")).toBe(false);
+        expect(typeof JSON.stringify({})).toBe("string");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+  });
 });

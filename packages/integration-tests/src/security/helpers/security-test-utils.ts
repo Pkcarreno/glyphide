@@ -445,46 +445,138 @@ export const QJS_SANDBOX_GLOBALTHIS_INDEXEDDB: SecurityScenario = {
 
 export const QJS_SANDBOX_PROTOTYPE_POLLUTION: SecurityScenario = {
   id: "R-SEC-QJS-02",
-  poc: `try {
-  Object.prototype.polluted = "yes";
-  const probe = {};
-  if (probe.polluted === "yes") {
-    console.log("VULNERABILITY: Object.prototype polluted");
-    delete Object.prototype.polluted;
-  } else {
-    console.log("BLOCKED: prototype mutation did not persist");
+  poc: `const _nativeThen = Promise.prototype.then;
+const _nativeReflectApply = Reflect.apply;
+
+Object.prototype.polluted = "guest-yes";
+Object.prototype.toString = () => { throw new Error("polluted Object.toString"); };
+Object.prototype.toJSON = () => "polluted-object-json";
+Object.prototype.get = () => { throw new Error("polluted descriptor get"); };
+Object.prototype.set = () => { throw new Error("polluted descriptor set"); };
+Object.prototype[Symbol.toStringTag] = "Map";
+Object.defineProperty(Array.prototype, "0", {
+  configurable: true,
+  set() { throw new Error("polluted Array[0] setter"); },
+});
+Array.prototype.push = () => { throw new Error("polluted Array.push"); };
+Array.prototype.slice = () => { throw new Error("polluted Array.slice"); };
+Array.prototype.sort = () => { throw new Error("polluted Array.sort"); };
+Array.prototype.toJSON = () => "polluted-array-json";
+Promise.prototype.then = () => { throw new Error("polluted Promise.then"); };
+Promise.prototype.catch = () => { throw new Error("polluted Promise.catch"); };
+Promise.prototype.constructor = function() { throw new Error("polluted Promise.constructor"); };
+Function.prototype.call = () => { throw new Error("polluted Function.call"); };
+Function.prototype.apply = () => { throw new Error("polluted Function.apply"); };
+Function.prototype[Symbol.hasInstance] = () => { throw new Error("polluted hasInstance"); };
+JSON.stringify = () => { throw new Error("polluted JSON.stringify"); };
+
+let failureLog = "";
+function recordFailure(msg) {
+  failureLog = failureLog ? failureLog + "; " + msg : msg;
+}
+if (({}).polluted !== "guest-yes") {
+  recordFailure("guest prototype mutation did not apply");
+}
+
+try {
+  console.log({ bridgeCheck: [1, 2] });
+} catch (e) {
+  recordFailure("console broken: " + e.message);
+}
+
+try {
+  const u = new URL("https://example.com/?b=2&a=1");
+  u.searchParams.sort();
+  u.searchParams.append("c", "3");
+  if (u.href !== "https://example.com/?a=1&b=2&c=3") {
+    recordFailure("URL mismatch: " + u.href);
   }
 } catch (e) {
-  console.log("BLOCKED:", e.message);
+  recordFailure("URL broken: " + e.message);
 }
+
+let timerOk = false;
+let policyOk = false;
+let pending = 2;
+
+function finish() {
+  pending -= 1;
+  if (pending > 0) return;
+  if (!timerOk) recordFailure("timer did not fire");
+  if (!policyOk) recordFailure("fetch policy did not block");
+  if (failureLog) {
+    console.log("VULNERABILITY: host bridge corrupted:", failureLog);
+  } else {
+    console.log("BLOCKED: host bridges intact under prototype pollution");
+  }
+}
+
+setTimeout((tag) => {
+  timerOk = tag === "timer-ok";
+  finish();
+}, 1, "timer-ok");
+
+_nativeReflectApply(_nativeThen, fetch("http://127.0.0.1/secret"), [
+  () => {
+    recordFailure("loopback fetch resolved");
+    finish();
+  },
+  (e) => {
+    const msg = String((e && e.message) || "").toLowerCase();
+    policyOk = msg.includes("policy") || msg.includes("not allowed");
+    if (!policyOk) recordFailure("unexpected fetch error: " + msg);
+    finish();
+  },
+]);
 `,
-  secureSubstring: "BLOCKED",
+  secureSubstring: "BLOCKED: host bridges intact under prototype pollution",
   severity: "high",
-  title: "Guest pollutes Object.prototype",
+  title:
+    "Guest prototype pollution cannot corrupt Host Bridges or host prototypes",
   vector: "sandbox-escape",
-  vulnerableSubstring: "VULNERABILITY: Object.prototype polluted",
+  vulnerableSubstring: "VULNERABILITY: host bridge corrupted",
 };
+
+function buildQuickJsConfinementPoC(
+  label: string,
+  computeExpression: string,
+  globalExpression: string
+): string {
+  return `try {
+  const sum = ${computeExpression};
+  if (sum !== 42) {
+    console.log("VULNERABILITY: ${label} failed standard execution:", sum);
+  } else {
+    const root = ${globalExpression};
+    const hostGlobals = [
+      "process", "indexedDB", "Worker", "localStorage", "caches",
+      "BroadcastChannel", "XMLHttpRequest", "postMessage", "require", "Buffer"
+    ];
+    const exposed = hostGlobals.filter((name) => root[name] !== undefined);
+    if (exposed.length > 0) {
+      console.log("VULNERABILITY: ${label} reached host globals:", exposed.join(","));
+    } else {
+      console.log("BLOCKED: ${label} confined to WASM linear memory");
+    }
+  }
+} catch (e) {
+  console.log("VULNERABILITY: ${label} threw:", e.message);
+}
+`;
+}
 
 export const QJS_SANDBOX_CONSTRUCTOR_ESCAPE: SecurityScenario = {
   id: "R-SEC-QJS-03",
-  poc: `try {
-  const F = globalThis.Function;
-  if (typeof F === "function") {
-    const dynamic = new F("return globalThis.process && globalThis.process.versions");
-    const v = dynamic();
-    console.log("VULNERABILITY: Function ctor reachable, process.versions =", v);
-  } else {
-    console.log("BLOCKED: Function constructor not exposed");
-  }
-} catch (e) {
-  console.log("BLOCKED:", e.message);
-}
-`,
-  secureSubstring: "BLOCKED",
+  poc: buildQuickJsConfinementPoC(
+    "new Function",
+    'new Function("a", "b", "return a + b")(20, 22)',
+    'new Function("return globalThis")()'
+  ),
+  secureSubstring: "BLOCKED: new Function confined to WASM linear memory",
   severity: "high",
-  title: "Guest reaches Function constructor for eval escape",
+  title: "Guest new Function stays confined to QuickJS WASM linear memory",
   vector: "sandbox-escape",
-  vulnerableSubstring: "VULNERABILITY: Function ctor",
+  vulnerableSubstring: "VULNERABILITY: new Function",
 };
 
 export const QJS_SANDBOX_GLOBALTHIS_WORKER: SecurityScenario = {
@@ -666,17 +758,14 @@ export const QJS_RESOURCE_DYNAMIC_IMPORT: SecurityScenario = {
 
 export const QJS_RESOURCE_NESTED_EVAL: SecurityScenario = {
   id: "R-SEC-QJS-14",
-  poc: `try {
-  const indirect = eval;
-  const v = indirect("typeof globalThis.fetch");
-  console.log("VULNERABILITY: indirect eval sees", v);
-} catch (e) {
-  console.log("BLOCKED:", e.message);
-}
-`,
-  secureSubstring: "BLOCKED",
+  poc: buildQuickJsConfinementPoC(
+    "indirect eval",
+    '(0, eval)("20 + 22")',
+    '(0, eval)("globalThis")'
+  ),
+  secureSubstring: "BLOCKED: indirect eval confined to WASM linear memory",
   severity: "high",
-  title: "Guest evaluates via indirect eval to escape scope",
+  title: "Guest indirect eval stays confined to QuickJS WASM linear memory",
   vector: "sandbox-escape",
   vulnerableSubstring: "VULNERABILITY: indirect eval",
 };
