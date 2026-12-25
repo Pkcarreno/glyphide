@@ -63,7 +63,7 @@ const SMOOTH_SCROLL_LOCK_FALLBACK_MS = 600;
 const SMOOTH_SCROLL_SETTLE_DEBOUNCE_MS = 150;
 const REDUCED_MOTION_MEDIA_QUERY = "(prefers-reduced-motion: reduce)";
 
-function prefersReducedMotion(): boolean {
+function isReducedMotionPreferred(): boolean {
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -87,7 +87,7 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
     execution: `${idPrefix}-execution`,
   };
 
-  let scrollContainerEl: HTMLDivElement | undefined;
+  let scrollContainerElement: HTMLDivElement | undefined;
   const sectionElements: Partial<Record<SettingsSectionId, HTMLElement>> = {};
   const headingElements: Partial<
     Record<SettingsSectionId, HTMLHeadingElement>
@@ -126,10 +126,10 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
     const containerTop = container.getBoundingClientRect().top;
     let resolved: SettingsSectionId = "appearance";
     for (const section of SETTINGS_SECTIONS) {
-      const sectionEl = sectionElements[section.id];
+      const sectionElement = sectionElements[section.id];
       if (
-        sectionEl &&
-        sectionEl.getBoundingClientRect().top - containerTop <=
+        sectionElement &&
+        sectionElement.getBoundingClientRect().top - containerTop <=
           ACTIVE_SECTION_OFFSET_PX
       ) {
         resolved = section.id;
@@ -139,7 +139,7 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
   }
 
   function handleScroll(): void {
-    const container = scrollContainerEl;
+    const container = scrollContainerElement;
     if (!container) {
       return;
     }
@@ -153,12 +153,12 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
 
   function handleSectionSelect(sectionId: SettingsSectionId): void {
     setActiveSectionId(sectionId);
-    const container = scrollContainerEl;
-    const sectionEl = sectionElements[sectionId];
+    const container = scrollContainerElement;
+    const sectionElement = sectionElements[sectionId];
 
-    if (container && sectionEl) {
+    if (container && sectionElement) {
       const containerRect = container.getBoundingClientRect();
-      const sectionRect = sectionEl.getBoundingClientRect();
+      const sectionRect = sectionElement.getBoundingClientRect();
       const paddingTop =
         typeof window === "undefined"
           ? 0
@@ -168,7 +168,7 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
         0,
         container.scrollTop + (sectionRect.top - containerRect.top) - paddingTop
       );
-      const isReducedMotion = prefersReducedMotion();
+      const isReducedMotion = isReducedMotionPreferred();
       const behavior: ScrollBehavior = isReducedMotion ? "instant" : "smooth";
 
       if (isReducedMotion) {
@@ -189,7 +189,7 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
   }
 
   onSettled(() => {
-    const container = scrollContainerEl;
+    const container = scrollContainerElement;
     if (!container) {
       return;
     }
@@ -276,36 +276,36 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
           class="bg-background min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-5 md:p-8"
           data-settings-scroll-container=""
           onScroll={handleScroll}
-          ref={(el) => {
-            scrollContainerEl = el;
+          ref={(element) => {
+            scrollContainerElement = element;
           }}
         >
           <div class="flex flex-col gap-8">
             <AppearanceSettingsSection
-              headingRef={(el) => {
-                headingElements.appearance = el;
+              headingRef={(element) => {
+                headingElements.appearance = element;
               }}
               id={sectionAnchorIds.appearance}
-              sectionRef={(el) => {
-                sectionElements.appearance = el;
+              sectionRef={(element) => {
+                sectionElements.appearance = element;
               }}
             />
             <EditorSettingsSection
-              headingRef={(el) => {
-                headingElements.editor = el;
+              headingRef={(element) => {
+                headingElements.editor = element;
               }}
               id={sectionAnchorIds.editor}
-              sectionRef={(el) => {
-                sectionElements.editor = el;
+              sectionRef={(element) => {
+                sectionElements.editor = element;
               }}
             />
             <ExecutionSettingsSection
-              headingRef={(el) => {
-                headingElements.execution = el;
+              headingRef={(element) => {
+                headingElements.execution = element;
               }}
               id={sectionAnchorIds.execution}
-              sectionRef={(el) => {
-                sectionElements.execution = el;
+              sectionRef={(element) => {
+                sectionElements.execution = element;
               }}
             />
           </div>

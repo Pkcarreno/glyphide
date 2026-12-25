@@ -460,6 +460,7 @@ describe("SettingsModal", () => {
       top: 600,
     });
     expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(executionHeading);
 
     // Intermediate scroll events during smooth scroll must not flicker back to Editor.
     setScrollMetrics(scrollContainer, {
@@ -520,6 +521,7 @@ describe("SettingsModal", () => {
       top: 250,
     });
     expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(editorHeading);
     expect(editorButton.getAttribute("aria-current")).toBe("location");
 
     setMockIsOpen(false);

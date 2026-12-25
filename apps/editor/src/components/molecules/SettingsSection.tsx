@@ -24,20 +24,12 @@ function SettingsSection(props: ParentProps<SettingsSectionProps>) {
       aria-labelledby={headingId}
       class={cn("w-full scroll-mt-6", props.class)}
       id={props.id}
-      ref={(el) => {
-        if (typeof props.sectionRef === "function") {
-          props.sectionRef(el);
-        }
-      }}
+      ref={[props.sectionRef]}
     >
       <h3
         class="border-outline-variant/60 text-on-surface-variant focus-visible:ring-ring/50 focus-visible:text-on-surface mb-1 flex items-center gap-2 rounded-sm border-b pb-2.5 text-xs font-semibold tracking-widest uppercase outline-none focus-visible:ring-2"
         id={headingId}
-        ref={(el) => {
-          if (typeof props.headingRef === "function") {
-            props.headingRef(el);
-          }
-        }}
+        ref={[props.headingRef]}
         tabindex={-1}
       >
         <Icon class="text-on-surface-variant/80" icon={props.icon} size={14} />
