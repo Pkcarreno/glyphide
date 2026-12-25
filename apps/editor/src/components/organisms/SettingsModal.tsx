@@ -1,3 +1,4 @@
+import ChevronDown from "lucide-solid/icons/chevron-down";
 import X from "lucide-solid/icons/x";
 import type { VoidProps } from "solid-js";
 import {
@@ -9,24 +10,21 @@ import {
   onSettled,
 } from "solid-js";
 import { cn } from "../../helpers/cn.ts";
+import { Button } from "../atoms/Button.tsx";
+import { Dropdown } from "../atoms/Dropdown.tsx";
 import { Icon } from "../atoms/Icon.tsx";
 import { OverlayDialog } from "../molecules/OverlayDialog.tsx";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection.tsx";
 import { EditorSettingsSection } from "./EditorSettingsSection.tsx";
 import { ExecutionSettingsSection } from "./ExecutionSettingsSection.tsx";
 
-type SettingsSectionId = "appearance" | "editor" | "execution";
-
-interface SettingsSectionItem {
-  readonly id: SettingsSectionId;
-  readonly label: string;
-}
-
-const SETTINGS_SECTIONS: readonly SettingsSectionItem[] = [
+const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "editor", label: "Editor" },
   { id: "execution", label: "Execution" },
-];
+] as const;
+
+type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 const BOTTOM_BOUNDARY_THRESHOLD_PX = 2;
 const ACTIVE_SECTION_OFFSET_PX = 48;
@@ -39,6 +37,70 @@ function isReducedMotionPreferred(): boolean {
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia(REDUCED_MOTION_MEDIA_QUERY).matches
+  );
+}
+
+function getSectionItemStateClass(isActive: boolean): string {
+  return isActive
+    ? "border-primary bg-surface-variant/80 text-on-surface font-medium"
+    : "text-on-surface-variant border-transparent";
+}
+
+interface MobileSectionIndexDropdownProps {
+  activeSectionId: SettingsSectionId;
+  onSelectSection: (sectionId: SettingsSectionId) => void;
+}
+
+function MobileSectionIndexDropdown(
+  props: VoidProps<MobileSectionIndexDropdownProps>
+) {
+  const activeSectionLabel = () =>
+    SETTINGS_SECTIONS.find((section) => section.id === props.activeSectionId)
+      ?.label ?? SETTINGS_SECTIONS[0].label;
+
+  return (
+    <Dropdown.Root offset={8} placement="bottom-end">
+      <Dropdown.Trigger
+        aria-label={`Settings section: ${activeSectionLabel()}`}
+        as={Button}
+        class="group text-on-surface ml-auto min-h-11 max-w-44 min-w-11 shrink-0 gap-2 md:hidden"
+        size="lg"
+        type="button"
+        variant="outline"
+      >
+        <span class="truncate">{activeSectionLabel()}</span>
+        <Icon
+          class="text-on-surface-variant transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none"
+          icon={ChevronDown}
+          size={14}
+        />
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          aria-label="Settings sections"
+          class="border-outline bg-surface z-60 min-w-44 origin-top-right rounded-xl border p-1 shadow-none ring-0"
+        >
+          <For each={SETTINGS_SECTIONS}>
+            {(section) => {
+              const isActive = () => props.activeSectionId === section.id;
+
+              return (
+                <Dropdown.Item
+                  aria-current={isActive() ? "location" : undefined}
+                  class={cn(
+                    "min-h-11 rounded-sm border-l-2 px-3 py-2 text-sm",
+                    getSectionItemStateClass(isActive())
+                  )}
+                  onSelect={() => props.onSelectSection(section.id)}
+                >
+                  <span class="truncate">{section.label}</span>
+                </Dropdown.Item>
+              );
+            }}
+          </For>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
   );
 }
 
@@ -186,9 +248,18 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
 
   return (
     <>
-      <OverlayDialog.Header class="shrink-0">
-        <OverlayDialog.Title id={props.titleId}>Settings</OverlayDialog.Title>
-        <OverlayDialog.Close aria-label="Close settings">
+      <OverlayDialog.Header class="shrink-0 gap-2 py-3 md:py-4">
+        <OverlayDialog.Title class="shrink-0" id={props.titleId}>
+          Settings
+        </OverlayDialog.Title>
+        <MobileSectionIndexDropdown
+          activeSectionId={activeSectionId()}
+          onSelectSection={handleSectionSelect}
+        />
+        <OverlayDialog.Close
+          aria-label="Close settings"
+          class="inline-flex shrink-0 items-center justify-center max-md:min-h-11 max-md:min-w-11"
+        >
           <Icon icon={X} size={16} />
         </OverlayDialog.Close>
       </OverlayDialog.Header>
@@ -208,8 +279,11 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
                   class={cn(
                     "focus-visible:border-ring focus-visible:ring-ring/50 relative flex w-full cursor-pointer items-center rounded-sm border-l-2 px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-3",
                     isActive()
-                      ? "border-primary bg-surface-variant/80 text-on-surface font-medium"
-                      : "text-on-surface-variant hover:bg-surface-variant/40 hover:text-on-surface border-transparent"
+                      ? getSectionItemStateClass(true)
+                      : cn(
+                          getSectionItemStateClass(false),
+                          "hover:bg-surface-variant/40 hover:text-on-surface"
+                        )
                   )}
                   data-active={isActive() ? "true" : undefined}
                   onClick={() => handleSectionSelect(section.id)}
@@ -271,7 +345,8 @@ interface SettingsModalProps {
 
 /**
  * Settings modal organism.
- * Displays global Editor Settings in a continuous-scroll dialog with a desktop scroll-spy rail.
+ * Displays global Editor Settings in a continuous-scroll dialog with a desktop scroll-spy rail
+ * and a section-index dropdown in the mobile header.
  */
 function SettingsModal(props: VoidProps<SettingsModalProps>) {
   const rest = omit(props, "class");

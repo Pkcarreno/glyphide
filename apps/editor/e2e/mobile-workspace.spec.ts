@@ -197,3 +197,236 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     expectZeroBrowserErrors(errors);
   });
 });
+
+interface BoxBounds {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+function isBoxInsideContainer(inner: BoxBounds, outer: BoxBounds): boolean {
+  return (
+    inner.y >= outer.y &&
+    inner.y + inner.height <= outer.y + outer.height &&
+    inner.x >= outer.x &&
+    inner.x + inner.width <= outer.x + outer.width
+  );
+}
+
+async function isLocatorInsideBounds(
+  locator: ReturnType<Page["locator"]>,
+  containerBox: BoxBounds,
+  dialogBox: BoxBounds
+): Promise<boolean> {
+  const box = await locator.boundingBox();
+  return (
+    box !== null &&
+    isBoxInsideContainer(box, containerBox) &&
+    isBoxInsideContainer(box, dialogBox)
+  );
+}
+
+const MOBILE_SETTINGS_VIEWPORTS = [
+  { height: 600, label: "390x600", width: 390 },
+  { height: 844, label: "390x844", width: 390 },
+] as const;
+
+it.describe("Glyphide mobile Settings dialog scroll and navigation", () => {
+  for (const viewportConfig of MOBILE_SETTINGS_VIEWPORTS) {
+    it.describe(`viewport ${viewportConfig.label}`, () => {
+      it.use({
+        viewport: {
+          height: viewportConfig.height,
+          width: viewportConfig.width,
+        },
+      });
+
+      it(`scrolls to the last option, jumps via dropdown, locks background scroll, and restores scrolling on ${viewportConfig.label} with zero errors`, async ({
+        page,
+      }) => {
+        await disableAutoRun(page);
+        const errors = attachStrictErrorGuards(page);
+
+        await page.goto("/");
+        await waitForMobileEngineReady(page);
+
+        const longScript = Array.from(
+          { length: 80 },
+          (_, index) => `console.log("SETTINGS_BG_LINE_${index + 1}");`
+        ).join("\n");
+        await replaceMobileEditorCode(page, longScript);
+
+        await page.evaluate(() => {
+          window.scrollTo(0, 260);
+        });
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeGreaterThan(0);
+        const scrollYBeforeOpen = await page.evaluate(() => window.scrollY);
+
+        const mobileBar = getMobileActionBar(page);
+        await mobileBar.getByRole("button", { name: "More" }).click();
+        await page
+          .getByRole("menuitem", { exact: true, name: "Settings" })
+          .click();
+
+        const dialog = page.getByRole("dialog", { name: "Settings" });
+        await expect(dialog).toBeVisible();
+        await expect(
+          dialog.getByRole("navigation", { name: "Settings sections" })
+        ).toBeHidden();
+
+        const title = dialog.getByRole("heading", {
+          level: 2,
+          name: "Settings",
+        });
+        const sectionTrigger = dialog.getByRole("button", {
+          name: "Settings section: Appearance",
+        });
+        const closeButton = dialog.getByRole("button", {
+          name: "Close settings",
+        });
+
+        await expect(sectionTrigger).toBeVisible();
+        const titleBox = await title.boundingBox();
+        const triggerBox = await sectionTrigger.boundingBox();
+        const closeBox = await closeButton.boundingBox();
+        expect(titleBox).not.toBeNull();
+        expect(triggerBox).not.toBeNull();
+        expect(closeBox).not.toBeNull();
+        if (!(titleBox && triggerBox && closeBox)) {
+          throw new Error(
+            "Expected bounding boxes for Settings header controls"
+          );
+        }
+        expect(triggerBox.height).toBeGreaterThanOrEqual(44);
+        expect(triggerBox.width).toBeGreaterThanOrEqual(44);
+        expect(closeBox.height).toBeGreaterThanOrEqual(44);
+        expect(closeBox.width).toBeGreaterThanOrEqual(44);
+        expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(triggerBox.x);
+        expect(triggerBox.x + triggerBox.width).toBeLessThanOrEqual(closeBox.x);
+
+        const scrollContainer = dialog.locator(
+          "[data-settings-scroll-container]"
+        );
+        const scrollMetrics = await scrollContainer.evaluate((element) => ({
+          clientHeight: element.clientHeight,
+          scrollHeight: element.scrollHeight,
+        }));
+        expect(scrollMetrics.scrollHeight).toBeGreaterThan(
+          scrollMetrics.clientHeight
+        );
+
+        const containerBox = await scrollContainer.boundingBox();
+        const dialogBox = await dialog.boundingBox();
+        expect(containerBox).not.toBeNull();
+        expect(dialogBox).not.toBeNull();
+        if (!(containerBox && dialogBox)) {
+          throw new Error(
+            "Expected bounding boxes for Settings scroll container and dialog"
+          );
+        }
+
+        await page.mouse.move(
+          containerBox.x + containerBox.width / 2,
+          containerBox.y + containerBox.height / 2
+        );
+        const clearOnRunSwitch = dialog.getByRole("switch", {
+          name: "Clear console on run",
+        });
+        await expect
+          .poll(async () => {
+            if (
+              await isLocatorInsideBounds(
+                clearOnRunSwitch,
+                containerBox,
+                dialogBox
+              )
+            ) {
+              return true;
+            }
+            await page.mouse.wheel(0, 240);
+            return false;
+          })
+          .toBe(true);
+        await expect(clearOnRunSwitch).toBeVisible();
+
+        const executionTrigger = dialog.getByRole("button", {
+          name: "Settings section: Execution",
+        });
+        await expect(executionTrigger).toBeVisible();
+        await expect(executionTrigger).toHaveText("Execution");
+
+        // Scrolling past the end and on the backdrop must keep window.scrollY locked.
+        await page.mouse.wheel(0, 400);
+        await page.mouse.move(195, 10);
+        await page.mouse.wheel(0, 400);
+        expect(await page.evaluate(() => window.scrollY)).toBe(
+          scrollYBeforeOpen
+        );
+
+        // Return to the top before testing the dropdown jump to Execution.
+        await scrollContainer.evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        await expect(sectionTrigger).toBeVisible();
+
+        await sectionTrigger.click();
+        const menu = page.getByRole("menu", { name: "Settings sections" });
+        await expect(menu).toBeVisible();
+
+        const menuItems = menu.getByRole("menuitem");
+        await expect(menuItems).toHaveCount(3);
+        const appearanceMenuItem = menu.getByRole("menuitem", {
+          name: "Appearance",
+        });
+        const editorMenuItem = menu.getByRole("menuitem", { name: "Editor" });
+        const executionMenuItem = menu.getByRole("menuitem", {
+          name: "Execution",
+        });
+        await expect(appearanceMenuItem).toBeVisible();
+        await expect(editorMenuItem).toBeVisible();
+        await expect(executionMenuItem).toBeVisible();
+        await expect(appearanceMenuItem).toHaveAttribute(
+          "aria-current",
+          "location"
+        );
+        await expect(menu.locator('[role="menuitem"] svg')).toHaveCount(0);
+
+        await executionMenuItem.click();
+        await expect(menu).toBeHidden();
+        await expect(executionTrigger).toBeVisible();
+        await expect(executionTrigger).toHaveText("Execution");
+        await expect(
+          dialog.getByRole("heading", { level: 3, name: "Execution" })
+        ).toBeFocused();
+        await expect
+          .poll(() => scrollContainer.evaluate((element) => element.scrollTop))
+          .toBeGreaterThan(0);
+        await expect
+          .poll(() =>
+            isLocatorInsideBounds(clearOnRunSwitch, containerBox, dialogBox)
+          )
+          .toBe(true);
+        expect(await page.evaluate(() => window.scrollY)).toBe(
+          scrollYBeforeOpen
+        );
+
+        await closeButton.click();
+        await expect(dialog).toBeHidden();
+        expect(await page.evaluate(() => window.scrollY)).toBe(
+          scrollYBeforeOpen
+        );
+
+        await page.mouse.move(195, 120);
+        await page.mouse.wheel(0, 300);
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .not.toBe(scrollYBeforeOpen);
+
+        expectZeroBrowserErrors(errors);
+      });
+    });
+  }
+});

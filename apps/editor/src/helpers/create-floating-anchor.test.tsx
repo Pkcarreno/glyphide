@@ -88,6 +88,7 @@ describe("createFloatingAnchor", () => {
         getByTestId("floating"),
         expect.objectContaining({
           placement: "bottom-start",
+          strategy: "fixed",
         })
       );
       expect(anchorRef.coords()).toEqual({ left: 13, top: 24 });

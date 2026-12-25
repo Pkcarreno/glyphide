@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsModel } from "../../core/models/settings.ts";
@@ -81,6 +87,63 @@ function setScrollMetrics(
     value: metrics.scrollHeight,
   });
   element.scrollTop = metrics.scrollTop;
+}
+
+function setupScrollGeometry(
+  getByRole: ReturnType<typeof render>["getByRole"],
+  options: {
+    appearanceTop?: number;
+    clientHeight?: number;
+    containerTop: number;
+    editorTop: number;
+    executionTop: number;
+    headingName: "Editor" | "Execution";
+    scrollHeight?: number;
+    scrollTop?: number;
+  }
+) {
+  const dialog = getByRole("dialog");
+  const scrollContainer = dialog.querySelector(
+    "[data-settings-scroll-container]"
+  ) as HTMLDivElement;
+  const appearanceSection = getByRole("region", { name: "Appearance" });
+  const editorSection = getByRole("region", { name: "Editor" });
+  const executionSection = getByRole("region", { name: "Execution" });
+  const targetSection =
+    options.headingName === "Editor" ? editorSection : executionSection;
+  const targetHeading = within(targetSection).getByRole("heading", {
+    level: 3,
+    name: options.headingName,
+  });
+
+  const scrollToMock = vi.fn();
+  Object.defineProperty(scrollContainer, "scrollTo", {
+    configurable: true,
+    value: scrollToMock,
+  });
+  const focusSpy = vi.spyOn(targetHeading, "focus");
+
+  setRectTop(scrollContainer, options.containerTop);
+  setScrollMetrics(scrollContainer, {
+    clientHeight: options.clientHeight ?? 400,
+    scrollHeight: options.scrollHeight ?? 1000,
+    scrollTop: options.scrollTop ?? 0,
+  });
+  if (options.appearanceTop !== undefined) {
+    setRectTop(appearanceSection, options.appearanceTop);
+  }
+  setRectTop(editorSection, options.editorTop);
+  setRectTop(executionSection, options.executionTop);
+
+  return {
+    appearanceSection,
+    editorSection,
+    executionSection,
+    focusSpy,
+    scrollContainer,
+    scrollToMock,
+    targetHeading,
+  };
 }
 
 describe("SettingsModal", () => {
@@ -539,5 +602,212 @@ describe("SettingsModal", () => {
         .getByRole("button", { name: "Editor" })
         .getAttribute("aria-current")
     ).toBeNull();
+  });
+
+  it("renders a mobile section-index dropdown trigger in the header with text-only items and no modified dots", () => {
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const heading = getByRole("heading", { level: 2, name: "Settings" });
+    const closeButton = getByRole("button", { name: "Close settings" });
+    const trigger = getByRole("button", {
+      name: "Settings section: Appearance",
+    });
+
+    expect(heading.parentElement).toBe(trigger.parentElement);
+    expect(trigger.parentElement).toBe(closeButton.parentElement);
+
+    const triggerClasses = trigger.className.split(" ");
+    expect(triggerClasses).toContain("md:hidden");
+    expect(triggerClasses).toContain("min-h-11");
+    expect(triggerClasses).toContain("min-w-11");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("true");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.textContent?.trim()).toBe("Appearance");
+    expect(trigger.querySelector("svg")).not.toBeNull();
+
+    const closeClasses = closeButton.className.split(" ");
+    expect(closeClasses).toContain("max-md:min-h-11");
+    expect(closeClasses).toContain("max-md:min-w-11");
+    expect(closeClasses).not.toContain("absolute");
+
+    const wordWrapSwitch = getByRole("switch", { name: "Word Wrap" });
+    wordWrapSwitch.click();
+    flush();
+
+    trigger.click();
+    flush();
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "Settings sections" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent?.trim())).toEqual([
+      "Appearance",
+      "Editor",
+      "Execution",
+    ]);
+
+    for (const item of items) {
+      expect(item.className.split(" ")).toContain("min-h-11");
+      expect(item.querySelector("svg")).toBeNull();
+      expect(item.getAttribute("data-modified")).toBeNull();
+      expect(item.querySelector("span.bg-primary")).toBeNull();
+    }
+
+    const [appearanceItem, editorItem, executionItem] = items;
+    expect(appearanceItem.getAttribute("aria-current")).toBe("location");
+    expect(appearanceItem.className.split(" ")).toContain("border-primary");
+    expect(editorItem.getAttribute("aria-current")).toBeNull();
+    expect(executionItem.getAttribute("aria-current")).toBeNull();
+
+    getByRole("button", { name: "Reset Word Wrap to default" }).click();
+    flush();
+    expect(mockSettingsModel.settings.isWordWrapEnabled).toBe(false);
+  });
+
+  it("jumps to the selected section from the mobile dropdown, holds target during smooth scroll, focuses heading without scroll, and syncs on scrollend", () => {
+    mockReducedMotion(false);
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const {
+      appearanceSection,
+      editorSection,
+      executionSection,
+      focusSpy,
+      scrollContainer,
+      scrollToMock,
+      targetHeading: executionHeading,
+    } = setupScrollGeometry(getByRole, {
+      appearanceTop: 132,
+      containerTop: 100,
+      editorTop: 350,
+      executionTop: 700,
+      headingName: "Execution",
+    });
+
+    const trigger = getByRole("button", {
+      name: "Settings section: Appearance",
+    });
+    trigger.click();
+    flush();
+
+    const menu = screen.getByRole("menu", { name: "Settings sections" });
+    within(menu).getByRole("menuitem", { name: "Execution" }).click();
+    flush();
+
+    expect(
+      screen.queryByRole("menu", { name: "Settings sections" })
+    ).toBeNull();
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Settings section: Execution"
+    );
+    expect(trigger.textContent?.trim()).toBe("Execution");
+    expect(scrollToMock).toHaveBeenCalledWith({
+      behavior: "smooth",
+      top: 600,
+    });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(executionHeading);
+
+    // Intermediate scroll events during smooth scroll must not flicker back to Editor.
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 250,
+    });
+    setRectTop(appearanceSection, -118);
+    setRectTop(editorSection, 100);
+    setRectTop(executionSection, 450);
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Settings section: Execution"
+    );
+    expect(trigger.textContent?.trim()).toBe("Execution");
+
+    // After scrollend releases the lock, scrolling syncs the trigger label again.
+    fireEvent(scrollContainer, new Event("scrollend"));
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(trigger.getAttribute("aria-label")).toBe("Settings section: Editor");
+    expect(trigger.textContent?.trim()).toBe("Editor");
+
+    trigger.click();
+    flush();
+    const reopenedMenu = screen.getByRole("menu", {
+      name: "Settings sections",
+    });
+    const editorMenuItem = within(reopenedMenu).getByRole("menuitem", {
+      name: "Editor",
+    });
+    expect(editorMenuItem.getAttribute("aria-current")).toBe("location");
+    expect(editorMenuItem.className.split(" ")).toContain("border-primary");
+  });
+
+  it("uses instant scroll for mobile dropdown jumps under reduced motion, syncs at bottom boundary, and resets trigger on reopen", () => {
+    mockReducedMotion(true);
+    setMockIsOpen(true);
+    const { getByRole } = render(() => <SettingsModal />);
+
+    const {
+      editorSection,
+      executionSection,
+      focusSpy,
+      scrollContainer,
+      scrollToMock,
+      targetHeading: editorHeading,
+    } = setupScrollGeometry(getByRole, {
+      containerTop: 50,
+      editorTop: 300,
+      executionTop: 650,
+      headingName: "Editor",
+    });
+
+    const trigger = getByRole("button", {
+      name: "Settings section: Appearance",
+    });
+    trigger.click();
+    flush();
+
+    const menu = screen.getByRole("menu", { name: "Settings sections" });
+    within(menu).getByRole("menuitem", { name: "Editor" }).click();
+    flush();
+
+    expect(scrollToMock).toHaveBeenCalledWith({
+      behavior: "instant",
+      top: 250,
+    });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(editorHeading);
+    expect(trigger.getAttribute("aria-label")).toBe("Settings section: Editor");
+    expect(trigger.textContent?.trim()).toBe("Editor");
+
+    setScrollMetrics(scrollContainer, {
+      clientHeight: 400,
+      scrollHeight: 1000,
+      scrollTop: 598,
+    });
+    setRectTop(editorSection, -100);
+    setRectTop(executionSection, 260);
+    fireEvent.scroll(scrollContainer);
+    flush();
+
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Settings section: Execution"
+    );
+    expect(trigger.textContent?.trim()).toBe("Execution");
+
+    setMockIsOpen(false);
+    flush();
+    setMockIsOpen(true);
+    flush();
+
+    const reopenedTrigger = getByRole("button", {
+      name: "Settings section: Appearance",
+    });
+    expect(reopenedTrigger.textContent?.trim()).toBe("Appearance");
   });
 });
