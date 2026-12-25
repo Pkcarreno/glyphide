@@ -18,15 +18,18 @@ const IPV6_HEX_GROUP_REGEX = /^[0-9a-f]{1,4}$/u;
 
 const sharedTextEncoder = new TextEncoder();
 
+/** Header name and value tuple. @public */
 export type HeaderPair = [name: string, value: string];
 
+/** Policy toggles for outbound HTTP validation. @public */
 export interface FetchPolicyOptions {
   allowPrivateNetwork: boolean;
 }
 
 /**
- * Error thrown when a `fetch` request or response violates the default
- * network policy. Subclasses `TypeError` to match Fetch error semantics.
+ * Error thrown when an outbound HTTP request or response violates the network
+ * policy. Subclasses `TypeError` to match Fetch error semantics.
+ * @public
  */
 export class FetchPolicyError extends TypeError {
   constructor(detail: string, options?: ErrorOptions) {
@@ -216,9 +219,10 @@ function isBlockedHostname(normalizedHostname: string): boolean {
 }
 
 /**
- * Checks that a request URL obeys the QuickJS `fetch` network policy.
- * Always enforces `http:` / `https:` schemes and rejects embedded credentials,
+ * Checks that a request URL obeys the outbound HTTP network policy.
+ * Always enforces `http:` and `https:` schemes and rejects embedded credentials,
  * even when `allowPrivateNetwork` is `true`.
+ * @public
  */
 export function assertFetchUrlAllowed(
   rawUrl: string,
@@ -275,7 +279,8 @@ export function assertFetchUrlAllowed(
 }
 
 /**
- * Checks a final redirected `Response.url` when non-empty.
+ * Checks a final redirected response URL when non-empty.
+ * @public
  */
 export function assertFetchResponseUrlAllowed(
   responseUrl: string | undefined,
@@ -287,7 +292,8 @@ export function assertFetchResponseUrlAllowed(
 }
 
 /**
- * Removes sensitive credentials headers from outgoing `fetch` requests.
+ * Removes sensitive credential headers from outgoing HTTP requests.
+ * @public
  */
 export function sanitizeRequestHeaders(
   entries: readonly HeaderPair[]
@@ -297,14 +303,26 @@ export function sanitizeRequestHeaders(
   );
 }
 
+function isHeaderPairList(
+  headers: Headers | readonly HeaderPair[]
+): headers is readonly HeaderPair[] {
+  return Array.isArray(headers);
+}
+
 /**
- * Removes cookie-setting headers from exposed `fetch` responses.
+ * Removes cookie-setting headers from exposed HTTP responses.
+ * @public
  */
 export function sanitizeResponseHeaders(
-  headers: Headers | undefined
+  headers: Headers | readonly HeaderPair[] | undefined
 ): HeaderPair[] {
   if (!headers) {
     return [];
+  }
+  if (isHeaderPairList(headers)) {
+    return headers.filter(
+      ([name]) => !BLOCKED_RESPONSE_HEADERS.has(name.toLowerCase())
+    );
   }
   const sanitized: HeaderPair[] = [];
   const pushIfAllowed = (value: string, name: string) => {
@@ -322,13 +340,49 @@ export function sanitizeResponseHeaders(
   return sanitized;
 }
 
+function createResponseSizeLimitError(maxBytes: number): FetchPolicyError {
+  return new FetchPolicyError(
+    `response size exceeds maximum limit of ${maxBytes} bytes.`
+  );
+}
+
+/**
+ * Rejects a response body whose byte length exceeds `maxBytes`.
+ * @public
+ */
+export function assertByteLengthAllowed(
+  byteLength: number,
+  maxBytes: number
+): void {
+  if (byteLength > maxBytes) {
+    throw createResponseSizeLimitError(maxBytes);
+  }
+}
+
+/**
+ * Checks a raw `Content-Length` header value against `maxBytes`.
+ * Ignores missing or non-numeric values so body-length checks stay authoritative.
+ * @public
+ */
+export function assertContentLengthAllowed(
+  rawContentLength: string | null | undefined,
+  maxBytes: number
+): void {
+  if (typeof rawContentLength !== "string") {
+    return;
+  }
+  const trimmed = rawContentLength.trim();
+  if (!DIGITS_ONLY_REGEX.test(trimmed)) {
+    return;
+  }
+  assertByteLengthAllowed(Number(trimmed), maxBytes);
+}
+
 function abortWithSizeLimitError(
   controller: AbortController,
   maxBytes: number
 ): never {
-  const sizeError = new FetchPolicyError(
-    `response size exceeds maximum limit of ${maxBytes} bytes.`
-  );
+  const sizeError = createResponseSizeLimitError(maxBytes);
   controller.abort(sizeError);
   throw sizeError;
 }
@@ -354,6 +408,7 @@ function concatUint8Chunks(
 
 /**
  * Cancels a response stream when present and ignores post-abort cancel errors.
+ * @public
  */
 export function cancelStreamSafely(
   body: ReadableStream<Uint8Array> | null | undefined
@@ -362,24 +417,6 @@ export function cancelStreamSafely(
     body.cancel().catch(() => {
       /* ignore cancel errors after abort */
     });
-  }
-}
-
-function assertContentLengthAllowed(
-  response: Response,
-  maxBytes: number,
-  controller: AbortController
-): void {
-  const rawContentLength = response.headers?.get?.("content-length");
-  if (
-    typeof rawContentLength !== "string" ||
-    !DIGITS_ONLY_REGEX.test(rawContentLength.trim())
-  ) {
-    return;
-  }
-  if (Number(rawContentLength.trim()) > maxBytes) {
-    cancelStreamSafely(response.body);
-    abortWithSizeLimitError(controller, maxBytes);
   }
 }
 
@@ -449,13 +486,23 @@ async function readFallbackResponseBody(
 /**
  * Reads a response body while enforcing `maxBytes`. Checks `Content-Length`
  * first and aborts the stream and controller immediately on overflow.
+ * @public
  */
 export async function readBoundedResponseBody(
   response: Response,
   maxBytes: number,
   controller: AbortController
 ): Promise<Uint8Array> {
-  assertContentLengthAllowed(response, maxBytes, controller);
+  try {
+    assertContentLengthAllowed(
+      response.headers?.get?.("content-length"),
+      maxBytes
+    );
+  } catch (error) {
+    cancelStreamSafely(response.body);
+    controller.abort(error);
+    throw error;
+  }
   if (response.body && typeof response.body.getReader === "function") {
     return await readStreamChunks(response.body, maxBytes, controller);
   }

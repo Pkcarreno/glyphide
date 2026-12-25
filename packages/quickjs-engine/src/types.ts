@@ -9,14 +9,12 @@ export const MIN_MAX_TIMERS = 1;
 /** Maximum allowed value for `maxTimers`. @public */
 export const MAX_MAX_TIMERS = 10_000;
 
-/** Default byte limit for a `fetch` response body. @public */
-export const DEFAULT_MAX_FETCH_RESPONSE_BYTES = 4 * 1024 * 1024;
-
-/** Minimum allowed value for `maxFetchResponseBytes`. @public */
-export const MIN_MAX_FETCH_RESPONSE_BYTES = 1024;
-
-/** Maximum allowed value for `maxFetchResponseBytes`. @public */
-export const MAX_MAX_FETCH_RESPONSE_BYTES = 64 * 1024 * 1024;
+/** @public */
+export {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
+  MIN_MAX_FETCH_RESPONSE_BYTES,
+} from "@glyphide/network-policy/constants";
 
 export interface QuickJSEngineConfig {
   /**

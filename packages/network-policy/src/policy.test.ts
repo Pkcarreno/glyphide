@@ -1,14 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
+  MIN_MAX_FETCH_RESPONSE_BYTES,
+} from "./constants.ts";
+import {
+  assertByteLengthAllowed,
+  assertContentLengthAllowed,
   assertFetchResponseUrlAllowed,
   assertFetchUrlAllowed,
+  cancelStreamSafely,
   FetchPolicyError,
   readBoundedResponseBody,
   sanitizeRequestHeaders,
   sanitizeResponseHeaders,
-} from "./fetch-network-policy.ts";
+} from "./policy.ts";
 
-describe("fetch-network-policy", () => {
+describe("@glyphide/network-policy", () => {
+  describe("response byte-limit constants", () => {
+    it("exports the expected default, minimum, and maximum response byte limits", () => {
+      expect(DEFAULT_MAX_FETCH_RESPONSE_BYTES).toBe(4 * 1024 * 1024);
+      expect(MIN_MAX_FETCH_RESPONSE_BYTES).toBe(1024);
+      expect(MAX_MAX_FETCH_RESPONSE_BYTES).toBe(64 * 1024 * 1024);
+    });
+  });
+
   describe("assertFetchUrlAllowed", () => {
     it("allows public http and https URLs", () => {
       expect(
@@ -225,7 +241,7 @@ describe("fetch-network-policy", () => {
       ]);
     });
 
-    it("omits set-cookie and set-cookie2 from response headers", () => {
+    it("omits set-cookie and set-cookie2 from Headers instances and header pairs", () => {
       const headers = new Headers([
         ["Content-Type", "application/json"],
         ["Set-Cookie", "session=victim; HttpOnly"],
@@ -236,7 +252,72 @@ describe("fetch-network-policy", () => {
         ["content-type", "application/json"],
         ["x-custom", "kept"],
       ]);
+      expect(
+        sanitizeResponseHeaders([
+          ["Content-Type", "application/json"],
+          ["Set-Cookie", "session=victim; HttpOnly"],
+          ["SET-COOKIE2", "legacy=1"],
+          ["X-Custom", "kept"],
+        ])
+      ).toEqual([
+        ["Content-Type", "application/json"],
+        ["X-Custom", "kept"],
+      ]);
       expect(sanitizeResponseHeaders(undefined)).toEqual([]);
+    });
+  });
+
+  describe("assertByteLengthAllowed", () => {
+    it("allows byte lengths at or below maxBytes", () => {
+      expect(() => assertByteLengthAllowed(0, 1024)).not.toThrow();
+      expect(() => assertByteLengthAllowed(1024, 1024)).not.toThrow();
+    });
+
+    it("throws FetchPolicyError when byteLength exceeds maxBytes", () => {
+      expect(() => assertByteLengthAllowed(1025, 1024)).toThrow(
+        FetchPolicyError
+      );
+      expect(() => assertByteLengthAllowed(1025, 1024)).toThrow(
+        "Blocked by fetch network policy: response size exceeds maximum limit of 1024 bytes."
+      );
+    });
+  });
+
+  describe("assertContentLengthAllowed", () => {
+    it("ignores missing or non-numeric Content-Length values", () => {
+      expect(() => assertContentLengthAllowed(undefined, 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed(null, 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed("", 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed("invalid", 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed("-10", 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed("1024.5", 1024)).not.toThrow();
+    });
+
+    it("allows numeric Content-Length values at or below maxBytes and rejects larger ones", () => {
+      expect(() => assertContentLengthAllowed(" 1024 ", 1024)).not.toThrow();
+      expect(() => assertContentLengthAllowed("1025", 1024)).toThrow(
+        FetchPolicyError
+      );
+      expect(() => assertContentLengthAllowed(" 2048 ", 1024)).toThrow(
+        "Blocked by fetch network policy: response size exceeds maximum limit of 1024 bytes."
+      );
+    });
+  });
+
+  describe("cancelStreamSafely", () => {
+    it("cancels a stream and swallows rejection errors", () => {
+      let wasCanceled = false;
+      const body = {
+        cancel: () => {
+          wasCanceled = true;
+          return Promise.reject(new Error("already aborted"));
+        },
+      } as unknown as ReadableStream<Uint8Array>;
+
+      expect(() => cancelStreamSafely(body)).not.toThrow();
+      expect(wasCanceled).toBe(true);
+      expect(() => cancelStreamSafely(null)).not.toThrow();
+      expect(() => cancelStreamSafely(undefined)).not.toThrow();
     });
   });
 
@@ -262,6 +343,7 @@ describe("fetch-network-policy", () => {
       ).rejects.toThrow("response size exceeds maximum limit");
       expect(wasCanceled).toBe(true);
       expect(controller.signal.aborted).toBe(true);
+      expect(controller.signal.reason).toBeInstanceOf(FetchPolicyError);
     });
 
     it("streams chunks and aborts mid-stream when crossing maxBytes", async () => {
@@ -285,6 +367,7 @@ describe("fetch-network-policy", () => {
       expect(reads).toBe(2);
       expect(wasCanceled).toBe(true);
       expect(controller.signal.aborted).toBe(true);
+      expect(controller.signal.reason).toBeInstanceOf(FetchPolicyError);
     });
 
     it("returns concatenated bytes when within maxBytes", async () => {
