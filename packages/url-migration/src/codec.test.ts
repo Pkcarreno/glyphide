@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { decodePayload, encodePayload } from "./codec.ts";
+import {
+  decodePayload,
+  encodePayload,
+  MAX_DECOMPRESSED_BYTES,
+} from "./codec.ts";
 
 const URL_UNSAFE_CHARS = /[+/=]/u;
 const MULTI_BYTE_TOKENS = ["é", "日本語", "🚀"];
@@ -64,5 +68,25 @@ describe("codec", () => {
     const encoded = encodePayload(largePayload);
     expect(encoded).not.toMatch(URL_UNSAFE_CHARS);
     expect(decodePayload(encoded)).toBe(largePayload);
+  });
+
+  it("exports MAX_DECOMPRESSED_BYTES set to 512 KB", () => {
+    expect(MAX_DECOMPRESSED_BYTES).toBe(524_288);
+  });
+
+  it("returns null for a deflate bomb that expands past MAX_DECOMPRESSED_BYTES", () => {
+    const bombPayload = "a".repeat(2 * 1024 * 1024);
+    const encoded = encodePayload(bombPayload);
+
+    expect(encoded.length).toBeLessThan(10_000);
+    expect(decodePayload(encoded)).toBeNull();
+  });
+
+  it("allows payloads at the exact MAX_DECOMPRESSED_BYTES boundary and rejects one byte over", () => {
+    const atLimit = "x".repeat(MAX_DECOMPRESSED_BYTES);
+    const overLimit = "x".repeat(MAX_DECOMPRESSED_BYTES + 1);
+
+    expect(decodePayload(encodePayload(atLimit))).toBe(atLimit);
+    expect(decodePayload(encodePayload(overLimit))).toBeNull();
   });
 });
