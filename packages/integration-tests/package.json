@@ -7,7 +7,7 @@
   "scripts": {
     "clean": "rm -rf .turbo node_modules dist",
     "test": "vitest run",
-    "test:security": "vitest run --config vitest.security.config.ts",
+    "test:security": "vitest run --project security",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

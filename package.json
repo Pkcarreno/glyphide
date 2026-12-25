@@ -34,7 +34,7 @@
     "root:lint:fix": "ultracite fix",
     "test": "turbo run test",
     "test:e2e": "pnpm --filter @glyphide/editor run test:e2e",
-    "test:security": "turbo run test:security",
+    "test:security": "pnpm --filter @glyphide/integration-tests run test:security",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {

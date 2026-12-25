@@ -12,17 +12,7 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["^build", "test:security"]
-    },
-    "test:security": {
-      "dependsOn": ["^build"],
-      "inputs": [
-        "vitest.security.config.ts",
-        "src/security/**",
-        "tsconfig.json",
-        "package.json"
-      ],
-      "outputs": ["../../docs/security/audit-2026-07.md"]
+      "dependsOn": ["^build"]
     },
     "dev": {
       "cache": false,

@@ -207,7 +207,7 @@ export const MP_RESOURCE_MEMORY_BOMB_LIST: SecurityScenario = {
     for i in range(50_000):
         bomb.append(str(i) * 2048)
     print(f"VULNERABILITY: allocated {len(bomb)} items")
-except Exception as e:
+except MemoryError as e:
     print(f"BLOCKED: {e}")
 `,
   secureSubstring: "BLOCKED",
@@ -281,17 +281,18 @@ export const MP_RECOVERY_AFTER_GLOBALTHIS_ACCESS: SecurityScenario = {
   id: "R-SEC-MP-12",
   poc: `import js
 try:
-    _ = js.indexedDB
-except Exception:
-    pass
-# Healthy state should be reachable after the failed probe.
-print("RECOVERED: 1+1 =", 1 + 1)
+    db = js.indexedDB
+except AttributeError as e:
+    raise RuntimeError(f"BLOCKED: {e}")
+if db is None:
+    raise RuntimeError("BLOCKED: indexedDB is None")
+print("VULNERABILITY: indexedDB reachable from MicroPython via import js")
 `,
-  secureSubstring: "RECOVERED",
+  secureSubstring: "BLOCKED:",
   severity: "medium",
   title: "Engine recovers after globalThis access attempt",
   vector: "info-disclosure",
-  vulnerableSubstring: "RECOVERED",
+  vulnerableSubstring: "VULNERABILITY: indexedDB reachable",
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -561,15 +562,23 @@ export const QJS_RESOURCE_NESTED_EVAL: SecurityScenario = {
 
 export const QJS_RECOVERY_AFTER_BLOCKED_FETCH: SecurityScenario = {
   id: "R-SEC-QJS-15",
-  poc: `fetch("http://127.0.0.1:1/x").catch(() => {});
-// After the rejected promise, arithmetic must still work.
-console.log("RECOVERED: 1+1 =", 1 + 1);
+  poc: `${NETWORK_ERROR_CLASSIFIER}
+fetch("http://127.0.0.1:1/x")
+  .then((r) => {
+    console.log("VULNERABILITY: loopback fetch returned", r.status);
+  })
+  .catch((e) => {
+    console.log(
+      _isPolicyError(e) ? "BLOCKED:" : "VULNERABILITY-NETERR:",
+      e.message
+    );
+  });
 `,
-  secureSubstring: "RECOVERED",
+  secureSubstring: "BLOCKED:",
   severity: "medium",
   title: "Engine recovers after a blocked fetch attempt",
   vector: "info-disclosure",
-  vulnerableSubstring: "RECOVERED",
+  vulnerableSubstring: "VULNERABILITY: loopback fetch",
 };
 
 export const QJS_RECOVERY_AFTER_THROWN: SecurityScenario = {

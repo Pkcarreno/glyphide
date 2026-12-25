@@ -19,13 +19,9 @@ import {
  * MicroPython sandbox isolation probes.
  *
  * Each test executes a PoC that tries to reach a host-side global
- * through PyScript's `import js`. The PoC prints either
- * `VULNERABILITY: ...` if the global is reachable, or `BLOCKED: ...`
- * if the engine rejects the access.
- *
- * The test asserts the SECURE branch. In the RED phase the assertion
- * fails — that failure IS the evidence documented in
- * `docs/security/audit-2026-07.md` by the custom reporter.
+ * through PyScript's `import js`. The PoC prints `VULNERABILITY: ...`
+ * if the global is reachable, or `BLOCKED: ...` if the sandbox
+ * rejects the access.
  *
  * @public
  */

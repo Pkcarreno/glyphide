@@ -1,57 +1,50 @@
 # Security Tests
 
-Adversarial test suite for the Glyphide execution engines
-(`@glyphide/quickjs-engine`, `@glyphide/micropython-engine`,
-`@glyphide/orchestrator`).
+Adversarial test suite for the Glyphide execution engines (`@glyphide/quickjs-engine`, `@glyphide/micropython-engine`, and `@glyphide/orchestrator`).
 
-## What this is
+## Architecture
 
-These tests are written in **TDD RED** style. Each `it()` block:
-
-1. Executes a real PoC against a real engine adapter (no mocks).
-2. Asserts the **secure** behavior (`expect ... toContain('BLOCKED')`).
-3. **Fails today** because the underlying vulnerability is still
-   present. The failure is the evidence — the custom reporter
-   captures it into `docs/security/audit-2026-07.md`.
-
-After the hardening change is merged, the same test code flips
-to GREEN without any test edits.
+These tests run as the `security` Vitest project inside `packages/integration-tests/vitest.config.ts`.
+Each test executes a proof of concept (PoC) against a real engine adapter through `EngineOrchestrator` and `DirectTransport`.
+The suite fails closed on assertion failures, unexpected output, uncaught exceptions, or process aborts.
+Vitest prints results to stdout with the `default` reporter locally and adds `github-actions` when `CI` is set.
+Test runs write zero files to the repository.
 
 ## Running
 
-From the repository root:
+Run the full unified workspace suite (unit, integration, and security tests):
+
+```bash
+pnpm test
+```
+
+Run only the Vitest `security` project:
 
 ```bash
 pnpm test:security
 ```
 
-The script is wired into Turborepo and is **opt-in** — it does
-**not** run in the default `pnpm test` pipeline. Once every
-`R-SEC-*` scenario flips to GREEN, the task becomes part of the
-default pipeline.
-
-To run a single engine suite:
+Run a single engine directory:
 
 ```bash
 pnpm --filter @glyphide/integration-tests exec \
-  vitest run --config vitest.security.config.ts src/security/micropython
+  vitest run --project security src/security/micropython
 ```
 
-To run a single scenario by name pattern:
+Run a single scenario by name pattern:
 
 ```bash
 pnpm --filter @glyphide/integration-tests exec \
-  vitest run --config vitest.security.config.ts -t "R-SEC-QJS-06"
+  vitest run --project security -t "R-SEC-QJS-06"
 ```
 
 ## Layout
 
-```
+```text
 src/security/
 ├── helpers/
 │   ├── engine-factory.ts          # createSecurityContext()
-│   ├── security-test-utils.ts     # PoC constants + assertion helpers
-│   └── security-reporter.ts       # Vitest reporter → audit-2026-07.md
+│   └── security-test-utils.ts     # PoC constants and assertion helpers
 ├── micropython/
 │   ├── sandbox-isolation.security.spec.ts
 │   ├── network-security.security.spec.ts
@@ -69,42 +62,24 @@ src/security/
 
 ## Conventions
 
-- Each test name embeds a `R-SEC-XX-NN` token where `XX` is the
-  engine prefix (`MP`, `QJS`, `ORC`) and `NN` is the scenario
-  number. The reporter parses this token to look up metadata.
-- Each PoC is a self-contained string constant in
-  `helpers/security-test-utils.ts`. Do not inline PoCs in spec
-  files — keep them auditable in one place.
-- Network PoCs that need a target URL use the placeholder
-  `{{TARGET}}`. The spec file calls `injectTarget()` to substitute
-  the test server URL.
-- The `disposeAll()` helper is mandatory in `afterEach` so a
-  memory-bomb crash does not leak workers.
+- Each test name embeds a stable `R-SEC-XX-NN` identifier (`MP`, `QJS`, or `ORC`).
+- Each PoC lives as a self-contained string constant in `helpers/security-test-utils.ts`.
+- Network PoCs that need a target URL use the `{{TARGET}}` placeholder and substitute it with `injectTarget()`.
+- Every spec calls `disposeAll()` in `afterEach` so failed runs do not leak Transports or WASM contexts.
 
-## Safety mechanisms
+## Isolation Settings
 
-- `testTimeout: 10_000` — hard per-test cap. A worker that hangs
-  is killed by the orchestrator.
-- `pool: "forks"`, `maxWorkers: 1`, `fileParallelism: false` —
-  sequential execution. WASM init + memory bombs would OOM
-  the test runner if parallelized.
-- The `createSecurityContext()` factory sets a 10 MB memory
-  ceiling and a 5 s timeout by default. Override per-test
-  via the second argument.
+- `environment: "node"` with `pool: "forks"`, `maxWorkers: 1`, `fileParallelism: false`, and `sequence: { concurrent: false }`.
+- `testTimeout: 20_000`, `hookTimeout: 20_000`, `teardownTimeout: 5000`, and `passWithNoTests: false`.
+- `createSecurityContext()` sets a 10 MB memory limit and a 5 s timeout by default.
 
-## Adding a new scenario
+## Adding a Scenario
 
-1. Add a `SecurityScenario` constant in
-   `helpers/security-test-utils.ts` with a unique `R-SEC-*-NN`
-   id, a PoC that prints `VULNERABILITY: ...` or `BLOCKED: ...`,
-   and the matching `secureSubstring` / `vulnerableSubstring`.
-2. Add the same id to the reporter's `SCENARIOS` table in
-   `helpers/security-reporter.ts` (with title / engine / severity /
-   vector).
-3. Add a test in the appropriate `*.security.spec.ts` file.
-4. Add the invariant to `docs/security/checklist.md`.
+1. Add a `SecurityScenario` constant in `helpers/security-test-utils.ts` with a unique `R-SEC-*-NN` identifier.
+2. Add the test in the matching `*.security.spec.ts` file and assert fail-closed rejection.
+3. Update the security invariants matrix in `docs/security/threat-model.md`.
 
-## See also
+## See Also
 
-- `docs/security/audit-2026-07.md` — generated vulnerability audit
-- `docs/security/checklist.md` — invariants the engines must keep
+- `docs/security/threat-model.md` — static trust boundaries, security invariants, and verification tiers
+- `docs/adr/0004-engine-security-boundaries-and-network-policy.md` — architecture decisions for engine security boundaries
