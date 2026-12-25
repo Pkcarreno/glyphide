@@ -352,7 +352,7 @@ function MobileRunOrStopButton(_props: VoidProps) {
     <Show
       fallback={
         <Button
-          class="border-outline bg-primary text-on-primary hover:bg-primary/90 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold"
+          class="bg-primary text-on-primary hover:bg-primary/90 min-h-11 flex-1 rounded-lg px-3 text-xs font-semibold"
           onClick={handleRunClick}
           type="button"
           variant="primary"
@@ -433,7 +433,7 @@ function MobileContextualAction(_props: VoidProps) {
       <Show when={shouldShowReload()}>
         <Button
           aria-label="Reload app"
-          class="border-outline bg-primary text-on-primary hover:bg-primary/90 min-h-11 min-w-11 shrink-0 rounded-lg border"
+          class="bg-primary text-on-primary hover:bg-primary/90 min-h-11 min-w-11 shrink-0 rounded-lg"
           disabled={isUpdating()}
           onClick={handleReloadClick}
           size="icon"
@@ -471,7 +471,7 @@ function MobileOverflowMenu(_props: VoidProps) {
         </Show>
       </Dropdown.Trigger>
       <Dropdown.Portal>
-        <Dropdown.Content class="border-outline bg-surface min-w-48 origin-bottom-right rounded-xl border p-1 shadow-none ring-0">
+        <Dropdown.Content class="min-w-48 origin-bottom-right">
           <Dropdown.Group>
             <Dropdown.Item
               class={MOBILE_MENU_ITEM_CLASS}
@@ -636,7 +636,7 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
         ]}
         {...rest}
       >
-        <div class="border-outline bg-surface pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl border p-1">
+        <div class="bg-surface ring-on-surface/10 pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl p-1 ring-1">
           <MobilePaneToggler outputIndicator={outputIndicator()} />
           <MobilePrimaryAction />
           <MobileContextualAction />

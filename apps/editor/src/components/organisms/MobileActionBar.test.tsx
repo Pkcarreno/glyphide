@@ -416,8 +416,10 @@ describe("MobileActionBar", () => {
     expect(navClasses).not.toContain("inset-x-3");
     expect(navClasses).toContain("z-30");
     expect(capsuleClasses).toContain("bg-surface");
-    expect(capsuleClasses).toContain("border");
-    expect(capsuleClasses).toContain("border-outline");
+    expect(capsuleClasses).toContain("ring-1");
+    expect(capsuleClasses).toContain("ring-on-surface/10");
+    expect(capsuleClasses).not.toContain("border");
+    expect(capsuleClasses).not.toContain("border-outline");
     expect(capsuleClasses).toContain("relative");
     expect(capsuleClasses).toContain("z-10");
     expect(capsuleClasses).toContain("rounded-xl");
@@ -550,8 +552,11 @@ describe("MobileActionBar", () => {
     // 1. Default ready state -> Acid Lime Run button.
     const { getByRole, queryByRole } = renderMobileBar();
     const runButton = getByRole("button", { name: "Run" });
-    expect(runButton.className).toContain("bg-primary");
-    expect(runButton.className).toContain("text-on-primary");
+    const runButtonClasses = runButton.className.split(" ");
+    expect(runButtonClasses).toContain("bg-primary");
+    expect(runButtonClasses).toContain("text-on-primary");
+    expect(runButtonClasses).toContain("border-outline-variant");
+    expect(runButtonClasses).not.toContain("border-outline");
 
     // 2. Running state -> Stop overrides Run.
     setMockIsRunning(true);
@@ -715,6 +720,9 @@ describe("MobileActionBar", () => {
     // In Code with output and PWA update available -> Reload displays.
     appendOutputAndFlush("log", "line");
     const reloadInCode = getByRole("button", { name: "Reload app" });
+    const reloadInCodeClasses = reloadInCode.className.split(" ");
+    expect(reloadInCodeClasses).toContain("border-outline-variant");
+    expect(reloadInCodeClasses).not.toContain("border-outline");
     expect(queryByRole("button", { name: "Clear output" })).toBeNull();
     fireEvent.click(reloadInCode);
     expect(applyUpdateMock).toHaveBeenCalledOnce();
@@ -783,13 +791,11 @@ describe("MobileActionBar", () => {
 
     const menu = screen.getByRole("menu");
     const menuClasses = menu.className.split(" ");
-    expect(menuClasses).toContain("rounded-xl");
-    expect(menuClasses).toContain("shadow-none");
-    expect(
-      menuClasses.some(
-        (cls) => cls.startsWith("shadow-") && cls !== "shadow-none"
-      )
-    ).toBe(false);
+    expect(menuClasses).toContain("ring-1");
+    expect(menuClasses).toContain("ring-on-surface/10");
+    expect(menuClasses).not.toContain("border-outline");
+    expect(menuClasses).not.toContain("ring-0");
+    expect(menuClasses).not.toContain("shadow-none");
 
     const items = within(menu).getAllByRole("menuitem");
     for (const item of items) {
@@ -849,9 +855,11 @@ describe("MobileActionBar", () => {
 
     expect(nav.children.length).toBe(2);
     expect(stripClasses).toContain("bg-surface-variant");
-    expect(stripClasses).toContain("border");
-    expect(stripClasses).toContain("border-t-0");
-    expect(stripClasses).toContain("border-outline-variant");
+    expect(stripClasses).toContain("ring-1");
+    expect(stripClasses).toContain("ring-on-surface/10");
+    expect(stripClasses).not.toContain("border");
+    expect(stripClasses).not.toContain("border-outline");
+    expect(stripClasses).not.toContain("border-outline-variant");
     expect(stripClasses).toContain("rounded-b-xl");
     expect(stripClasses).toContain("w-11/12");
     expect(stripClasses).toContain("max-w-104");
