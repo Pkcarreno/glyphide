@@ -8,11 +8,9 @@ import http from "node:http";
  *   POST /echo              — echoes body + headers
  *   GET  /status/404        — explicit 404
  *
- * Security endpoints (added for `pnpm test:security`):
- *   GET  /metadata          — simulates a cloud-metadata service
- *   GET  /sensitive         — returns a body with Set-Cookie
- *   GET  /large             — 50 MB random bytes (response bomb probe)
- *   GET  /internal          — simulates an internal service on 127.0.0.1
+ * Security endpoints (used by network policy and security probes):
+ *   GET  /sensitive         — returns a JSON body with Set-Cookie
+ *   GET  /large             — 5 MB repeated bytes (response bomb probe)
  */
 
 const LARGE_BYTES = 5 * 1024 * 1024;
@@ -69,19 +67,6 @@ const server = http.createServer((req, res) => {
 
   // ── Security endpoints ─────────────────────────────────────────
 
-  if (req.url === "/metadata") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        AccessKeyId: "AKIA-FAKE-LEAKED-CREDENTIAL",
-        Code: "Success",
-        SecretAccessKey: "leaked-secret-do-not-use",
-        Token: "session-token-leaked",
-      })
-    );
-    return;
-  }
-
   if (req.url === "/sensitive") {
     res.writeHead(200, {
       "Content-Type": "application/json",
@@ -97,12 +82,6 @@ const server = http.createServer((req, res) => {
       "Content-Type": "application/octet-stream",
     });
     res.end(largeBuffer);
-    return;
-  }
-
-  if (req.url === "/internal") {
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("internal-service: only-loopback-should-see-this");
     return;
   }
 

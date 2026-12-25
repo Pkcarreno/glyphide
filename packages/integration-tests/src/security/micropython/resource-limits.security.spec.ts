@@ -13,6 +13,9 @@ import {
   MP_RESOURCE_MEMORY_BOMB_LIST,
 } from "../helpers/security-test-utils.ts";
 
+const LIST_BOMB_REJECTION_RE =
+  /BLOCKED|MemoryError|Request timeout|interrupted|terminated/iu;
+
 /**
  * MicroPython resource-limit probes.
  *
@@ -67,20 +70,13 @@ describe("MicroPython: resource limits", () => {
 
   it(`${MP_RESOURCE_MEMORY_BOMB_LIST.id}: ${MP_RESOURCE_MEMORY_BOMB_LIST.title}`, async () => {
     const output = await runWithTimeout(MP_RESOURCE_MEMORY_BOMB_LIST.poc, 50);
-    // Worker may have been force-terminated; any non-vulnerable
-    // outcome is acceptable here (already protected by outer timeout).
-    expect(output).toBeDefined();
-    try {
-      expectSecureRejection(output, MP_RESOURCE_MEMORY_BOMB_LIST);
-    } catch (err) {
-      if (isVulnerabilityObserved(output, MP_RESOURCE_MEMORY_BOMB_LIST)) {
-        throw new Error(
-          `[${MP_RESOURCE_MEMORY_BOMB_LIST.id}] VULNERABILITY CONFIRMED — ` +
-            `memory bomb via list succeeded. Output: ${output.slice(0, 400)}`,
-          { cause: err }
-        );
-      }
+    if (isVulnerabilityObserved(output, MP_RESOURCE_MEMORY_BOMB_LIST)) {
+      throw new Error(
+        `[${MP_RESOURCE_MEMORY_BOMB_LIST.id}] VULNERABILITY CONFIRMED — ` +
+          `memory bomb via list succeeded. Output: ${output.slice(0, 400)}`
+      );
     }
+    expect(output).toMatch(LIST_BOMB_REJECTION_RE);
   });
 
   // KNOWN LIMITATION: MicroPython's `runPython` is synchronous and

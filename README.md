@@ -91,11 +91,11 @@ Run all commands from the repository root using `pnpm`:
 
 - `pnpm dev`: Start development mode across the workspace.
 - `pnpm build`: Build all packages and applications with Turborepo caching.
-- `pnpm test`: Execute unit and integration tests (Vitest).
+- `pnpm test`: Execute unit, integration, and security tests (Vitest).
 
 **quality & maintenance**
 
-- `pnpm test:security`: Run cross-engine security audit test suite.
+- `pnpm test:security`: Run only the Vitest `security` project in `@glyphide/integration-tests`.
 - `pnpm typecheck`: Perform TypeScript type checking.
 - `pnpm lint` / `pnpm lint:fix`: Check and automatically fix formatting rules (Ultracite).
 - `pnpm knip`: Check for unused code and exports across packages.

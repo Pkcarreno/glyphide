@@ -21,8 +21,7 @@
       "!!**/pnpm-lock.yaml",
       "!!**/.atl",
       "!!**/.agents",
-      "!!**/CHANGELOG.md",
-      "!!docs/security/audit-2026-07.md"
+      "!!**/CHANGELOG.md"
     ]
   },
   "overrides": [
