@@ -177,7 +177,7 @@ describe("SettingsModal", () => {
     expect(queryAllByRole("tabpanel", { hidden: true })).toHaveLength(0);
   });
 
-  it("renders Appearance, Editor, and Execution sections continuously with unique IDs, focusable uppercase headings, icons, and flat dividers", () => {
+  it("renders Appearance, Editor, and Execution sections continuously with unique IDs, focusable uppercase headings, and flat dividers", () => {
     setMockIsOpen(true);
     const { getByRole } = render(() => <SettingsModal />);
 
@@ -203,7 +203,7 @@ describe("SettingsModal", () => {
       });
       expect(heading.getAttribute("tabindex")).toBe("-1");
       expect(heading.className.split(" ")).toContain("uppercase");
-      expect(heading.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(heading.querySelector("svg")).toBeNull();
 
       const rowList = section.querySelector(".divide-y");
       expect(rowList).not.toBeNull();
@@ -318,7 +318,7 @@ describe("SettingsModal", () => {
     }
   });
 
-  it("renders a desktop navigation rail with icons, active location marker, and per-section modified dots", () => {
+  it("renders a desktop navigation rail without category icons or modified dots while preserving inline reset", () => {
     setMockIsOpen(true);
     const { getByRole } = render(() => <SettingsModal />);
 
@@ -336,7 +336,7 @@ describe("SettingsModal", () => {
     });
 
     for (const button of [appearanceButton, editorButton, executionButton]) {
-      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(button.querySelector("svg")).toBeNull();
       expect(button.getAttribute("data-modified")).toBeNull();
     }
 
@@ -349,16 +349,15 @@ describe("SettingsModal", () => {
     wordWrapSwitch.click();
     flush();
 
-    expect(appearanceButton.getAttribute("data-modified")).toBeNull();
-    expect(editorButton.getAttribute("data-modified")).toBe("true");
-    expect(editorButton.querySelector("span.bg-primary")).not.toBeNull();
-    expect(executionButton.getAttribute("data-modified")).toBeNull();
+    for (const button of [appearanceButton, editorButton, executionButton]) {
+      expect(button.getAttribute("data-modified")).toBeNull();
+      expect(button.querySelector("span.bg-primary")).toBeNull();
+    }
 
     getByRole("button", { name: "Reset Word Wrap to default" }).click();
     flush();
 
-    expect(editorButton.getAttribute("data-modified")).toBeNull();
-    expect(editorButton.querySelector("span.bg-primary")).toBeNull();
+    expect(mockSettingsModel.settings.isWordWrapEnabled).toBe(false);
   });
 
   it("synchronizes active nav item on scroll and activates Execution at the bottom boundary", () => {

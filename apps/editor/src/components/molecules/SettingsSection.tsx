@@ -1,13 +1,10 @@
 import type { ParentProps, Ref } from "solid-js";
 import { createUniqueId } from "solid-js";
 import { cn } from "../../helpers/cn.ts";
-import type { IconProps } from "../atoms/Icon.tsx";
-import { Icon } from "../atoms/Icon.tsx";
 
 interface SettingsSectionProps {
   class?: string;
   headingRef?: Ref<HTMLHeadingElement>;
-  icon: IconProps["icon"];
   id: string;
   sectionRef?: Ref<HTMLElement>;
   title: string;
@@ -27,13 +24,12 @@ function SettingsSection(props: ParentProps<SettingsSectionProps>) {
       ref={[props.sectionRef]}
     >
       <h3
-        class="border-outline-variant/60 text-on-surface-variant focus-visible:ring-ring/50 focus-visible:text-on-surface mb-1 flex items-center gap-2 rounded-sm border-b pb-2.5 text-xs font-semibold tracking-widest uppercase outline-none focus-visible:ring-2"
+        class="border-outline-variant/60 text-on-surface-variant focus-visible:ring-ring/50 focus-visible:text-on-surface mb-1 rounded-sm border-b pb-2.5 text-xs font-semibold tracking-widest uppercase outline-none focus-visible:ring-2"
         id={headingId}
         ref={[props.headingRef]}
         tabindex={-1}
       >
-        <Icon class="text-on-surface-variant/80" icon={props.icon} size={14} />
-        <span>{props.title}</span>
+        {props.title}
       </h3>
       <div class="divide-outline-variant/50 flex w-full flex-col divide-y">
         {props.children}

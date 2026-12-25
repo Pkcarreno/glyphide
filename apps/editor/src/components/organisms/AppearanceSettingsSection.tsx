@@ -1,4 +1,3 @@
-import Palette from "lucide-solid/icons/palette";
 import type { Ref, VoidProps } from "solid-js";
 import { createUniqueId } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
@@ -28,7 +27,6 @@ function AppearanceSettingsSection(
   return (
     <SettingsSection
       headingRef={props.headingRef}
-      icon={Palette}
       id={props.id}
       sectionRef={props.sectionRef}
       title="Appearance"

@@ -1,4 +1,3 @@
-import Play from "lucide-solid/icons/play";
 import type { Ref, VoidProps } from "solid-js";
 import { createUniqueId } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
@@ -28,7 +27,6 @@ function ExecutionSettingsSection(
   return (
     <SettingsSection
       headingRef={props.headingRef}
-      icon={Play}
       id={props.id}
       sectionRef={props.sectionRef}
       title="Execution"

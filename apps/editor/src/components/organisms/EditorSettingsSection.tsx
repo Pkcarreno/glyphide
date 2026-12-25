@@ -1,4 +1,3 @@
-import Code from "lucide-solid/icons/code";
 import type { Ref, VoidProps } from "solid-js";
 import { createUniqueId } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
@@ -27,7 +26,6 @@ function EditorSettingsSection(props: VoidProps<EditorSettingsSectionProps>) {
   return (
     <SettingsSection
       headingRef={props.headingRef}
-      icon={Code}
       id={props.id}
       sectionRef={props.sectionRef}
       title="Editor"

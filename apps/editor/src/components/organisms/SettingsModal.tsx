@@ -1,6 +1,3 @@
-import Code from "lucide-solid/icons/code";
-import Palette from "lucide-solid/icons/palette";
-import Play from "lucide-solid/icons/play";
 import X from "lucide-solid/icons/x";
 import type { VoidProps } from "solid-js";
 import {
@@ -10,12 +7,8 @@ import {
   omit,
   onCleanup,
   onSettled,
-  Show,
 } from "solid-js";
-import { useEditor } from "../../core/context.tsx";
-import type { EditorSettings } from "../../core/models/settings.ts";
 import { cn } from "../../helpers/cn.ts";
-import type { IconProps } from "../atoms/Icon.tsx";
 import { Icon } from "../atoms/Icon.tsx";
 import { OverlayDialog } from "../molecules/OverlayDialog.tsx";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection.tsx";
@@ -25,36 +18,14 @@ import { ExecutionSettingsSection } from "./ExecutionSettingsSection.tsx";
 type SettingsSectionId = "appearance" | "editor" | "execution";
 
 interface SettingsSectionItem {
-  readonly icon: IconProps["icon"];
   readonly id: SettingsSectionId;
   readonly label: string;
-  readonly settingKeys: readonly (keyof EditorSettings)[];
 }
 
 const SETTINGS_SECTIONS: readonly SettingsSectionItem[] = [
-  {
-    icon: Palette,
-    id: "appearance",
-    label: "Appearance",
-    settingKeys: ["theme", "uiFontSize"],
-  },
-  {
-    icon: Code,
-    id: "editor",
-    label: "Editor",
-    settingKeys: [
-      "bufferFontSize",
-      "bufferLineHeight",
-      "isWordWrapEnabled",
-      "isDefaultCodeEnabled",
-    ],
-  },
-  {
-    icon: Play,
-    id: "execution",
-    label: "Execution",
-    settingKeys: ["isAutoRunEnabled", "autoRunDelay", "isClearOnRunEnabled"],
-  },
+  { id: "appearance", label: "Appearance" },
+  { id: "editor", label: "Editor" },
+  { id: "execution", label: "Execution" },
 ];
 
 const BOTTOM_BOUNDARY_THRESHOLD_PX = 2;
@@ -76,7 +47,6 @@ interface SettingsModalBodyProps {
 }
 
 function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
-  const core = useEditor();
   const idPrefix = createUniqueId();
   const [activeSectionId, setActiveSectionId] =
     createSignal<SettingsSectionId>("appearance");
@@ -231,41 +201,21 @@ function SettingsModalBody(props: VoidProps<SettingsModalBodyProps>) {
           <For each={SETTINGS_SECTIONS}>
             {(section) => {
               const isActive = () => activeSectionId() === section.id;
-              const isModified = () =>
-                section.settingKeys.some((key) =>
-                  core.settings.isModified(key)
-                );
 
               return (
                 <button
                   aria-current={isActive() ? "location" : undefined}
                   class={cn(
-                    "focus-visible:border-ring focus-visible:ring-ring/50 relative flex w-full cursor-pointer items-center gap-2.5 rounded-sm border-l-2 px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-3",
+                    "focus-visible:border-ring focus-visible:ring-ring/50 relative flex w-full cursor-pointer items-center rounded-sm border-l-2 px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-3",
                     isActive()
                       ? "border-primary bg-surface-variant/80 text-on-surface font-medium"
                       : "text-on-surface-variant hover:bg-surface-variant/40 hover:text-on-surface border-transparent"
                   )}
                   data-active={isActive() ? "true" : undefined}
-                  data-modified={isModified() ? "true" : undefined}
                   onClick={() => handleSectionSelect(section.id)}
                   type="button"
                 >
-                  <Icon
-                    class={cn(
-                      isActive()
-                        ? "text-on-surface dark:text-primary"
-                        : "text-on-surface-variant"
-                    )}
-                    icon={section.icon}
-                    size={15}
-                  />
                   <span class="truncate">{section.label}</span>
-                  <Show when={isModified()}>
-                    <span
-                      aria-hidden="true"
-                      class="bg-primary ring-outline/20 ml-auto size-1.5 shrink-0 rounded-full ring-1"
-                    />
-                  </Show>
                 </button>
               );
             }}
