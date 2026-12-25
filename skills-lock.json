@@ -1,102 +1,110 @@
 {
-  "version": 2,
   "skills": {
     "accessibility": {
-      "source": "addyosmani/web-quality-skills",
-      "sourceType": "github",
+      "computedHash": "c668809f5df57feb87cc06f1bc37fb340d1d92e26bacb6edbeab9258d22e76a5",
       "skillPath": "skills/accessibility/SKILL.md",
-      "computedHash": "c668809f5df57feb87cc06f1bc37fb340d1d92e26bacb6edbeab9258d22e76a5"
+      "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
     },
     "asd-ste100": {
-      "source": "woosal1337/blog",
-      "sourceType": "github",
+      "computedHash": "f37e4a114e769e78c6498895ebd13d6cb20cfa6ae14888fa65beb628a1271889",
       "skillPath": "videos/ep01-the-cure-for-ai-slop/asd-ste100/SKILL.md",
-      "computedHash": "f37e4a114e769e78c6498895ebd13d6cb20cfa6ae14888fa65beb628a1271889"
+      "source": "woosal1337/blog",
+      "sourceType": "github"
     },
     "atomic-design-fundamentals": {
-      "source": "thebushidocollective/han",
-      "sourceType": "github",
+      "computedHash": "d58c3a26d6038c0979bcf000eb1b87f095a4d8bb2e391d1ddc48cd11f636ee99",
       "skillPath": "plugins/patterns/atomic-design/skills/atomic-design-fundamentals/SKILL.md",
-      "computedHash": "d58c3a26d6038c0979bcf000eb1b87f095a4d8bb2e391d1ddc48cd11f636ee99"
+      "source": "thebushidocollective/han",
+      "sourceType": "github"
+    },
+    "devtool-ui": {
+      "commit": "394dbc9161731ec89e067c4a888de5993abeaf67",
+      "computedHash": "8f5fa1508e5d914f4c2773cd2c32ec6dcb63cf45abac3075fee55cc64bafa420",
+      "skillPath": "skills/devtool-ui/SKILL.md",
+      "source": "Pkcarreno/skills",
+      "sourceType": "github"
+    },
+    "emil-design-eng": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "04a0079d8c7ffa2223872da7ec4422608ceefa5e07b714355ed9b7000c028b3d",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
     },
     "frontend-design": {
-      "source": "vercel-labs/agent-eval",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "packages/playground/.agents/skills/frontend-design/SKILL.md",
-      "computedHash": ""
+      "source": "vercel-labs/agent-eval",
+      "sourceType": "github"
     },
     "knip": {
-      "source": "brianlovin/agent-config",
-      "sourceType": "github",
+      "computedHash": "851f6628f19f2b89c27df882f5da8d79b53c1196c2ab53ccca98f3092420dd43",
       "skillPath": "skills/knip/SKILL.md",
-      "computedHash": "851f6628f19f2b89c27df882f5da8d79b53c1196c2ab53ccca98f3092420dd43"
-    },
-    "make-interfaces-feel-better": {
-      "source": "jakubkrehel/make-interfaces-feel-better",
-      "sourceType": "github",
-      "skillPath": "skills/make-interfaces-feel-better/SKILL.md",
-      "computedHash": "076aa566b86b44e1691a4167ea88a85d6853c5f2eb00c39cc719ce5fa21d0731"
+      "source": "brianlovin/agent-config",
+      "sourceType": "github"
     },
     "semantic-code-naming": {
-      "source": "Pkcarreno/skills",
-      "sourceType": "github",
+      "computedHash": "d9891317502571cadaecf8b7eee3a5bafbe78e632359b3f28c8f14fb8b081068",
       "skillPath": "skills/semantic-code-naming/SKILL.md",
-      "computedHash": "d9891317502571cadaecf8b7eee3a5bafbe78e632359b3f28c8f14fb8b081068"
+      "source": "Pkcarreno/skills",
+      "sourceType": "github"
     },
     "seo": {
-      "source": "addyosmani/web-quality-skills",
-      "sourceType": "github",
+      "computedHash": "fa30e94756c5c40663f4527e8220a985393abbe3a6256e43d02589948027467e",
       "skillPath": "skills/seo/SKILL.md",
-      "computedHash": "fa30e94756c5c40663f4527e8220a985393abbe3a6256e43d02589948027467e"
+      "source": "addyosmani/web-quality-skills",
+      "sourceType": "github"
     },
     "solid-composition-patterns": {
-      "source": "Pkcarreno/skills",
       "commit": "94ca538559e312a8d3f7268221f858051d898938",
-      "sourceType": "github",
+      "computedHash": "b3f2fd432e8586e9440c61099dbba6084786026fbe8f6f2f7c830144ccc02f01",
       "skillPath": "skills/solid-composition-patterns/SKILL.md",
-      "computedHash": "b3f2fd432e8586e9440c61099dbba6084786026fbe8f6f2f7c830144ccc02f01"
+      "source": "Pkcarreno/skills",
+      "sourceType": "github"
     },
     "tailwind-css-patterns": {
-      "source": "giuseppe-trisciuoglio/developer-kit",
-      "sourceType": "github",
+      "computedHash": "9f84955f461d236a7ec7adf52934ce8389406f2d28e63b7e25bd2d134d5e50d2",
       "skillPath": "plugins/developer-kit-typescript/skills/tailwind-css-patterns/SKILL.md",
-      "computedHash": "9f84955f461d236a7ec7adf52934ce8389406f2d28e63b7e25bd2d134d5e50d2"
+      "source": "giuseppe-trisciuoglio/developer-kit",
+      "sourceType": "github"
     },
     "tsdown": {
-      "source": "rolldown/tsdown",
-      "sourceType": "github",
+      "computedHash": "19ad235ec6d03ebbea74fb7115167b4f7f04e6b5bad13995127a4da517916018",
       "skillPath": "skills/tsdown/SKILL.md",
-      "computedHash": "19ad235ec6d03ebbea74fb7115167b4f7f04e6b5bad13995127a4da517916018"
+      "source": "rolldown/tsdown",
+      "sourceType": "github"
     },
     "turborepo": {
-      "source": "vercel/turborepo",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/turborepo/SKILL.md",
-      "computedHash": ""
+      "source": "vercel/turborepo",
+      "sourceType": "github"
     },
     "typescript-advanced-types": {
-      "source": "wshobson/agents",
-      "sourceType": "github",
+      "computedHash": "34c5b3863fde1fc85981ac583ecaf0140471b374d0b7002ac5bc0bea2cf38b24",
       "skillPath": "plugins/javascript-typescript/skills/typescript-advanced-types/SKILL.md",
-      "computedHash": "34c5b3863fde1fc85981ac583ecaf0140471b374d0b7002ac5bc0bea2cf38b24"
+      "source": "wshobson/agents",
+      "sourceType": "github"
     },
     "ultracite": {
-      "source": "haydenbleasel/ultracite",
-      "sourceType": "github",
+      "computedHash": "b103ecd199966f5d7bcc0f80194699f2f38b2e4ae8e7aad41e311410541a42ec",
       "skillPath": "skills/ultracite/SKILL.md",
-      "computedHash": "b103ecd199966f5d7bcc0f80194699f2f38b2e4ae8e7aad41e311410541a42ec"
+      "source": "haydenbleasel/ultracite",
+      "sourceType": "github"
     },
     "vite": {
-      "source": "antfu/skills",
-      "sourceType": "github",
+      "computedHash": "0817ddc0c50988b36d34c258f62e74b89d8117a02b61978a0ddc5782155b01e0",
       "skillPath": "skills/vite/SKILL.md",
-      "computedHash": "0817ddc0c50988b36d34c258f62e74b89d8117a02b61978a0ddc5782155b01e0"
+      "source": "antfu/skills",
+      "sourceType": "github"
     },
     "vitest": {
-      "source": "antfu/skills",
-      "sourceType": "github",
+      "computedHash": "fbe54c4c65d1e97c2fedc5c46381efc90d301a9d05b92690e2f577bfb907ab0c",
       "skillPath": "skills/vitest/SKILL.md",
-      "computedHash": "fbe54c4c65d1e97c2fedc5c46381efc90d301a9d05b92690e2f577bfb907ab0c"
+      "source": "antfu/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
