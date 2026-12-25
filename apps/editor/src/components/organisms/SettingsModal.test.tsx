@@ -640,6 +640,10 @@ describe("SettingsModal", () => {
 
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const menu = screen.getByRole("menu", { name: "Settings sections" });
+    const menuClasses = menu.className.split(" ");
+    expect(menuClasses).toContain("ring-1");
+    expect(menuClasses).toContain("ring-on-surface/10");
+    expect(menuClasses).not.toContain("border-outline");
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       "Appearance",

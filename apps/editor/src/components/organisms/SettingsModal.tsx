@@ -78,7 +78,7 @@ function MobileSectionIndexDropdown(
       <Dropdown.Portal>
         <Dropdown.Content
           aria-label="Settings sections"
-          class="border-outline bg-surface z-60 min-w-44 origin-top-right rounded-xl border p-1 shadow-none ring-0"
+          class="z-60 min-w-44 origin-top-right"
         >
           <For each={SETTINGS_SECTIONS}>
             {(section) => {
