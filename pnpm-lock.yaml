@@ -374,6 +374,18 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@25.9.5)(happy-dom@20.14.6)(jsdom@30.1.1)(vite@8.4.4(@types/node@25.9.5)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
 
+  packages/network-policy:
+    devDependencies:
+      tsdown:
+        specifier: ^0.23.11
+        version: 0.23.11(typescript@7.1.2)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(jsdom@30.1.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+
   packages/orchestrator:
     dependencies:
       '@glyphide/rpc-protocol':
@@ -392,6 +404,9 @@ importers:
 
   packages/quickjs-engine:
     dependencies:
+      '@glyphide/network-policy':
+        specifier: workspace:*
+        version: link:../network-policy
       '@glyphide/rpc-protocol':
         specifier: workspace:*
         version: link:../rpc-protocol

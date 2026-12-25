@@ -6,6 +6,7 @@
 - `packages/orchestrator`: Main-thread runner controller, worker lifecycles, and RPC broker.
 - `packages/quickjs-engine`: WebAssembly QuickJS execution engine for JavaScript.
 - `packages/micropython-engine`: WebAssembly MicroPython execution engine for Python.
+- `packages/network-policy`: Shared outbound HTTP network policy for execution engines.
 - `packages/rpc-protocol`: Pure JSON-RPC 2.0 protocol contracts (engine-agnostic).
 - `packages/mock-engine`: Headless in-memory test engine for protocol validation.
 - `packages/url-migration`: State serialization, compression, and URL migration utilities.

@@ -1,0 +1,35 @@
+{
+  "name": "@glyphide/network-policy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared outbound HTTP network policy for Glyphide execution engines.",
+  "license": "MIT",
+  "author": "Pedro Carreño (34664891+Pkcarreno@users.noreply.github.com)",
+  "type": "module",
+  "exports": {
+    "./constants": {
+      "types": "./dist/constants.d.mts",
+      "default": "./dist/constants.mjs"
+    },
+    "./policy": {
+      "types": "./dist/policy.d.mts",
+      "default": "./dist/policy.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "clean": "rm -rf .turbo node_modules dist",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "tsdown": "^0.23.11",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

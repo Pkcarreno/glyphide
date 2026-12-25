@@ -34,6 +34,7 @@
       "dependsOn": [
         "@glyphide/micropython-engine#build",
         "@glyphide/mock-engine#build",
+        "@glyphide/network-policy#build",
         "@glyphide/orchestrator#build",
         "@glyphide/quickjs-engine#build",
         "@glyphide/rpc-protocol#build",
@@ -45,6 +46,7 @@
       "dependsOn": [
         "@glyphide/micropython-engine#build",
         "@glyphide/mock-engine#build",
+        "@glyphide/network-policy#build",
         "@glyphide/orchestrator#build",
         "@glyphide/quickjs-engine#build",
         "@glyphide/rpc-protocol#build",

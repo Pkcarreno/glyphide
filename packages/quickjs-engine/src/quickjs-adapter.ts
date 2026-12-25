@@ -1,4 +1,19 @@
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
+  MIN_MAX_FETCH_RESPONSE_BYTES,
+} from "@glyphide/network-policy/constants";
+import type { HeaderPair } from "@glyphide/network-policy/policy";
+import {
+  assertFetchResponseUrlAllowed,
+  assertFetchUrlAllowed,
+  cancelStreamSafely,
+  FetchPolicyError,
+  readBoundedResponseBody,
+  sanitizeRequestHeaders,
+  sanitizeResponseHeaders,
+} from "@glyphide/network-policy/policy";
+import {
   DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
   EngineMethod,
   MAX_OUTPUT_MEMORY_BYTES,
@@ -28,24 +43,11 @@ import type {
 } from "quickjs-emscripten-core";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { consoleAstSource } from "./console-ast-builder.ts";
-import type { HeaderPair } from "./fetch-network-policy.ts";
-import {
-  assertFetchResponseUrlAllowed,
-  assertFetchUrlAllowed,
-  cancelStreamSafely,
-  FetchPolicyError,
-  readBoundedResponseBody,
-  sanitizeRequestHeaders,
-  sanitizeResponseHeaders,
-} from "./fetch-network-policy.ts";
 import type { QuickJSEngineConfig } from "./types.ts";
 import {
-  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
   DEFAULT_MAX_TIMERS,
   defaultCapabilities,
-  MAX_MAX_FETCH_RESPONSE_BYTES,
   MAX_MAX_TIMERS,
-  MIN_MAX_FETCH_RESPONSE_BYTES,
   MIN_MAX_TIMERS,
 } from "./types.ts";
 import {
