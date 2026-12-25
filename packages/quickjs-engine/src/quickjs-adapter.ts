@@ -152,8 +152,9 @@ function buildFetchPayloadHandle(
   ctx: QuickJSContext,
   outcome: Extract<FetchSettlementOutcome, { ok: true }>
 ): QuickJSHandle {
-  const payloadHandle = ctx.newObject();
-  const headersArrayHandle = ctx.newArray();
+  // Null-prototype handle avoids guest Object.prototype setters or getters.
+  const payloadHandle = ctx.newObject(ctx.null);
+  const headersJsonHandle = ctx.newString(JSON.stringify(outcome.headers));
   const statusHandle = ctx.newNumber(outcome.status);
   const statusTextHandle = ctx.newString(outcome.statusText);
   const urlHandle = ctx.newString(outcome.url);
@@ -169,23 +170,7 @@ function buildFetchPayloadHandle(
       outcome.redirected ? ctx.true : ctx.false
     );
     ctx.setProp(payloadHandle, "type", typeHandle);
-
-    for (let index = 0; index < outcome.headers.length; index += 1) {
-      const [name, value] = outcome.headers[index];
-      const pairHandle = ctx.newArray();
-      const nameHandle = ctx.newString(name);
-      const valueHandle = ctx.newString(value);
-      try {
-        ctx.setProp(pairHandle, 0, nameHandle);
-        ctx.setProp(pairHandle, 1, valueHandle);
-        ctx.setProp(headersArrayHandle, index, pairHandle);
-      } finally {
-        nameHandle.dispose();
-        valueHandle.dispose();
-        pairHandle.dispose();
-      }
-    }
-    ctx.setProp(payloadHandle, "headers", headersArrayHandle);
+    ctx.setProp(payloadHandle, "headersJson", headersJsonHandle);
 
     if (outcome.bodyBytes.byteLength > 0) {
       const bodyHandle = ctx.newArrayBuffer(
@@ -203,7 +188,7 @@ function buildFetchPayloadHandle(
     payloadHandle.dispose();
     throw error;
   } finally {
-    headersArrayHandle.dispose();
+    headersJsonHandle.dispose();
     statusHandle.dispose();
     statusTextHandle.dispose();
     urlHandle.dispose();
@@ -881,7 +866,6 @@ export class QuickJSEngineAdapter {
     this.#nextTimerId = 1;
     this.#currentTimerNestingLevel = 0;
     this.#context = this.#runtime.newContext();
-    this.#injectSecurityPrelude();
     this.#injectConsole();
     this.#injectWebApis();
   }
@@ -1235,47 +1219,6 @@ export class QuickJSEngineAdapter {
     if (state.type === "rejected") {
       state.error.dispose();
     }
-  }
-
-  #injectSecurityPrelude(): void {
-    if (!this.#context) {
-      return;
-    }
-
-    const ctx = this.#context;
-
-    // 1. Freeze critical Object.prototype properties and prevent extensions
-    const prelude = `
-      (function() {
-        var props = [
-          'constructor', '__proto__', 'toString', 'valueOf',
-          'hasOwnProperty', '__defineGetter__', '__defineSetter__',
-          '__lookupGetter__', '__lookupSetter__'
-        ];
-        for (var i = 0; i < props.length; i++) {
-          var prop = props[i];
-          try {
-            Object.defineProperty(Object.prototype, prop, {
-              configurable: false,
-              writable: false,
-              value: Object.prototype[prop]
-            });
-          } catch (e) {}
-        }
-        Object.preventExtensions(Object.prototype);
-      })();
-    `;
-    const result = ctx.evalCode(prelude);
-    if (result.error) {
-      result.error.dispose();
-    } else {
-      result.value.dispose();
-    }
-
-    // 2. Shadow Function and eval via host API — guest-side
-    //    defineProperty fails on non-configurable QuickJS built-ins
-    ctx.setProp(ctx.global, "Function", ctx.undefined);
-    ctx.setProp(ctx.global, "eval", ctx.undefined);
   }
 
   #injectConsole(): void {
@@ -1712,7 +1655,7 @@ export class QuickJSEngineAdapter {
       return;
     }
     const ctx = this.#context;
-    const errorHandle = ctx.newObject();
+    const errorHandle = ctx.newObject(ctx.null);
     const kindHandle = ctx.newString(outcome.errorKind);
     const messageHandle = ctx.newString(outcome.message);
     try {

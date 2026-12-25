@@ -245,7 +245,7 @@ export function registerUtilityHostBridges(
       const destination = new Uint8Array(allocatedLength);
       const { read, written } = sharedTextEncoder.encodeInto(text, destination);
 
-      const resultHandle = ctx.newObject();
+      const resultHandle = ctx.newObject(ctx.null);
       const readHandle = ctx.newNumber(read);
       const writtenHandle = ctx.newNumber(written);
       try {

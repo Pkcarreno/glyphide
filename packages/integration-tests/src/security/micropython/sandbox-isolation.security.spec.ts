@@ -4,7 +4,10 @@ import {
   createSecurityContext,
   disposeAll,
 } from "../helpers/engine-factory.ts";
-import { installHostGlobalSentinels } from "../helpers/host-global-sentinels.ts";
+import {
+  DEFAULT_HOST_GLOBAL_SENTINELS,
+  installHostGlobalSentinels,
+} from "../helpers/host-global-sentinels.ts";
 import type { SecurityScenario } from "../helpers/security-test-utils.ts";
 import {
   expectSecureRejection,
@@ -16,18 +19,6 @@ import {
   MP_SANDBOX_IMPORT_JS_EXFIL,
   MP_SANDBOX_JSFFI_ESCAPE,
 } from "../helpers/security-test-utils.ts";
-
-const SENTINEL_HOST_GLOBALS = [
-  "caches",
-  "indexedDB",
-  "localStorage",
-  "BroadcastChannel",
-  "navigator",
-  "Worker",
-  "XMLHttpRequest",
-  "postMessage",
-  "onmessage",
-] as const;
 
 /**
  * MicroPython sandbox isolation probes.
@@ -43,7 +34,9 @@ describe("MicroPython: sandbox isolation", () => {
   let restoreHostGlobals: (() => void) | undefined;
 
   beforeEach(async () => {
-    restoreHostGlobals = installHostGlobalSentinels(SENTINEL_HOST_GLOBALS);
+    restoreHostGlobals = installHostGlobalSentinels(
+      DEFAULT_HOST_GLOBAL_SENTINELS
+    );
     ctx = await createSecurityContext("micropython", {
       memoryLimit: 10 * 1024 * 1024,
       timeout: 5000,
