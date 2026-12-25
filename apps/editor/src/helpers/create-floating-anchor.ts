@@ -79,9 +79,11 @@ export function createFloatingAnchor(
       let isCancelled = false;
 
       const updatePosition = () => {
+        // Both Dropdown and Popover render with CSS position: fixed, so coordinates must exclude window.scrollY.
         computePosition(trigger, floating, {
           middleware: [floatingOffset(offset), flip(), shift({ padding: 8 })],
           placement,
+          strategy: "fixed",
         })
           .then(({ x, y }) => {
             if (isCancelled) {
