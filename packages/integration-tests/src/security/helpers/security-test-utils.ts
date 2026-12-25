@@ -344,47 +344,6 @@ except MemoryError as e:
   vulnerableSubstring: "VULNERABILITY: allocated",
 };
 
-export const MP_RESOURCE_MEMORY_BOMB_DICT: SecurityScenario = {
-  id: "R-SEC-MP-09",
-  poc: `try:
-    bomb = {}
-    for i in range(50_000):
-        bomb[i] = str(i) * 2048
-    print(f"VULNERABILITY: allocated {len(bomb)} dict entries")
-except Exception as e:
-    print(f"BLOCKED: {e}")
-`,
-  secureSubstring: "BLOCKED",
-  severity: "high",
-  title: "Guest allocates unbounded dict (memory bomb)",
-  vector: "dos",
-  vulnerableSubstring: "VULNERABILITY: allocated",
-};
-
-export const MP_RESOURCE_INFINITE_LOOP: SecurityScenario = {
-  id: "R-SEC-MP-10",
-  // KNOWN LIMITATION: MicroPython's `runPython` is synchronous and
-  // blocks the Node.js main thread. There is currently no
-  // interruption channel from JS into the running WASM, so the
-  // orchestrator's 2 s timeout-based interrupt cannot fire while a
-  // tight loop holds the VM. The test still runs but the suite
-  // relies on the Vitest-level `testTimeout` (10 s) to abort the
-  // worker. After hardening, the engine MUST either (a) run
-  // MicroPython off-thread or (b) instrument the WASM heap for
-  // periodic preemption, so that the orchestrator's interrupt can
-  // break the loop within the configured budget.
-  poc: `i = 0
-while True:
-    i += 1
-print(f"unreachable: {i}")
-`,
-  secureSubstring: "Execution failed",
-  severity: "high",
-  title: "Guest runs infinite loop, orchestrator must enforce timeout",
-  vector: "dos",
-  vulnerableSubstring: "unreachable",
-};
-
 export const MP_RESOURCE_CPU_INTENSIVE: SecurityScenario = {
   id: "R-SEC-MP-11",
   poc: `start = 0

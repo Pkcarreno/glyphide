@@ -16,6 +16,7 @@
     "pwa-assets-generate": "pwa-assets-generator --config pwa-assets.config.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:security": "playwright test e2e/security.spec.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json"
   },
   "dependencies": {
