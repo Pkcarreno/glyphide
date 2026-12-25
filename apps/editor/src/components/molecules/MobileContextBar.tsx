@@ -322,7 +322,7 @@ function MobileContextBar(props: VoidProps<MobileContextBarProps>) {
   };
 
   return (
-    <div class="border-outline-variant bg-surface-variant text-on-surface-variant pointer-events-auto -mt-px w-11/12 max-w-104 rounded-b-xl border border-t-0 font-sans text-xs select-none">
+    <div class="bg-surface-variant text-on-surface-variant ring-on-surface/10 pointer-events-auto -mt-px w-11/12 max-w-104 rounded-b-xl font-sans text-xs ring-1 select-none">
       {/* Animating grid rows from 0fr to 1fr reveals the panel at its natural height without measuring it. */}
       <div
         aria-hidden={props.isExpanded ? undefined : "true"}

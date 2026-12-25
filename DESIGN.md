@@ -138,7 +138,7 @@ Bit-Perfect Noir is a **Flat/Tonal** system.
 
 - **Depth:** No shadows are used. Hierarchy is established purely through background color shifts (Surface Container tiers) and 1px borders.
 - **Active States:** Elevation is conveyed by "lighting up" a border or background with the Primary color (#bef263) rather than lifting the element physically.
-- **Floating Docks (Mobile):** Detached bottom control bars stay flat with no drop shadows. Separation from scrolling code uses tonal fill (`surface` for actions, `surface-variant` or `background` for context). Borders stay crisp at 1px (`outline` / `outline-variant`) with sharp 8px (`rounded-lg`) corners. Docks respect `bottom`, `left`, and `right` browser safe-area insets. Scrolling panes bleed behind the bottom safe area with explicit bottom scroll clearance.
+- **Floating Docks (Mobile):** Detached bottom control bars stay flat with no drop shadows. Separation from scrolling code uses tonal fill (`surface` for actions, `surface-variant` or `background` for context). Borders stay crisp at 1px (`ring-1` with `on-surface/10`) with sharp 8px (`rounded-lg`) corners. Docks respect `bottom`, `left`, and `right` browser safe-area insets. Scrolling panes bleed behind the bottom safe area with explicit bottom scroll clearance.
 - **Modals:** Use a heavy backdrop blur (2px) and a solid 60% black overlay to isolate focus from the high-density background.
 
 ## Shapes
