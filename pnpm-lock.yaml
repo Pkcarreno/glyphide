@@ -332,6 +332,9 @@ importers:
 
   packages/micropython-engine:
     dependencies:
+      '@glyphide/network-policy':
+        specifier: workspace:*
+        version: link:../network-policy
       '@glyphide/rpc-protocol':
         specifier: workspace:*
         version: link:../rpc-protocol

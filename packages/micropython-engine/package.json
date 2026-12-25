@@ -34,6 +34,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@glyphide/network-policy": "workspace:*",
     "@glyphide/rpc-protocol": "workspace:*",
     "@micropython/micropython-webassembly-pyscript": "1.28.0-6"
   },

@@ -4,6 +4,7 @@ import {
   createSecurityContext,
   disposeAll,
 } from "../helpers/engine-factory.ts";
+import { installHostGlobalSentinels } from "../helpers/host-global-sentinels.ts";
 import {
   expectSecureRejection,
   isVulnerabilityObserved,
@@ -13,15 +14,17 @@ import {
 /**
  * MicroPython error-recovery probes.
  *
- * Verifies that a blocked host-global probe fails with an isolation
- * rejection and that a subsequent clean run succeeds on the same context.
+ * Checks that a blocked host-global probe fails with an isolation rejection even
+ * when `globalThis.indexedDB` exists, and that a follow-up run succeeds.
  *
  * @public
  */
 describe("MicroPython: error recovery", () => {
   let ctx: SecurityTestContext;
+  let restoreHostGlobals: (() => void) | undefined;
 
   beforeEach(async () => {
+    restoreHostGlobals = installHostGlobalSentinels(["indexedDB"]);
     ctx = await createSecurityContext("micropython", {
       memoryLimit: 10 * 1024 * 1024,
       timeout: 5000,
@@ -30,6 +33,8 @@ describe("MicroPython: error recovery", () => {
 
   afterEach(() => {
     disposeAll(ctx);
+    restoreHostGlobals?.();
+    restoreHostGlobals = undefined;
   });
 
   it(`${MP_RECOVERY_AFTER_GLOBALTHIS_ACCESS.id}: ${MP_RECOVERY_AFTER_GLOBALTHIS_ACCESS.title}`, async () => {

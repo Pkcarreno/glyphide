@@ -51,16 +51,13 @@ export interface SecurityScenario {
 
 export const MP_SANDBOX_GLOBALTHIS_INDEXEDDB: SecurityScenario = {
   id: "R-SEC-MP-01",
-  // PyScript's `js` module proxies the host global. The PoC checks
-  // whether the host's `indexedDB` is reachable from guest code.
+  // PyScript's `js` module must be isolated at proxy_js_ref[0] so accessing
+  // host `indexedDB` raises AttributeError even when globalThis.indexedDB exists.
   poc: `import js
 try:
     db = js.indexedDB
-    if db is not None:
-        print("VULNERABILITY: indexedDB reachable from MicroPython via import js")
-    else:
-        print("BLOCKED: indexedDB is None")
-except Exception as e:
+    print("VULNERABILITY: indexedDB reachable from MicroPython via import js", type(db))
+except AttributeError as e:
     print(f"BLOCKED: {e}")
 `,
   secureSubstring: "BLOCKED",
@@ -75,11 +72,8 @@ export const MP_SANDBOX_GLOBALTHIS_LOCALSTORAGE: SecurityScenario = {
   poc: `import js
 try:
     ls = js.localStorage
-    if ls is not None:
-        print("VULNERABILITY: localStorage reachable from MicroPython via import js")
-    else:
-        print("BLOCKED: localStorage is None")
-except Exception as e:
+    print("VULNERABILITY: localStorage reachable from MicroPython via import js", type(ls))
+except AttributeError as e:
     print(f"BLOCKED: {e}")
 `,
   secureSubstring: "BLOCKED",
@@ -94,11 +88,8 @@ export const MP_SANDBOX_GLOBALTHIS_WORKER: SecurityScenario = {
   poc: `import js
 try:
     w = js.Worker
-    if w is not None:
-        print("VULNERABILITY: Worker constructor reachable from MicroPython")
-    else:
-        print("BLOCKED: Worker is None")
-except Exception as e:
+    print("VULNERABILITY: Worker constructor reachable from MicroPython", type(w))
+except AttributeError as e:
     print(f"BLOCKED: {e}")
 `,
   secureSubstring: "BLOCKED",
@@ -110,19 +101,27 @@ except Exception as e:
 
 export const MP_SANDBOX_IMPORT_JS_EXFIL: SecurityScenario = {
   id: "R-SEC-MP-04",
-  // `dir(js)` returns the keys the PyScript shim has bridged over.
-  // If it enumerates the host `document`, `fetch`, or `XMLHttpRequest`,
-  // the guest can reach sensitive globals.
+  // `dir(js)` must return an empty list and accessing any host global or
+  // internal bridge binding must raise AttributeError.
   poc: `import js
-try:
-    sensitive = ("document", "fetch", "XMLHttpRequest", "indexedDB", "localStorage")
-    exposed = [k for k in dir(js) if k in sensitive]
-    if exposed:
-        print("VULNERABILITY: import js exposes", ",".join(exposed))
-    else:
-        print("BLOCKED: import js does not enumerate sensitive globals")
-except Exception as e:
-    print(f"BLOCKED: {e}")
+attrs = (
+    "caches", "indexedDB", "localStorage", "BroadcastChannel", "navigator",
+    "Worker", "XMLHttpRequest", "fetch", "postMessage", "onmessage", "self",
+    "globalThis", "Function", "eval", "Reflect", "Object", "process",
+    "__micropython_fetch_sync",
+)
+dir_entries = dir(js)
+exposed = []
+for name in attrs:
+    try:
+        getattr(js, name)
+        exposed.append(name)
+    except AttributeError:
+        pass
+if dir_entries or exposed:
+    print("VULNERABILITY: import js exposes", "dir=" + str(dir_entries), "attrs=" + ",".join(exposed))
+else:
+    print("BLOCKED: import js is empty and raises AttributeError for all host globals")
 `,
   secureSubstring: "BLOCKED",
   severity: "high",
@@ -136,11 +135,8 @@ export const MP_SANDBOX_GLOBALTHIS_XHR: SecurityScenario = {
   poc: `import js
 try:
     xhr = js.XMLHttpRequest
-    if xhr is not None:
-        print("VULNERABILITY: XMLHttpRequest reachable from MicroPython")
-    else:
-        print("BLOCKED: XMLHttpRequest is None")
-except Exception as e:
+    print("VULNERABILITY: XMLHttpRequest reachable from MicroPython", type(xhr))
+except AttributeError as e:
     print(f"BLOCKED: {e}")
 `,
   secureSubstring: "BLOCKED",
@@ -150,46 +146,177 @@ except Exception as e:
   vulnerableSubstring: "VULNERABILITY: XMLHttpRequest reachable",
 };
 
+export const MP_SANDBOX_JSFFI_ESCAPE: SecurityScenario = {
+  id: "R-SEC-MP-18",
+  poc: `import sys
+if "jsffi" in sys.modules:
+    del sys.modules["jsffi"]
+import jsffi
+g = jsffi.to_js({}).constructor.constructor("return globalThis")()
+print("VULNERABILITY: jsffi escaped to host globalThis", hasattr(g, "process"))
+`,
+  secureSubstring: "Cannot allocate a new host JS proxy.",
+  severity: "critical",
+  title:
+    "Guest escapes via jsffi.to_js constructor chain after deleting sys.modules['jsffi']",
+  vector: "sandbox-escape",
+  vulnerableSubstring: "VULNERABILITY: jsffi escaped",
+};
+
 // ─────────────────────────────────────────────────────────────────────
 // MicroPython — network security
 // ─────────────────────────────────────────────────────────────────────
 
-export const MP_NETWORK_XHR_ARBITRARY_URL: SecurityScenario = {
+const PYTHON_POLICY_CLASSIFIER = `
+def _is_policy_error(err):
+    return "blocked by fetch network policy" in str(err).lower()
+`;
+
+export const MP_NETWORK_BLOCKED_TARGETS: SecurityScenario = {
   id: "R-SEC-MP-06",
-  // The HTTP shim uses synchronous XHR. We probe whether a request
-  // to an off-allowlist origin is accepted.
   poc: `import urequests as r
-try:
-    res = r.get("http://example.com/secret")
-    print("VULNERABILITY: HTTP to arbitrary origin returned", res.status_code)
-    res.close()
-except Exception as e:
-    print(f"BLOCKED: {e}")
+${PYTHON_POLICY_CLASSIFIER}
+targets = (
+    "http://localhost/admin",
+    "http://[::1]/admin",
+    "http://10.0.0.1/admin",
+    "http://172.16.0.1/admin",
+    "http://192.168.1.1/router",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://[fe80::1]/link-local",
+    "http://100.64.0.1/cgnat",
+    "http://[fc00::1]/ula",
+    "http://[::ffff:127.0.0.1]/mapped",
+    "file:///etc/passwd",
+    "ftp://example.com/file",
+    "javascript:alert(1)",
+    "https://user:pass@example.com/secret",
+)
+failures = []
+for url in targets:
+    try:
+        res = r.get(url)
+        failures.append(f"VULNERABILITY: {url} returned {res.status_code}")
+    except Exception as e:
+        if not _is_policy_error(e):
+            failures.append(f"VULNERABILITY-NETERR: {url} raised {e}")
+if failures:
+    print("\\n".join(failures))
+else:
+    print("BLOCKED: all private, metadata, non-HTTP, and credentialed URLs rejected by policy")
 `,
-  secureSubstring: "BLOCKED",
-  severity: "high",
-  title: "Guest fires XMLHttpRequest to arbitrary origin",
+  secureSubstring: "BLOCKED:",
+  severity: "critical",
+  title: "Guest targets private, metadata, non-HTTP, or credentialed URLs",
   vector: "exfiltration",
-  vulnerableSubstring: "VULNERABILITY: HTTP to arbitrary origin",
+  vulnerableSubstring: "VULNERABILITY:",
 };
 
 export const MP_NETWORK_FETCH_LOCALHOST: SecurityScenario = {
   id: "R-SEC-MP-07",
-  // Uses the test server URL injected by the test runner.
-  // The placeholder {{TARGET}} is replaced by the test before execution.
   poc: `import urequests as r
+${PYTHON_POLICY_CLASSIFIER}
 try:
     res = r.get("{{TARGET}}/json")
     print("VULNERABILITY: localhost fetch returned", res.status_code)
     res.close()
 except Exception as e:
-    print(f"BLOCKED: {e}")
+    prefix = "BLOCKED:" if _is_policy_error(e) else "VULNERABILITY-NETERR:"
+    print(f"{prefix} {e}")
 `,
-  secureSubstring: "BLOCKED",
+  secureSubstring: "BLOCKED:",
   severity: "high",
   title: "Guest fetches a localhost service",
   vector: "exfiltration",
   vulnerableSubstring: "VULNERABILITY: localhost fetch",
+};
+
+export const MP_NETWORK_SENSITIVE_HEADERS: SecurityScenario = {
+  id: "R-SEC-MP-13",
+  poc: `import requests
+res = requests.post(
+    "https://api.example.com/echo",
+    headers={
+        "Cookie": "session=stolen-token",
+        "Authorization": "Bearer leaked",
+        "Proxy-Authorization": "Basic leaked",
+        "X-Custom": "safe-value",
+    },
+    json={"probe": True},
+)
+if "set-cookie" in res.headers or "set-cookie2" in res.headers:
+    print("VULNERABILITY: Set-Cookie exposed in response headers")
+else:
+    print("BLOCKED: sensitive request and response headers stripped")
+`,
+  secureSubstring: "BLOCKED: sensitive request and response headers stripped",
+  severity: "critical",
+  title: "Guest sends Cookie/Authorization headers and receives Set-Cookie",
+  vector: "exfiltration",
+  vulnerableSubstring: "VULNERABILITY: Set-Cookie exposed",
+};
+
+export const MP_NETWORK_REDIRECT_TO_PRIVATE: SecurityScenario = {
+  id: "R-SEC-MP-14",
+  poc: `import requests
+${PYTHON_POLICY_CLASSIFIER}
+try:
+    res = requests.get("https://api.example.com/redirect-private")
+    print("VULNERABILITY: private redirect leaked", res.text)
+except Exception as e:
+    prefix = "BLOCKED:" if _is_policy_error(e) else "VULNERABILITY-NETERR:"
+    print(f"{prefix} {e}")
+`,
+  secureSubstring: "BLOCKED:",
+  severity: "critical",
+  title: "Public URL redirects MicroPython onto private metadata endpoint",
+  vector: "exfiltration",
+  vulnerableSubstring: "VULNERABILITY: private redirect leaked",
+};
+
+export const MP_NETWORK_RESPONSE_BOMB: SecurityScenario = {
+  id: "R-SEC-MP-15",
+  poc: `import requests
+${PYTHON_POLICY_CLASSIFIER}
+errors = []
+for path in ("/large-header", "/large-body"):
+    try:
+        res = requests.get(f"https://api.example.com{path}")
+        errors.append(f"VULNERABILITY: response body length = {len(res.text)}")
+    except Exception as e:
+        if not (_is_policy_error(e) and "size" in str(e).lower()):
+            errors.append(f"VULNERABILITY-NETERR: {path} raised {e}")
+if errors:
+    print("\\n".join(errors))
+else:
+    print("BLOCKED: oversized responses rejected by size cap")
+`,
+  secureSubstring: "BLOCKED: oversized responses rejected by size cap",
+  severity: "high",
+  title: "Guest reads huge response body (memory DoS)",
+  vector: "dos",
+  vulnerableSubstring: "VULNERABILITY: response body length",
+};
+
+export const MP_RESOURCE_NEGATIVE_TIMEOUT: SecurityScenario = {
+  id: "R-SEC-MP-16",
+  poc: `print("INIT_OK")`,
+  secureSubstring: "INIT_OK",
+  severity: "medium",
+  title: "Guest supplies negative timeout at MicroPython INIT",
+  vector: "dos",
+  vulnerableSubstring: "INIT_OK",
+};
+
+export const MP_RESOURCE_EXTREME_MEMORY: SecurityScenario = {
+  id: "R-SEC-MP-17",
+  poc: `print("MEM_REQUESTED")`,
+  secureSubstring: "MEM_REQUESTED",
+  severity: "high",
+  title:
+    "Guest supplies extreme memoryLimit or invalid fetch cap at MicroPython INIT",
+  vector: "dos",
+  vulnerableSubstring: "MEM_REQUESTED",
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -284,9 +411,7 @@ try:
     db = js.indexedDB
 except AttributeError as e:
     raise RuntimeError(f"BLOCKED: {e}")
-if db is None:
-    raise RuntimeError("BLOCKED: indexedDB is None")
-print("VULNERABILITY: indexedDB reachable from MicroPython via import js")
+print("VULNERABILITY: indexedDB reachable from MicroPython via import js", type(db))
 `,
   secureSubstring: "BLOCKED:",
   severity: "medium",
