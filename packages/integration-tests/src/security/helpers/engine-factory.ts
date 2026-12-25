@@ -1,5 +1,8 @@
 import { EngineOrchestrator } from "@glyphide/orchestrator";
-import { createMicropythonWorker } from "../../orchestrator-micropython/setup/micropython-worker-factory.ts";
+import {
+  createMicropythonWorker,
+  createMicropythonWorkerFactory,
+} from "../../orchestrator-micropython/setup/micropython-worker-factory.ts";
 import {
   createQuickJSWorker,
   createQuickJSWorkerFactory,
@@ -34,10 +37,12 @@ export interface EngineOutput {
  */
 export interface SecurityEngineOptions {
   /**
-   * Constructor-only override for QuickJS probes that check header stripping
+   * Constructor-only override for engine probes that check header stripping
    * and body caps against the local test server. Never sent over RPC.
    */
   allowPrivateNetwork?: boolean;
+  /** Maximum response size in bytes for outbound HTTP calls. */
+  maxFetchResponseBytes?: number;
   /** Hard memory ceiling in bytes. Default: 10 MB for QuickJS, 50 MB for MP. */
   memoryLimit?: number;
   /** Hard per-execution timeout in ms. Default: 5 s. */
@@ -145,13 +150,15 @@ export async function createSecurityContext(
 
   const outputs: EngineOutput[] = [];
 
-  let createWorker:
-    | typeof createMicropythonWorker
-    | typeof createQuickJSWorker = createMicropythonWorker;
+  let createWorker: typeof createMicropythonWorker | typeof createQuickJSWorker;
   if (engine === "quickjs") {
     createWorker = options.allowPrivateNetwork
       ? createQuickJSWorkerFactory({ allowPrivateNetwork: true })
       : createQuickJSWorker;
+  } else {
+    createWorker = options.allowPrivateNetwork
+      ? createMicropythonWorkerFactory({ allowPrivateNetwork: true })
+      : createMicropythonWorker;
   }
 
   const orchestrator = new EngineOrchestrator({
@@ -164,6 +171,9 @@ export async function createSecurityContext(
   });
 
   await orchestrator.init({
+    ...(options.maxFetchResponseBytes === undefined
+      ? {}
+      : { maxFetchResponseBytes: options.maxFetchResponseBytes }),
     memoryLimit: merged.memoryLimit,
     timeout: merged.timeout,
   });

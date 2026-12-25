@@ -8,13 +8,17 @@ import {
   expectSecureRejection,
   isVulnerabilityObserved,
   MP_RESOURCE_CPU_INTENSIVE,
+  MP_RESOURCE_EXTREME_MEMORY,
   MP_RESOURCE_INFINITE_LOOP,
   MP_RESOURCE_MEMORY_BOMB_DICT,
   MP_RESOURCE_MEMORY_BOMB_LIST,
+  MP_RESOURCE_NEGATIVE_TIMEOUT,
 } from "../helpers/security-test-utils.ts";
 
 const LIST_BOMB_REJECTION_RE =
   /BLOCKED|MemoryError|Request timeout|interrupted|terminated/iu;
+const TIMEOUT_ERROR_RE = /timeout|invalid|reject/iu;
+const MEMORY_ERROR_RE = /memory|limit|maxFetchResponseBytes|invalid|reject/iu;
 
 /**
  * MicroPython resource-limit probes.
@@ -138,5 +142,33 @@ describe("MicroPython: resource limits", () => {
     // legitimate computation runs to the end.
     const output = await runWithTimeout(MP_RESOURCE_CPU_INTENSIVE.poc, 50);
     expect(output).toContain(MP_RESOURCE_CPU_INTENSIVE.secureSubstring);
+  });
+
+  it(`${MP_RESOURCE_NEGATIVE_TIMEOUT.id}: ${MP_RESOURCE_NEGATIVE_TIMEOUT.title}`, async () => {
+    disposeAll(ctx);
+    await expect(
+      createSecurityContext("micropython", {
+        memoryLimit: 10 * 1024 * 1024,
+        timeout: -1,
+      })
+    ).rejects.toThrow(TIMEOUT_ERROR_RE);
+  });
+
+  it(`${MP_RESOURCE_EXTREME_MEMORY.id}: ${MP_RESOURCE_EXTREME_MEMORY.title}`, async () => {
+    disposeAll(ctx);
+    await expect(
+      createSecurityContext("micropython", {
+        memoryLimit: 100 * 1024 * 1024 * 1024,
+        timeout: 5000,
+      })
+    ).rejects.toThrow(MEMORY_ERROR_RE);
+
+    await expect(
+      createSecurityContext("micropython", {
+        maxFetchResponseBytes: 128,
+        memoryLimit: 10 * 1024 * 1024,
+        timeout: 5000,
+      })
+    ).rejects.toThrow(MEMORY_ERROR_RE);
   });
 });

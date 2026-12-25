@@ -10,7 +10,10 @@ import {
 } from "vitest";
 import type { TestServer } from "../shared/test-server.ts";
 import { createTestServer } from "../shared/test-server.ts";
-import { createMicropythonWorker } from "./setup/micropython-worker-factory.ts";
+import {
+  createMicropythonWorker,
+  createMicropythonWorkerFactory,
+} from "./setup/micropython-worker-factory.ts";
 
 describe("Orchestrator + Micropython Fetch Integration", () => {
   let server: TestServer;
@@ -32,7 +35,9 @@ describe("Orchestrator + Micropython Fetch Integration", () => {
   beforeEach(() => {
     outputs = [];
     orchestrator = new EngineOrchestrator({
-      createWorker: createMicropythonWorker,
+      createWorker: createMicropythonWorkerFactory({
+        allowPrivateNetwork: true,
+      }),
       events: {
         onOutput: (payload) =>
           outputs.push({
@@ -117,5 +122,76 @@ except Exception as e:
 
     const loggedValue = logOutputs[0].data as string;
     expect(loggedValue).toContain("404");
+  });
+
+  it("strips Set-Cookie response headers from /sensitive", async () => {
+    await orchestrator.init();
+    await orchestrator.run(`
+import json
+import requests
+
+res = requests.get("${server.url}/sensitive")
+print(json.dumps({
+    "hasSetCookie": "set-cookie" in res.headers,
+    "contentType": res.headers.get("content-type"),
+}))
+    `);
+
+    const logOutputs = outputs.filter((o) => o.type === "stdout");
+    expect(logOutputs.length).toBeGreaterThan(0);
+    expect(JSON.parse(String(logOutputs[0].data))).toEqual({
+      contentType: "application/json",
+      hasSetCookie: false,
+    });
+  });
+
+  it("rejects oversized responses from /large under the default 4 MB cap", async () => {
+    await orchestrator.init();
+    await orchestrator.run(`
+import requests
+
+try:
+    res = requests.get("${server.url}/large")
+    print(f"UNEXPECTED:{len(res.text)}")
+except Exception as e:
+    print(str(e))
+    `);
+
+    const logOutputs = outputs.filter((o) => o.type === "stdout");
+    expect(logOutputs.length).toBeGreaterThan(0);
+    expect(String(logOutputs[0].data)).toContain(
+      "Blocked by fetch network policy: response size exceeds maximum limit"
+    );
+  });
+
+  it("blocks local server on default factory even when allowPrivateNetwork is passed over RPC", async () => {
+    const defaultOutputs: Array<{ data: unknown; type: string }> = [];
+    const defaultOrchestrator = new EngineOrchestrator({
+      createWorker: createMicropythonWorker,
+      events: {
+        onOutput: (payload) =>
+          defaultOutputs.push({ data: payload.data, type: payload.type }),
+      },
+    });
+    try {
+      await defaultOrchestrator.init({ allowPrivateNetwork: true } as never);
+      await defaultOrchestrator.run(`
+import requests
+
+try:
+    requests.get("${server.url}/json")
+    print("unexpected-allow")
+except Exception as e:
+    print(str(e))
+      `);
+
+      const logOutputs = defaultOutputs.filter((o) => o.type === "stdout");
+      expect(logOutputs.length).toBeGreaterThan(0);
+      expect(String(logOutputs[0].data)).toContain(
+        "Blocked by fetch network policy"
+      );
+    } finally {
+      defaultOrchestrator.terminate();
+    }
   });
 });

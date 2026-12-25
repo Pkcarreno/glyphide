@@ -1,4 +1,9 @@
 import {
+  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+  MAX_MAX_FETCH_RESPONSE_BYTES,
+  MIN_MAX_FETCH_RESPONSE_BYTES,
+} from "@glyphide/network-policy/constants";
+import {
   DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
   EngineMethod,
   MAX_OUTPUT_MEMORY_BYTES,
@@ -17,17 +22,89 @@ import type {
 import type { MicroPythonInstance } from "@micropython/micropython-webassembly-pyscript/micropython.mjs";
 import { loadMicroPython } from "@micropython/micropython-webassembly-pyscript/micropython.mjs";
 import wasmUrl from "@micropython/micropython-webassembly-pyscript/micropython.wasm?url";
-import {
-  captureHostApis,
-  installHttpClient,
-  restoreHostApis,
-} from "./http-client.ts";
+import { installHttpClient } from "./http-client.ts";
+import { isolateJsBridge, isolateJsBridgeRoot } from "./js-bridge-isolation.ts";
 import type { MicropythonEngineConfig } from "./types.ts";
 import { defaultCapabilities } from "./types.ts";
 
 const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
 const BATCH_FLUSH_INTERVAL_MS = 16;
 const BATCH_CLOCK_CHECK_STRIDE = 32;
+const DEFAULT_MEMORY_LIMIT_BYTES = 50 * 1024 * 1024;
+const MAX_MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type ResolvedMicropythonConfig = Required<
+  Omit<MicropythonEngineConfig, "allowPrivateNetwork">
+>;
+
+function applyOptionalInitParam<K extends keyof ResolvedMicropythonConfig>(
+  target: ResolvedMicropythonConfig,
+  params: EngineInitParams,
+  key: K
+): void {
+  if (!Object.hasOwn(params, key)) {
+    return;
+  }
+  const value: unknown = Reflect.get(params, key);
+  if (value !== undefined) {
+    target[key] = value as ResolvedMicropythonConfig[K];
+  }
+}
+
+function validateResolvedConfig(config: ResolvedMicropythonConfig): void {
+  if (
+    typeof config.timeout !== "number" ||
+    !Number.isFinite(config.timeout) ||
+    config.timeout <= 0 ||
+    config.timeout > MAX_TIMEOUT_MS
+  ) {
+    throw new Error("Invalid timeout");
+  }
+
+  if (
+    typeof config.maxOutputMemory !== "number" ||
+    !Number.isFinite(config.maxOutputMemory) ||
+    config.maxOutputMemory <= 0 ||
+    config.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
+  ) {
+    throw new Error("Invalid maxOutputMemory");
+  }
+
+  if (
+    typeof config.maxFetchResponseBytes !== "number" ||
+    !Number.isInteger(config.maxFetchResponseBytes) ||
+    config.maxFetchResponseBytes < MIN_MAX_FETCH_RESPONSE_BYTES ||
+    config.maxFetchResponseBytes > MAX_MAX_FETCH_RESPONSE_BYTES
+  ) {
+    throw new Error("Invalid maxFetchResponseBytes");
+  }
+
+  if (
+    typeof config.memoryLimit !== "number" ||
+    !Number.isFinite(config.memoryLimit) ||
+    config.memoryLimit <= 0 ||
+    config.memoryLimit > MAX_MEMORY_LIMIT_BYTES
+  ) {
+    throw new Error("Invalid memory limit");
+  }
+}
+
+function resolveNextConfig(
+  baseConfig: ResolvedMicropythonConfig,
+  params?: EngineInitParams
+): ResolvedMicropythonConfig {
+  const nextConfig: ResolvedMicropythonConfig = { ...baseConfig };
+  if (params) {
+    applyOptionalInitParam(nextConfig, params, "timeout");
+    applyOptionalInitParam(nextConfig, params, "maxOutputMemory");
+    applyOptionalInitParam(nextConfig, params, "memoryLimit");
+    applyOptionalInitParam(nextConfig, params, "maxFetchResponseBytes");
+  }
+  validateResolvedConfig(nextConfig);
+  return nextConfig;
+}
 
 const resolvedWasmUrl =
   typeof process !== "undefined" &&
@@ -58,7 +135,8 @@ function getMonotonicTimeMs(): number {
  */
 export class MicropythonEngineAdapter {
   readonly id = defaultCapabilities.id;
-  #config: Required<MicropythonEngineConfig>;
+  readonly #allowPrivateNetwork: boolean;
+  #config: ResolvedMicropythonConfig;
   #mp: MicroPythonInstance | null = null;
   #sendResponse: ResponseSender;
   #onNotification: NotificationHandler;
@@ -68,11 +146,14 @@ export class MicropythonEngineAdapter {
   #emitsSinceClockCheck = 0;
 
   constructor(config: MicropythonEngineConfig = {}) {
+    this.#allowPrivateNetwork = config.allowPrivateNetwork === true;
     this.#config = {
+      maxFetchResponseBytes:
+        config.maxFetchResponseBytes ?? DEFAULT_MAX_FETCH_RESPONSE_BYTES,
       maxOutputMemory:
         config.maxOutputMemory ?? DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
-      memoryLimit: config.memoryLimit ?? 1024 * 1024 * 50,
-      timeout: config.timeout ?? 30_000,
+      memoryLimit: config.memoryLimit ?? DEFAULT_MEMORY_LIMIT_BYTES,
+      timeout: config.timeout ?? DEFAULT_TIMEOUT_MS,
     };
     this.#sendResponse = () => {
       throw new Error("Response sender not configured");
@@ -177,36 +258,18 @@ export class MicropythonEngineAdapter {
 
   async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
     try {
-      const nextConfig: Required<MicropythonEngineConfig> = { ...this.#config };
-      if (params) {
-        if (params.timeout !== undefined) {
-          nextConfig.timeout = params.timeout;
-        }
-        if (params.maxOutputMemory !== undefined) {
-          nextConfig.maxOutputMemory = params.maxOutputMemory;
-        }
-        if (params.memoryLimit !== undefined) {
-          nextConfig.memoryLimit = params.memoryLimit;
-        }
-      }
+      const nextConfig = resolveNextConfig(this.#config, params);
 
-      if (
-        typeof nextConfig.maxOutputMemory !== "number" ||
-        !Number.isFinite(nextConfig.maxOutputMemory) ||
-        nextConfig.maxOutputMemory <= 0 ||
-        nextConfig.maxOutputMemory > MAX_OUTPUT_MEMORY_BYTES
-      ) {
-        throw new Error("Invalid maxOutputMemory");
-      }
-
-      await this.#initializeEngine(nextConfig.memoryLimit);
+      await this.#initializeEngine(nextConfig);
       this.#config = nextConfig;
 
       this.#sendResponse({
         id,
         jsonrpc: "2.0",
         result: {
+          maxFetchResponseBytes: this.#config.maxFetchResponseBytes,
           maxOutputMemory: this.#config.maxOutputMemory,
+          memoryLimit: this.#config.memoryLimit,
           timeout: this.#config.timeout,
           ...defaultCapabilities,
         },
@@ -224,14 +287,12 @@ export class MicropythonEngineAdapter {
   }
 
   async #initializeEngine(
-    memoryLimit = this.#config.memoryLimit
+    config: ResolvedMicropythonConfig = this.#config
   ): Promise<void> {
     this.dispose();
-    restoreHostApis();
-    captureHostApis();
 
-    this.#mp = await loadMicroPython({
-      heapsize: memoryLimit > 0 ? memoryLimit : undefined,
+    const mp = await loadMicroPython({
+      heapsize: config.memoryLimit,
       stderr: (text: string) => {
         this.#outputBatchWriter.appendPlainText("stderr", text);
         this.#maybeFlushOutputBatch();
@@ -243,42 +304,23 @@ export class MicropythonEngineAdapter {
       url: resolvedWasmUrl,
     });
 
-    const sensitiveGlobals = [
-      "indexedDB",
-      "localStorage",
-      "Worker",
-      "SharedWorker",
-      "WebSocket",
-      "fetch",
-      "XMLHttpRequest",
-      "importScripts",
-      "document",
-    ];
-    for (const key of sensitiveGlobals) {
-      if (!(key in globalThis)) {
-        continue;
-      }
+    try {
+      installHttpClient(mp, {
+        allowPrivateNetwork: this.#allowPrivateNetwork,
+        maxFetchResponseBytes: config.maxFetchResponseBytes,
+        timeoutMs: config.timeout,
+      });
+      isolateJsBridge(mp);
+      this.#mp = mp;
+    } catch (error) {
       try {
-        const deleted = delete (globalThis as Record<string, unknown>)[key];
-        if (deleted && !(key in globalThis)) {
-          continue;
-        }
+        isolateJsBridgeRoot();
       } catch {
-        // non-configurable — fall through to defineProperty
+        // Best-effort bridge cleanup when runtime initialization already failed.
       }
-      try {
-        Object.defineProperty(globalThis, key, {
-          configurable: true,
-          enumerable: false,
-          value: undefined,
-          writable: false,
-        });
-      } catch {
-        // Already non-configurable from a prior init cycle
-      }
+      this.dispose();
+      throw error;
     }
-
-    installHttpClient(this.#mp);
   }
 
   #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
