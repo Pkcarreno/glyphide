@@ -1,5 +1,56 @@
 # Changelog
 
+## [3.4.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/editor-v3.3.1...@glyphide/editor-v3.4.0) (2026-12-26)
+
+
+### Features
+
+* **editor:** add build-only production CSP and zero-violation gate ([#405](https://github.com/Pkcarreno/glyphide/issues/405)) ([#413](https://github.com/Pkcarreno/glyphide/issues/413)) ([9d5e619](https://github.com/Pkcarreno/glyphide/commit/9d5e619968b7bbe1668749edf1076bca39d51b1a))
+* **editor:** add mobile section-index dropdown and E2E scroll tests ([#390](https://github.com/Pkcarreno/glyphide/issues/390)) ([#395](https://github.com/Pkcarreno/glyphide/issues/395)) ([a856a83](https://github.com/Pkcarreno/glyphide/commit/a856a83bfac902d56ac81642e6ecf79e3f09dc47))
+* **editor:** add mobile workspace layout, top toaster, and action bar ([#368](https://github.com/Pkcarreno/glyphide/issues/368)) ([#372](https://github.com/Pkcarreno/glyphide/issues/372)) ([c6a3d9a](https://github.com/Pkcarreno/glyphide/commit/c6a3d9a64a33efb72566fede7e6cb4a74c7c1053))
+* **editor:** add paged binary arena and compression to OutputModel ([#340](https://github.com/Pkcarreno/glyphide/issues/340)) ([#345](https://github.com/Pkcarreno/glyphide/issues/345)) ([e6217a4](https://github.com/Pkcarreno/glyphide/commit/e6217a41bcbf584954993ad87bb0f5c02aab0813))
+* **editor:** add tucked expandable read-only context bar to MobileActionBar ([#369](https://github.com/Pkcarreno/glyphide/issues/369)) ([#373](https://github.com/Pkcarreno/glyphide/issues/373)) ([7c215a5](https://github.com/Pkcarreno/glyphide/commit/7c215a5fb8c259ef6f7b819590f68794ef98671d))
+* **editor:** add window-scroll mode to VirtualList for mobile ConsolePane ([#377](https://github.com/Pkcarreno/glyphide/issues/377)) ([#380](https://github.com/Pkcarreno/glyphide/issues/380)) ([7964b36](https://github.com/Pkcarreno/glyphide/commit/7964b36fa0d68c78b026f5157d8341ec00ce875e))
+* **editor:** enable mobile document scrolling and full safe-area dock ([#376](https://github.com/Pkcarreno/glyphide/issues/376)) ([#379](https://github.com/Pkcarreno/glyphide/issues/379)) ([c6c6b74](https://github.com/Pkcarreno/glyphide/commit/c6c6b74074a9fccb2a1adfcab7fcf032aad0227a))
+* **editor:** expose Max Active Timers and Max Fetch Response settings for QuickJS ([#353](https://github.com/Pkcarreno/glyphide/issues/353)) ([#359](https://github.com/Pkcarreno/glyphide/issues/359)) ([043cc33](https://github.com/Pkcarreno/glyphide/commit/043cc33ffc33dd6ebc605628a874482fb495417e))
+* **editor:** extend QuickJS default starter script for Web APIs and timers ([#361](https://github.com/Pkcarreno/glyphide/issues/361)) ([a8a3fa3](https://github.com/Pkcarreno/glyphide/commit/a8a3fa398410a9a85ceb3fa8b302191d923267a0))
+* **editor:** hide MobileActionBar on virtual keyboard and add mobile E2E smoke coverage ([#370](https://github.com/Pkcarreno/glyphide/issues/370)) ([#374](https://github.com/Pkcarreno/glyphide/issues/374)) ([9fedb84](https://github.com/Pkcarreno/glyphide/commit/9fedb84b8875c0141c4973a08652e6b488f36f01))
+* **editor:** move output usage telemetry to status bar ([#365](https://github.com/Pkcarreno/glyphide/issues/365)) ([42a6b91](https://github.com/Pkcarreno/glyphide/commit/42a6b91f77220348533a412cadb107f957bfa2b5))
+* **editor:** rebuild SettingsModal with continuous scroll and desktop rail ([#389](https://github.com/Pkcarreno/glyphide/issues/389)) ([#394](https://github.com/Pkcarreno/glyphide/issues/394)) ([50179eb](https://github.com/Pkcarreno/glyphide/commit/50179eb266adb6bea3873bdf22a5105b6b1c8d49))
+* **editor:** remove ConsolePane header and relocate Clear to StatusBar ([#367](https://github.com/Pkcarreno/glyphide/issues/367)) ([#371](https://github.com/Pkcarreno/glyphide/issues/371)) ([9863997](https://github.com/Pkcarreno/glyphide/commit/98639979dffa30b54a328a1911b846b752a91478))
+* **editor:** replace mobile pane toggler with two-tab switcher ([#414](https://github.com/Pkcarreno/glyphide/issues/414)) ([c9273bb](https://github.com/Pkcarreno/glyphide/commit/c9273bb7f75fe43539ac119e8f0e7bbccec8571e))
+* **editor:** show empty state message in ConsolePane ([#381](https://github.com/Pkcarreno/glyphide/issues/381)) ([#382](https://github.com/Pkcarreno/glyphide/issues/382)) ([9bf2a08](https://github.com/Pkcarreno/glyphide/commit/9bf2a08a73882d332705a76c59660c1784260be2))
+* **editor:** validate SettingsModel and add config domain docs ([#387](https://github.com/Pkcarreno/glyphide/issues/387)) ([#392](https://github.com/Pkcarreno/glyphide/issues/392)) ([591d659](https://github.com/Pkcarreno/glyphide/commit/591d6598908848fbdaa7bb7fb74d81dd1708f1e5))
+* **quickjs-engine:** add URL, TextEncoder/Decoder, atob/btoa, performance, crypto, and structuredClone Host Bridges ([#358](https://github.com/Pkcarreno/glyphide/issues/358)) ([6f67884](https://github.com/Pkcarreno/glyphide/commit/6f67884c0709c5cefacf9fe8d21b95dc2ec29695))
+* **quickjs-engine:** harden fetch Host Bridge with Headers, Response, AbortController, and network policy ([#357](https://github.com/Pkcarreno/glyphide/issues/357)) ([055e891](https://github.com/Pkcarreno/glyphide/commit/055e89121cfb63d2d958446a2ae544fd65aed321))
+* **quickjs-engine:** implement await-until-idle lifecycle, timers, and uncaught async errors ([#355](https://github.com/Pkcarreno/glyphide/issues/355)) ([4ddb605](https://github.com/Pkcarreno/glyphide/commit/4ddb6052e98d5644c15dbec999d11d61cfe51a69))
+
+
+### Bug Fixes
+
+* **editor:** clamp StepperInput values and fix InputGroup overflow ([#384](https://github.com/Pkcarreno/glyphide/issues/384)) ([7d75391](https://github.com/Pkcarreno/glyphide/commit/7d75391a2662f04b73e08aab68ede293c05fdddd))
+* **editor:** enforce mobile bottom scroll clearance in CodeField and VirtualList ([#375](https://github.com/Pkcarreno/glyphide/issues/375)) ([#378](https://github.com/Pkcarreno/glyphide/issues/378)) ([0db0116](https://github.com/Pkcarreno/glyphide/commit/0db01162d51e26eea6d98c93c2c7ed53fbbd5b63))
+* **editor:** harden Dialog for mobile safe areas and scroll lock ([#386](https://github.com/Pkcarreno/glyphide/issues/386)) ([#391](https://github.com/Pkcarreno/glyphide/issues/391)) ([1fbb1eb](https://github.com/Pkcarreno/glyphide/commit/1fbb1eb2ca2a678bdba71129487ce658d29773e3))
+* **editor:** use default subtle ring and borders on MobileActionBar ([#396](https://github.com/Pkcarreno/glyphide/issues/396)) ([e6118c3](https://github.com/Pkcarreno/glyphide/commit/e6118c3e34d619bc939ff90006eedb6168e28b96))
+* **quickjs-engine:** guard Invalid Date, preserve non-finite numbers, and add console.dir ([#356](https://github.com/Pkcarreno/glyphide/issues/356)) ([6740f0c](https://github.com/Pkcarreno/glyphide/commit/6740f0cf19aed247e49faa021896bc10da3d167c))
+
+
+### Performance Improvements
+
+* **editor:** add sparse group projection, scalable VirtualList, auto-tail, and stress evals ([#346](https://github.com/Pkcarreno/glyphide/issues/346)) ([7d1fa70](https://github.com/Pkcarreno/glyphide/commit/7d1fa708f85f9c1458651603d2618844ae770c0e))
+* **engines:** replace OutputRateLimiter with inline binary batching ([#339](https://github.com/Pkcarreno/glyphide/issues/339)) ([#344](https://github.com/Pkcarreno/glyphide/issues/344)) ([3a614dc](https://github.com/Pkcarreno/glyphide/commit/3a614dc014716d6520ed700a5173fc3111b4ea0a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/micropython-engine bumped to 0.4.0
+    * @glyphide/orchestrator bumped to 1.2.0
+    * @glyphide/quickjs-engine bumped to 0.4.0
+    * @glyphide/rpc-protocol bumped to 1.3.0
+    * @glyphide/url-migration bumped to 1.2.0
+
 ## [3.3.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/editor-v3.3.0...@glyphide/editor-v3.3.1) (2026-12-22)
 
 

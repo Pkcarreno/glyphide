@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.3.1...@glyphide/micropython-engine-v0.4.0) (2026-12-26)
+
+
+### Features
+
+* **micropython-engine:** isolate import js, harden HTTP bridge, and validate INIT ([#402](https://github.com/Pkcarreno/glyphide/issues/402)) ([#410](https://github.com/Pkcarreno/glyphide/issues/410)) ([e3ab132](https://github.com/Pkcarreno/glyphide/commit/e3ab1328cbd078414bd51947e2c0f3dbbfcf5c02))
+
+
+### Bug Fixes
+
+* **engines:** reduce output batch streaming latency for low-volume logs ([#364](https://github.com/Pkcarreno/glyphide/issues/364)) ([868dad9](https://github.com/Pkcarreno/glyphide/commit/868dad9a87efaebb72d20eb793dccc21d3ef636f))
+
+
+### Performance Improvements
+
+* **engines:** replace OutputRateLimiter with inline binary batching ([#339](https://github.com/Pkcarreno/glyphide/issues/339)) ([#344](https://github.com/Pkcarreno/glyphide/issues/344)) ([3a614dc](https://github.com/Pkcarreno/glyphide/commit/3a614dc014716d6520ed700a5173fc3111b4ea0a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.3.0
+  * devDependencies
+    * @glyphide/orchestrator bumped to 1.2.0
+  * peerDependencies
+    * @glyphide/orchestrator bumped to 1.2.0
+
 ## [0.3.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/micropython-engine-v0.3.0...@glyphide/micropython-engine-v0.3.1) (2026-12-22)
 
 

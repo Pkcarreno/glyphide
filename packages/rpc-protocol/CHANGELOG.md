@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.2.1...@glyphide/rpc-protocol-v1.3.0) (2026-12-26)
+
+
+### Features
+
+* **rpc-protocol:** add ENGINE.OUTPUT_BATCH codec and dispatch ([#338](https://github.com/Pkcarreno/glyphide/issues/338)) ([#342](https://github.com/Pkcarreno/glyphide/issues/342)) ([8361813](https://github.com/Pkcarreno/glyphide/commit/83618136a808c925c2592b3036708ec76b58b4bf))
+
+
+### Performance Improvements
+
+* **engines:** replace OutputRateLimiter with inline binary batching ([#339](https://github.com/Pkcarreno/glyphide/issues/339)) ([#344](https://github.com/Pkcarreno/glyphide/issues/344)) ([3a614dc](https://github.com/Pkcarreno/glyphide/commit/3a614dc014716d6520ed700a5173fc3111b4ea0a))
+
 ## [1.2.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/rpc-protocol-v1.2.0...@glyphide/rpc-protocol-v1.2.1) (2026-12-22)
 
 

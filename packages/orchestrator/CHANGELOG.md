@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.1.1...@glyphide/orchestrator-v1.2.0) (2026-12-26)
+
+
+### Features
+
+* **rpc-protocol:** add ENGINE.OUTPUT_BATCH codec and dispatch ([#338](https://github.com/Pkcarreno/glyphide/issues/338)) ([#342](https://github.com/Pkcarreno/glyphide/issues/342)) ([8361813](https://github.com/Pkcarreno/glyphide/commit/83618136a808c925c2592b3036708ec76b58b4bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.3.0
+
 ## [1.1.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/orchestrator-v1.1.0...@glyphide/orchestrator-v1.1.1) (2026-12-22)
 
 

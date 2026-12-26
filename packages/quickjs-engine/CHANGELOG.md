@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.4.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/quickjs-engine-v0.3.1...@glyphide/quickjs-engine-v0.4.0) (2026-12-26)
+
+
+### Features
+
+* **network-policy:** extract shared network policy package and migrate QuickJS ([#400](https://github.com/Pkcarreno/glyphide/issues/400)) ([#408](https://github.com/Pkcarreno/glyphide/issues/408)) ([c959644](https://github.com/Pkcarreno/glyphide/commit/c959644552613092f824f4a467ab951f80a3a8c4))
+* **quickjs-engine:** add URL, TextEncoder/Decoder, atob/btoa, performance, crypto, and structuredClone Host Bridges ([#358](https://github.com/Pkcarreno/glyphide/issues/358)) ([6f67884](https://github.com/Pkcarreno/glyphide/commit/6f67884c0709c5cefacf9fe8d21b95dc2ec29695))
+* **quickjs-engine:** harden fetch Host Bridge with Headers, Response, AbortController, and network policy ([#357](https://github.com/Pkcarreno/glyphide/issues/357)) ([055e891](https://github.com/Pkcarreno/glyphide/commit/055e89121cfb63d2d958446a2ae544fd65aed321))
+* **quickjs-engine:** implement await-until-idle lifecycle, timers, and uncaught async errors ([#355](https://github.com/Pkcarreno/glyphide/issues/355)) ([4ddb605](https://github.com/Pkcarreno/glyphide/commit/4ddb6052e98d5644c15dbec999d11d61cfe51a69))
+
+
+### Bug Fixes
+
+* **engines:** reduce output batch streaming latency for low-volume logs ([#364](https://github.com/Pkcarreno/glyphide/issues/364)) ([868dad9](https://github.com/Pkcarreno/glyphide/commit/868dad9a87efaebb72d20eb793dccc21d3ef636f))
+* **quickjs-engine:** guard Invalid Date, preserve non-finite numbers, and add console.dir ([#356](https://github.com/Pkcarreno/glyphide/issues/356)) ([6740f0c](https://github.com/Pkcarreno/glyphide/commit/6740f0cf19aed247e49faa021896bc10da3d167c))
+
+
+### Performance Improvements
+
+* **engines:** replace OutputRateLimiter with inline binary batching ([#339](https://github.com/Pkcarreno/glyphide/issues/339)) ([#344](https://github.com/Pkcarreno/glyphide/issues/344)) ([3a614dc](https://github.com/Pkcarreno/glyphide/commit/3a614dc014716d6520ed700a5173fc3111b4ea0a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @glyphide/rpc-protocol bumped to 1.3.0
+  * devDependencies
+    * @glyphide/orchestrator bumped to 1.2.0
+  * peerDependencies
+    * @glyphide/orchestrator bumped to 1.2.0
+
 ## [0.3.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/quickjs-engine-v0.3.0...@glyphide/quickjs-engine-v0.3.1) (2026-12-22)
 
 
