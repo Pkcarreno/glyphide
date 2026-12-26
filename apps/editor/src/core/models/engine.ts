@@ -2,7 +2,7 @@ import { EngineOrchestrator } from "@glyphide/orchestrator";
 import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constants";
 import type {
   EngineCapabilities,
-  EngineInitParams,
+  EngineInitResult,
   EngineOutputPayload,
 } from "@glyphide/rpc-protocol/types";
 import type { Accessor, SourceAccessor } from "solid-js";
@@ -23,13 +23,13 @@ import { startPerfSpan } from "../../helpers/perf-marks.ts";
 import type {
   EngineEntry,
   EngineId,
+  EngineInitParamsRecord,
+  EngineParamDescriptor,
   EngineRegistry,
-} from "../engine/registry.ts";
+} from "../engine/types.ts";
 import type { OutputModel } from "./output.ts";
 import type { WorkspaceSession } from "./session.ts";
 import type { SettingsModel } from "./settings.ts";
-
-type EngineInitParamsRecord = EngineInitParams & Record<string, unknown>;
 
 /**
  * Resolved execution engine instance with its active worker orchestrator,
@@ -107,61 +107,49 @@ function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isPositiveFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
+function getOwnRecordValue(
+  record: Readonly<Record<string, unknown>>,
+  key: string
+): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function isPositiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value > 0;
-}
-
-const CONFIRMED_INIT_VALIDATORS = {
-  maxFetchResponseBytes: isPositiveInteger,
-  maxOutputMemory: isPositiveFiniteNumber,
-  maxTimers: isPositiveInteger,
-} as const;
-
-const CONFIRMED_NUMERIC_INIT_KEYS = [
-  "maxOutputMemory",
-  "maxTimers",
-  "maxFetchResponseBytes",
-] as const;
-
-function pickValidConfirmedNumber(
+function resolveConfirmedParamValue(
   resultValue: unknown,
   fallbackValue: unknown,
-  isValid: (value: unknown) => value is number
-): number | undefined {
-  if (isValid(resultValue)) {
-    return resultValue;
+  parseConfirmed: (value: unknown) => unknown
+): unknown {
+  const parsedResult = parseConfirmed(resultValue);
+  if (parsedResult !== undefined) {
+    return parsedResult;
   }
-  return isValid(fallbackValue) ? fallbackValue : undefined;
+  return parseConfirmed(fallbackValue);
 }
 
 function buildConfirmedInitParams(
   params: EngineInitParamsRecord,
-  result: {
-    maxFetchResponseBytes?: unknown;
-    maxOutputMemory?: number;
-    maxTimers?: unknown;
-    timeout: number;
-  }
+  result: EngineInitResult,
+  paramDescriptors: readonly EngineParamDescriptor[]
 ): EngineInitParamsRecord {
+  const resultRecord = result as unknown as Record<string, unknown>;
   const confirmedInitParams: EngineInitParamsRecord = {
     ...params,
     timeout: result.timeout,
   };
 
-  for (const key of CONFIRMED_NUMERIC_INIT_KEYS) {
-    const confirmedValue = pickValidConfirmedNumber(
-      result[key],
-      params[key],
-      CONFIRMED_INIT_VALIDATORS[key]
+  for (const descriptor of paramDescriptors) {
+    if (!descriptor.parseConfirmed) {
+      continue;
+    }
+    const confirmedValue = resolveConfirmedParamValue(
+      getOwnRecordValue(resultRecord, descriptor.key),
+      getOwnRecordValue(params, descriptor.key),
+      descriptor.parseConfirmed
     );
     if (confirmedValue === undefined) {
-      delete confirmedInitParams[key];
+      delete confirmedInitParams[descriptor.key];
     } else {
-      confirmedInitParams[key] = confirmedValue;
+      confirmedInitParams[descriptor.key] = confirmedValue;
     }
   }
 
@@ -278,6 +266,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
       selectedEngineId: EngineId,
       selectedLanguage: string,
       params: EngineInitParamsRecord,
+      paramDescriptors: readonly EngineParamDescriptor[],
       signal: AbortSignal,
       registerOrchestrator: (orc: EngineOrchestrator | null) => void
     ): Promise<InitializedEngine | null> {
@@ -331,7 +320,11 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
             supportedLanguages: result.supportedLanguages,
           },
           engineId: selectedEngineId,
-          initParams: buildConfirmedInitParams(params, result),
+          initParams: buildConfirmedInitParams(
+            params,
+            result,
+            paramDescriptors
+          ),
           language: selectedLanguage,
           orchestrator: localOrchestrator,
         };
@@ -393,6 +386,7 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
           input.selectedEngineId,
           input.selectedLanguage,
           params,
+          engineDef.paramDescriptors,
           initAbort.signal,
           (orc) => {
             localOrchestrator = orc;
@@ -428,9 +422,14 @@ export function createEngineModel(deps: EngineModelDeps): EngineModel {
     createEffect(() => engine(), {
       effect: (resolvedEngine) => {
         if (resolvedEngine) {
+          const confirmedMaxOutputMemory =
+            resolvedEngine.initParams.maxOutputMemory;
           deps.output.setMaxMemoryBytes(
-            resolvedEngine.initParams.maxOutputMemory ??
-              DEFAULT_MAX_OUTPUT_MEMORY_BYTES
+            typeof confirmedMaxOutputMemory === "number" &&
+              Number.isFinite(confirmedMaxOutputMemory) &&
+              confirmedMaxOutputMemory > 0
+              ? confirmedMaxOutputMemory
+              : DEFAULT_MAX_OUTPUT_MEMORY_BYTES
           );
           deps.output.appendEntry("system", "Engine ready.");
         }

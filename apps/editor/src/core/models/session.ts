@@ -1,6 +1,6 @@
 import type { Accessor } from "solid-js";
 import { createSignal, untrack } from "solid-js";
-import type { EngineId, EngineRegistry } from "../engine/registry.ts";
+import type { EngineId, EngineRegistry } from "../engine/types.ts";
 import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 
 const DEFAULT_PROJECT_NAME = "untitled_project";
