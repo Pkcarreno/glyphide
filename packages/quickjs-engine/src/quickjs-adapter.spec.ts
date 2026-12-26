@@ -14,10 +14,6 @@ import {
   readOutputBatchRecords,
 } from "@glyphide/rpc-protocol/output-batch";
 import type { EngineOutputBatchPayload } from "@glyphide/rpc-protocol/types";
-import type {
-  EmscriptenModuleLoader,
-  QuickJSEmscriptenModule,
-} from "quickjs-emscripten-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_COLLECTION_ENTRIES,
@@ -38,6 +34,8 @@ import {
 } from "./types.ts";
 
 const INTERRUPTED_REGEX = /interrupted/iu;
+const OUT_OF_MEMORY_REGEX = /out of memory/iu;
+const RANGE_ERROR_REGEX = /RangeError/iu;
 const CANCELED_BY_RESET_REGEX = /reset/iu;
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -3338,19 +3336,16 @@ describe("QuickJSEngineAdapter", () => {
 
     it("resets cached module promise after load failure so subsequent INIT retries", async () => {
       vi.resetModules();
-      const { default: releaseSync } = await import(
-        "@jitl/quickjs-wasmfile-release-sync"
-      );
+      const realCompile = WebAssembly.compile.bind(WebAssembly);
+      const compileSpy = vi
+        .spyOn(WebAssembly, "compile")
+        .mockRejectedValueOnce(new Error("WASM load failed"))
+        .mockImplementation((bytes) => realCompile(bytes));
+
       const {
         QuickJSEngineAdapter: FreshAdapter,
         preloadQuickJSModule: freshPreload,
       } = await import("./quickjs-adapter.ts");
-
-      const realImportLoader = releaseSync.importModuleLoader.bind(releaseSync);
-      const importLoaderSpy = vi
-        .spyOn(releaseSync, "importModuleLoader")
-        .mockRejectedValueOnce(new Error("WASM load failed"))
-        .mockImplementation(() => realImportLoader());
 
       const freshAdapter = new FreshAdapter();
       try {
@@ -3370,63 +3365,51 @@ describe("QuickJSEngineAdapter", () => {
         expect(retryResponse.id).toBe("init-retry");
         expect(retryResponse.error).toBeUndefined();
         expect(retryResponse.result).toMatchObject({ id: "quickjs" });
-        expect(importLoaderSpy).toHaveBeenCalledTimes(2);
+        expect(compileSpy).toHaveBeenCalledTimes(2);
       } finally {
         freshAdapter.dispose();
-        importLoaderSpy.mockRestore();
+        compileSpy.mockRestore();
       }
     });
 
-    it.each([
-      {
-        label: ".default",
-        wrap: (loader: EmscriptenModuleLoader<QuickJSEmscriptenModule>) => ({
-          default: loader,
-        }),
-      },
-      {
-        label: ".default.default",
-        wrap: (loader: EmscriptenModuleLoader<QuickJSEmscriptenModule>) => ({
-          default: { default: loader },
-        }),
-      },
-    ])("unwraps $label module loader exports", async ({ label, wrap }) => {
+    it("falls back to fetch and WebAssembly.compile when compileStreaming rejects in browser mode", async () => {
       vi.resetModules();
-      const { default: releaseSync } = await import(
-        "@jitl/quickjs-wasmfile-release-sync"
-      );
-      const { QuickJSEngineAdapter: FreshAdapter } = await import(
-        "./quickjs-adapter.ts"
+      const fs = await import("node:fs/promises");
+      const { createRequire } = await import("node:module");
+      const require = createRequire(import.meta.url);
+      const wasmBytes = await fs.readFile(
+        require.resolve("quickjs-wasi/quickjs.wasm")
       );
 
-      const realImportLoader = releaseSync.importModuleLoader.bind(releaseSync);
-      const importLoaderSpy = vi
-        .spyOn(releaseSync, "importModuleLoader")
-        .mockImplementation(async () => {
-          const loaded = await realImportLoader();
-          let loaderFn: EmscriptenModuleLoader<QuickJSEmscriptenModule>;
-          if (typeof loaded === "function") {
-            loaderFn = loaded;
-          } else if (typeof loaded.default === "function") {
-            loaderFn = loaded.default;
-          } else {
-            loaderFn = loaded.default.default;
-          }
-          return wrap(loaderFn);
-        });
+      const originalProcess = globalThis.process;
+      const originalFetch = globalThis.fetch;
+      const originalCompileStreaming = WebAssembly.compileStreaming;
+      const compileStreamingMock = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("streaming unsupported"));
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(new Uint8Array(wasmBytes), {
+            headers: { "content-type": "application/octet-stream" },
+            status: 200,
+          })
+      );
 
-      const freshAdapter = new FreshAdapter();
       try {
-        const response = await sendInitAndWaitResponse(
-          freshAdapter,
-          `unwrap-${label}`
-        );
-        expect(response.id).toBe(`unwrap-${label}`);
-        expect(response.error).toBeUndefined();
-        expect(response.result).toMatchObject({ id: "quickjs" });
+        vi.stubGlobal("process", undefined);
+        vi.stubGlobal("fetch", fetchMock);
+        WebAssembly.compileStreaming = compileStreamingMock;
+
+        const { loadQuickJSWasmModule } = await import("./wasm-loader.ts");
+        const module = await loadQuickJSWasmModule();
+        expect(module).toBeInstanceOf(WebAssembly.Module);
+        expect(compileStreamingMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
       } finally {
-        freshAdapter.dispose();
-        importLoaderSpy.mockRestore();
+        vi.stubGlobal("process", originalProcess);
+        vi.stubGlobal("fetch", originalFetch);
+        WebAssembly.compileStreaming = originalCompileStreaming;
+        vi.unstubAllGlobals();
       }
     });
   });
@@ -5541,6 +5524,207 @@ describe("QuickJSEngineAdapter", () => {
       } finally {
         globalThis.fetch = originalFetch;
       }
+    });
+  });
+
+  describe("quickjs-wasi ES2026, native rejection tracking, limits, and compatibility", () => {
+    it("supports ES2026 using/DisposableStack, Uint8Array base64/hex, Array.fromAsync, and JSON.rawJSON", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, { id: "init", method: EngineMethod.Init });
+      const runResponse = await sendRequest(adapter, {
+        id: "run-es2026",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            const events = [];
+            {
+              using resource = {
+                [Symbol.dispose]() { events.push("disposed"); },
+              };
+              events.push("used");
+            }
+            const stack = new DisposableStack();
+            stack.defer(() => events.push("stack-disposed"));
+            stack.dispose();
+
+            const bytes = new Uint8Array([0, 1, 2, 255]);
+            const b64 = bytes.toBase64();
+            const fromB64 = Array.from(Uint8Array.fromBase64(b64));
+            const hex = bytes.toHex();
+            const fromHex = Array.from(Uint8Array.fromHex(hex));
+
+            const raw = JSON.rawJSON("9007199254740993");
+            const isRaw = JSON.isRawJSON(raw);
+            const rawJsonText = JSON.stringify({ n: raw });
+
+            const asyncArr = [];
+            async function runAsync() {
+              const collected = await Array.fromAsync([Promise.resolve(1), Promise.resolve(2)]);
+              console.log(JSON.stringify({
+                events,
+                b64,
+                fromB64,
+                hex,
+                fromHex,
+                isRaw,
+                rawJsonText,
+                collected,
+              }));
+            }
+            runAsync();
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      // Wait one tick for async microtasks to emit console output if needed.
+      await new Promise((r) => setTimeout(r, 10));
+      const parsed = readLoggedJson<Record<string, unknown>>(notifications);
+      expect(parsed).toEqual({
+        b64: "AAEC/w==",
+        collected: [1, 2],
+        events: ["used", "disposed", "stack-disposed"],
+        fromB64: [0, 1, 2, 255],
+        fromHex: [0, 1, 2, 255],
+        hex: "000102ff",
+        isRaw: true,
+        rawJsonText: '{"n":9007199254740993}',
+      });
+    });
+
+    it("reports unhandled rejections from Promise.try and async functions and suppresses late handlers before flush", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, { id: "init", method: EngineMethod.Init });
+      const runResponse = await sendRequest(adapter, {
+        id: "run-rejections",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            Promise.try(() => { throw new Error("try-boom"); });
+            (async () => { throw new Error("async-boom"); })();
+            const suppressed = Promise.try(() => { throw new Error("handled-later"); });
+            suppressed.catch(() => {});
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      const serialized = JSON.stringify(notifications);
+      expect(serialized).toContain("Uncaught (in promise):");
+      expect(serialized).toContain("try-boom");
+      expect(serialized).toContain("async-boom");
+      expect(serialized).not.toContain("handled-later");
+    });
+
+    it("enforces memoryLimit on large strings and ArrayBuffers and recovers after Reset", async () => {
+      const limitedAdapter = new QuickJSEngineAdapter({
+        memoryLimit: 2 * 1024 * 1024,
+        timeout: 5000,
+      });
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(limitedAdapter, responses, notifications);
+
+      try {
+        await sendRequest(limitedAdapter, {
+          id: "init",
+          method: EngineMethod.Init,
+        });
+
+        const oomStringRun = await sendRequest(limitedAdapter, {
+          id: "oom-string",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              const chunks = [];
+              for (let i = 0; i < 10; i++) {
+                chunks.push("x".repeat(512 * 1024));
+              }
+            `,
+          },
+        });
+        expect(oomStringRun.error?.message).toMatch(OUT_OF_MEMORY_REGEX);
+
+        const resetAfterString = await sendRequest(limitedAdapter, {
+          id: "reset-1",
+          method: EngineMethod.Reset,
+        });
+        expect(resetAfterString.error).toBeUndefined();
+
+        const oomBufferRun = await sendRequest(limitedAdapter, {
+          id: "oom-buffer",
+          method: EngineMethod.Run,
+          params: {
+            code: `
+              const buffers = [];
+              for (let i = 0; i < 10; i++) {
+                buffers.push(new ArrayBuffer(512 * 1024));
+              }
+            `,
+          },
+        });
+        expect(oomBufferRun.error?.message).toMatch(OUT_OF_MEMORY_REGEX);
+
+        const resetAfterBuffer = await sendRequest(limitedAdapter, {
+          id: "reset-2",
+          method: EngineMethod.Reset,
+        });
+        expect(resetAfterBuffer.error).toBeUndefined();
+
+        const recovered = await sendRequest(limitedAdapter, {
+          id: "recovered",
+          method: EngineMethod.Run,
+          params: { code: "21 * 2" },
+        });
+        expect(recovered.error).toBeUndefined();
+        expect(recovered.result).toEqual({ executed: true, value: 42 });
+      } finally {
+        limitedAdapter.dispose();
+      }
+    });
+
+    it("catches deep recursion as RangeError and keeps the VM usable for follow-up runs", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, { id: "init", method: EngineMethod.Init });
+      const overflowRun = await sendRequest(adapter, {
+        id: "overflow",
+        method: EngineMethod.Run,
+        params: {
+          code: "function recurse() { return recurse() + 1; } recurse();",
+        },
+      });
+      expect(overflowRun.error?.message).toMatch(RANGE_ERROR_REGEX);
+
+      const followUp = await sendRequest(adapter, {
+        id: "follow-up",
+        method: EngineMethod.Run,
+        params: { code: "'still-alive'" },
+      });
+      expect(followUp.error).toBeUndefined();
+      expect(followUp.result).toEqual({
+        executed: true,
+        value: "still-alive",
+      });
+    });
+
+    it("defines Symbol.dispose via ensureSymbolDispose when absent", async () => {
+      const { ensureSymbolDispose } = await import(
+        "./symbol-dispose-polyfill.ts"
+      );
+      const fakeSymbol: { dispose?: symbol } = {};
+      const installed = ensureSymbolDispose(fakeSymbol);
+      expect(typeof installed).toBe("symbol");
+      expect(fakeSymbol.dispose).toBe(installed);
+      expect(ensureSymbolDispose(fakeSymbol)).toBe(installed);
     });
   });
 });

@@ -1,14 +1,23 @@
-import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
+import type { JSValueHandle, QuickJS } from "quickjs-wasi";
 
 const MAX_CRYPTO_RANDOM_BYTES = 65_536;
 const BINARY_STRING_CHUNK_SIZE = 8192;
+const DATA_PROPERTY_DESCRIPTOR = {
+  configurable: true,
+  enumerable: true,
+  writable: true,
+} as const;
 
 const sharedTextEncoder = new TextEncoder();
 const sharedTextDecoder = new TextDecoder("utf-8");
 
 interface UtilityHostBridgeOptions {
-  /** Returns monotonic elapsed milliseconds since context creation. */
-  getContextElapsedMs: () => number;
+  /** Creates a guest null-prototype object via the captured prelude intrinsic. */
+  createNullObject: () => JSValueHandle;
+  /** Releases ephemeral handles returned from prior host callbacks. */
+  flushEphemeralHostReturns: () => void;
+  /** Schedules a newly allocated host-callback return handle for deferred disposal. */
+  trackHostReturn: (handle: JSValueHandle) => JSValueHandle;
 }
 
 /**
@@ -29,18 +38,12 @@ export function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
- * Copies bytes out of a guest QuickJS `ArrayBuffer` handle and disposes the lifetime.
+ * Copies bytes out of a guest QuickJS `ArrayBuffer`, TypedArray, or `DataView` handle.
  */
 export function readGuestArrayBufferCopy(
-  ctx: QuickJSContext,
-  handle: QuickJSHandle
+  handle: JSValueHandle
 ): Uint8Array<ArrayBuffer> {
-  const lifetime = ctx.getArrayBuffer(handle);
-  try {
-    return new Uint8Array(lifetime.value);
-  } finally {
-    lifetime.dispose();
-  }
+  return new Uint8Array(handle.toArrayBuffer());
 }
 
 function codeUnitsToBinaryString(units: Uint8Array | Uint16Array): string {
@@ -74,15 +77,14 @@ function stringToUtf16Buffer(text: string): ArrayBuffer {
   return units.buffer;
 }
 
-function readBridgeText(ctx: QuickJSContext, handle: QuickJSHandle): string {
-  const valueType = ctx.typeof(handle);
-  if (valueType === "string") {
-    return ctx.getString(handle);
+function readBridgeText(handle: JSValueHandle): string {
+  if (handle.isString) {
+    return handle.toString();
   }
-  if (valueType === "undefined") {
+  if (handle.isUndefined) {
     return "";
   }
-  return utf16BufferToString(readGuestArrayBufferCopy(ctx, handle));
+  return utf16BufferToString(readGuestArrayBufferCopy(handle));
 }
 
 function serializeUrlParts(url: URL): string {
@@ -143,13 +145,17 @@ function applyUrlProperty(
 }
 
 function bindHostBridge(
-  ctx: QuickJSContext,
+  vm: QuickJS,
   name: string,
-  implementation: (...handles: QuickJSHandle[]) => QuickJSHandle | undefined
+  options: UtilityHostBridgeOptions,
+  implementation: (...handles: JSValueHandle[]) => JSValueHandle
 ): void {
-  const handle = ctx.newFunction(name, implementation);
+  const handle = vm.newFunction(name, (...handles) => {
+    options.flushEphemeralHostReturns();
+    return implementation(...handles);
+  });
   try {
-    ctx.setProp(ctx.global, name, handle);
+    vm.setProp(vm.global, name, handle);
   } finally {
     handle.dispose();
   }
@@ -157,48 +163,60 @@ function bindHostBridge(
 
 /**
  * Registers temporary Host Bridge functions for `URL`, `TextEncoder`,
- * `TextDecoder`, `atob`, `btoa`, `performance`, and `crypto`.
+ * `TextDecoder`, and `crypto`.
  * The guest prelude captures and deletes every `__glyphide_*__` binding before
  * user code runs.
  */
 export function registerUtilityHostBridges(
-  ctx: QuickJSContext,
+  vm: QuickJS,
   options: UtilityHostBridgeOptions
 ): void {
-  bindHostBridge(ctx, "__glyphide_url_parse__", (serializedArgumentsHandle) => {
-    try {
-      const parsed: unknown = JSON.parse(
-        ctx.getString(serializedArgumentsHandle)
-      );
-      if (!Array.isArray(parsed) || parsed.length < 1) {
-        return ctx.null;
-      }
-      const rawUrl: unknown = parsed[0];
-      if (typeof rawUrl !== "string") {
-        return ctx.null;
-      }
-      const rawBase: unknown = parsed.length >= 2 ? parsed[1] : undefined;
-      if (rawBase !== undefined && typeof rawBase !== "string") {
-        return ctx.null;
-      }
-      const url =
-        rawBase === undefined ? new URL(rawUrl) : new URL(rawUrl, rawBase);
-      return ctx.newString(serializeUrlParts(url));
-    } catch {
-      return ctx.null;
-    }
-  });
-
   bindHostBridge(
-    ctx,
-    "__glyphide_url_update__",
+    vm,
+    "__glyphide_url_parse__",
+    options,
     (serializedArgumentsHandle) => {
+      if (!serializedArgumentsHandle) {
+        return vm.null;
+      }
       try {
         const parsed: unknown = JSON.parse(
-          ctx.getString(serializedArgumentsHandle)
+          serializedArgumentsHandle.toString()
+        );
+        if (!Array.isArray(parsed) || parsed.length < 1) {
+          return vm.null;
+        }
+        const rawUrl: unknown = parsed[0];
+        if (typeof rawUrl !== "string") {
+          return vm.null;
+        }
+        const rawBase: unknown = parsed.length >= 2 ? parsed[1] : undefined;
+        if (rawBase !== undefined && typeof rawBase !== "string") {
+          return vm.null;
+        }
+        const url =
+          rawBase === undefined ? new URL(rawUrl) : new URL(rawUrl, rawBase);
+        return options.trackHostReturn(vm.newString(serializeUrlParts(url)));
+      } catch {
+        return vm.null;
+      }
+    }
+  );
+
+  bindHostBridge(
+    vm,
+    "__glyphide_url_update__",
+    options,
+    (serializedArgumentsHandle) => {
+      if (!serializedArgumentsHandle) {
+        return vm.null;
+      }
+      try {
+        const parsed: unknown = JSON.parse(
+          serializedArgumentsHandle.toString()
         );
         if (!Array.isArray(parsed) || parsed.length !== 3) {
-          return ctx.null;
+          return vm.null;
         }
         const [href, propertyName, value]: unknown[] = parsed;
         if (
@@ -206,37 +224,40 @@ export function registerUtilityHostBridges(
           typeof propertyName !== "string" ||
           typeof value !== "string"
         ) {
-          return ctx.null;
+          return vm.null;
         }
         const url = new URL(href);
         if (!applyUrlProperty(url, propertyName, value)) {
-          return ctx.null;
+          return vm.null;
         }
-        return ctx.newString(serializeUrlParts(url));
+        return options.trackHostReturn(vm.newString(serializeUrlParts(url)));
       } catch {
-        return ctx.null;
+        return vm.null;
       }
     }
   );
 
-  bindHostBridge(ctx, "__glyphide_utf8_encode__", (inputHandle) => {
-    if (!inputHandle || ctx.typeof(inputHandle) === "undefined") {
-      return ctx.undefined;
+  bindHostBridge(vm, "__glyphide_utf8_encode__", options, (inputHandle) => {
+    if (!inputHandle || inputHandle.isUndefined) {
+      return vm.undefined;
     }
-    const text = readBridgeText(ctx, inputHandle);
+    const text = readBridgeText(inputHandle);
     const bytes = sharedTextEncoder.encode(text);
     if (bytes.byteLength === 0) {
-      return ctx.undefined;
+      return vm.undefined;
     }
-    return ctx.newArrayBuffer(toExactArrayBuffer(bytes));
+    return options.trackHostReturn(
+      vm.newArrayBuffer(toExactArrayBuffer(bytes))
+    );
   });
 
   bindHostBridge(
-    ctx,
+    vm,
     "__glyphide_utf8_encode_into__",
+    options,
     (inputHandle, maxBytesHandle) => {
-      const text = readBridgeText(ctx, inputHandle);
-      const rawMaxBytes = ctx.getNumber(maxBytesHandle);
+      const text = inputHandle ? readBridgeText(inputHandle) : "";
+      const rawMaxBytes = maxBytesHandle ? maxBytesHandle.toNumber() : 0;
       const maxBytes =
         Number.isFinite(rawMaxBytes) && rawMaxBytes > 0
           ? Math.trunc(rawMaxBytes)
@@ -245,23 +266,38 @@ export function registerUtilityHostBridges(
       const destination = new Uint8Array(allocatedLength);
       const { read, written } = sharedTextEncoder.encodeInto(text, destination);
 
-      const resultHandle = ctx.newObject(ctx.null);
-      const readHandle = ctx.newNumber(read);
-      const writtenHandle = ctx.newNumber(written);
+      const resultHandle = options.createNullObject();
+      const readHandle = vm.newNumber(read);
+      const writtenHandle = vm.newNumber(written);
       try {
-        ctx.setProp(resultHandle, "read", readHandle);
-        ctx.setProp(resultHandle, "written", writtenHandle);
+        vm.defineProp(
+          resultHandle,
+          "read",
+          readHandle,
+          DATA_PROPERTY_DESCRIPTOR
+        );
+        vm.defineProp(
+          resultHandle,
+          "written",
+          writtenHandle,
+          DATA_PROPERTY_DESCRIPTOR
+        );
         if (written > 0) {
-          const bufferHandle = ctx.newArrayBuffer(
+          const bufferHandle = vm.newArrayBuffer(
             toExactArrayBuffer(destination.subarray(0, written))
           );
           try {
-            ctx.setProp(resultHandle, "buffer", bufferHandle);
+            vm.defineProp(
+              resultHandle,
+              "buffer",
+              bufferHandle,
+              DATA_PROPERTY_DESCRIPTOR
+            );
           } finally {
             bufferHandle.dispose();
           }
         }
-        return resultHandle;
+        return options.trackHostReturn(resultHandle);
       } catch (error) {
         resultHandle.dispose();
         throw error;
@@ -273,32 +309,34 @@ export function registerUtilityHostBridges(
   );
 
   bindHostBridge(
-    ctx,
+    vm,
     "__glyphide_text_decoder_init__",
+    options,
     (labelHandle, fatalHandle, ignoreBomHandle) => {
-      const label = ctx.getString(labelHandle);
-      const fatal = ctx.dump(fatalHandle) === true;
-      const ignoreBOM = ctx.dump(ignoreBomHandle) === true;
+      const label = labelHandle ? labelHandle.toString() : "";
+      const fatal = fatalHandle?.toBoolean() === true;
+      const ignoreBOM = ignoreBomHandle?.toBoolean() === true;
       try {
         const decoder = new TextDecoder(label, { fatal, ignoreBOM });
-        return ctx.newString(decoder.encoding);
+        return options.trackHostReturn(vm.newString(decoder.encoding));
       } catch {
-        return ctx.null;
+        return vm.null;
       }
     }
   );
 
   bindHostBridge(
-    ctx,
+    vm,
     "__glyphide_text_decode__",
+    options,
     (encodingHandle, fatalHandle, ignoreBomHandle, bufferHandle) => {
-      if (!bufferHandle || ctx.typeof(bufferHandle) === "undefined") {
-        return ctx.newString("");
+      if (!bufferHandle || bufferHandle.isUndefined) {
+        return options.trackHostReturn(vm.newString(""));
       }
-      const encoding = ctx.getString(encodingHandle);
-      const fatal = ctx.dump(fatalHandle) === true;
-      const ignoreBOM = ctx.dump(ignoreBomHandle) === true;
-      const bytes = readGuestArrayBufferCopy(ctx, bufferHandle);
+      const encoding = encodingHandle ? encodingHandle.toString() : "utf-8";
+      const fatal = fatalHandle?.toBoolean() === true;
+      const ignoreBOM = ignoreBomHandle?.toBoolean() === true;
+      const bytes = readGuestArrayBufferCopy(bufferHandle);
       try {
         const decoder =
           encoding === "utf-8" && !fatal && !ignoreBOM
@@ -306,66 +344,37 @@ export function registerUtilityHostBridges(
             : new TextDecoder(encoding, { fatal, ignoreBOM });
         const decoded = decoder.decode(bytes);
         if (decoded.includes("\0")) {
-          return ctx.newArrayBuffer(stringToUtf16Buffer(decoded));
+          return options.trackHostReturn(
+            vm.newArrayBuffer(stringToUtf16Buffer(decoded))
+          );
         }
-        return ctx.newString(decoded);
+        return options.trackHostReturn(vm.newString(decoded));
       } catch {
-        return ctx.null;
+        return vm.null;
       }
     }
   );
 
-  bindHostBridge(ctx, "__glyphide_btoa_bytes__", (bufferHandle) => {
-    if (!bufferHandle || ctx.typeof(bufferHandle) === "undefined") {
-      return ctx.newString("");
-    }
-    try {
-      const bytes = readGuestArrayBufferCopy(ctx, bufferHandle);
-      return ctx.newString(globalThis.btoa(codeUnitsToBinaryString(bytes)));
-    } catch {
-      return ctx.null;
-    }
-  });
-
-  bindHostBridge(ctx, "__glyphide_atob_bytes__", (encodedHandle) => {
-    try {
-      const decoded = globalThis.atob(ctx.getString(encodedHandle));
-      if (decoded.length === 0) {
-        return ctx.undefined;
-      }
-      const bytes = new Uint8Array(decoded.length);
-      for (let index = 0; index < decoded.length; index += 1) {
-        bytes[index] = decoded.charCodeAt(index);
-      }
-      return ctx.newArrayBuffer(bytes.buffer);
-    } catch {
-      return ctx.null;
-    }
-  });
-
-  bindHostBridge(ctx, "__glyphide_performance_now__", () =>
-    ctx.newNumber(options.getContextElapsedMs())
-  );
-
-  bindHostBridge(ctx, "__glyphide_crypto_random_uuid__", () =>
-    ctx.newString(globalThis.crypto.randomUUID())
+  bindHostBridge(vm, "__glyphide_crypto_random_uuid__", options, () =>
+    options.trackHostReturn(vm.newString(globalThis.crypto.randomUUID()))
   );
 
   bindHostBridge(
-    ctx,
+    vm,
     "__glyphide_crypto_random_bytes__",
+    options,
     (byteLengthHandle) => {
-      const byteLength = ctx.getNumber(byteLengthHandle);
+      const byteLength = byteLengthHandle ? byteLengthHandle.toNumber() : 0;
       if (
         !Number.isInteger(byteLength) ||
         byteLength <= 0 ||
         byteLength > MAX_CRYPTO_RANDOM_BYTES
       ) {
-        return ctx.null;
+        return vm.null;
       }
       const bytes = new Uint8Array(byteLength);
       globalThis.crypto.getRandomValues(bytes);
-      return ctx.newArrayBuffer(bytes.buffer);
+      return options.trackHostReturn(vm.newArrayBuffer(bytes.buffer));
     }
   );
 }

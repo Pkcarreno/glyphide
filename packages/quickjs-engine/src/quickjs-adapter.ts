@@ -1,3 +1,4 @@
+import "./symbol-dispose-polyfill.ts";
 import {
   DEFAULT_MAX_FETCH_RESPONSE_BYTES,
   MAX_MAX_FETCH_RESPONSE_BYTES,
@@ -30,18 +31,8 @@ import type {
   JsonRpcMessage,
   JsonRpcOkResponse,
 } from "@glyphide/rpc-protocol/types";
-import RELEASE_SYNC from "@jitl/quickjs-wasmfile-release-sync";
-import type {
-  EmscriptenModuleLoader,
-  QuickJSContext,
-  QuickJSDeferredPromise,
-  QuickJSEmscriptenModule,
-  QuickJSHandle,
-  QuickJSRuntime,
-  QuickJSSyncVariant,
-  QuickJSWASMModule,
-} from "quickjs-emscripten-core";
-import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
+import type { Deferred, JSValueHandle } from "quickjs-wasi";
+import { JSException, QuickJS } from "quickjs-wasi";
 import { consoleAstSource } from "./console-ast-builder.ts";
 import type { QuickJSEngineConfig } from "./types.ts";
 import {
@@ -55,6 +46,10 @@ import {
   registerUtilityHostBridges,
   toExactArrayBuffer,
 } from "./utility-host-bridges.ts";
+import {
+  loadQuickJSWasmModule,
+  preloadQuickJSWasmModule,
+} from "./wasm-loader.ts";
 import { buildWebApisPreludeSource } from "./web-apis-prelude.ts";
 
 const BATCH_FLUSH_BYTE_THRESHOLD = 64 * 1024;
@@ -63,13 +58,25 @@ const BATCH_CLOCK_CHECK_STRIDE = 32;
 const MIN_CLAMPED_TIMER_DELAY_MS = 4;
 const MAX_UNCLAMPED_NESTING_DEPTH = 5;
 const MAX_HOST_TIMER_DELAY_MS = 2_147_483_647;
+const DEFAULT_QUICKJS_MAX_STACK_BYTES = 256 * 1024;
+const WASI_ERRNO_SUCCESS = 0;
+const WASI_ERRNO_NOSYS = 52;
+const WASI_CLOCK_REALTIME = 0;
+const WASI_CLOCK_MONOTONIC = 1;
+const NS_PER_MS = 1_000_000;
+const NS_PER_MS_BIGINT = 1_000_000n;
+const DATA_PROPERTY_DESCRIPTOR = {
+  configurable: true,
+  enumerable: true,
+  writable: true,
+} as const;
 
 type ResolvedQuickJSConfig = Required<
   Omit<QuickJSEngineConfig, "allowPrivateNetwork">
 >;
 
 interface ActiveTimerEntry {
-  callbackHandle: QuickJSHandle;
+  callbackHandle: JSValueHandle;
   generation: number;
   hostTimerId: ReturnType<typeof setTimeout> | null;
   id: number;
@@ -82,7 +89,7 @@ interface ActiveTimerEntry {
 
 interface ActiveFetchEntry {
   controller: AbortController;
-  deferred: QuickJSDeferredPromise;
+  deferred: Deferred;
   generation: number;
   isSettled: boolean;
   requestId: number;
@@ -112,6 +119,35 @@ type FetchSettlementOutcome =
       ok: false;
     };
 
+interface ActiveRunState {
+  deadlineMs: number;
+  deadlineTimerId: ReturnType<typeof setTimeout> | null;
+  generation: number;
+  id: JsonRpcId;
+  returnValue: unknown;
+  timeoutMs: number;
+}
+
+interface PendingUnhandledRejectionEntry {
+  promiseHandle: JSValueHandle;
+  reasonHandle: JSValueHandle;
+}
+
+interface GuestRuntimeHooks {
+  createNullObject: JSValueHandle;
+  reportError: JSValueHandle;
+  reportUnhandledRejection: JSValueHandle;
+}
+
+type NotificationHandler = (
+  method: string,
+  params?: object,
+  transfer?: Transferable[]
+) => void;
+type ResponseSender = (
+  response: JsonRpcOkResponse | JsonRpcFailResponse
+) => void;
+
 function parseHeadersJson(headersJson: string): HeaderPair[] {
   const parsed: unknown = JSON.parse(headersJson);
   if (!Array.isArray(parsed)) {
@@ -132,52 +168,73 @@ function parseHeadersJson(headersJson: string): HeaderPair[] {
 }
 
 function decodeFetchRequestBody(
-  ctx: QuickJSContext,
   bodyKind: string,
-  bodyPayloadHandle: QuickJSHandle | undefined
+  bodyPayloadHandle: JSValueHandle | undefined
 ): BodyInit | undefined {
   if (bodyKind === "text" && bodyPayloadHandle) {
-    return ctx.getString(bodyPayloadHandle);
+    return bodyPayloadHandle.toString();
   }
   if (bodyKind === "bytes") {
-    if (!bodyPayloadHandle || ctx.typeof(bodyPayloadHandle) === "undefined") {
+    if (!bodyPayloadHandle || bodyPayloadHandle.isUndefined) {
       return new Uint8Array(0);
     }
-    return readGuestArrayBufferCopy(ctx, bodyPayloadHandle);
+    return readGuestArrayBufferCopy(bodyPayloadHandle);
   }
   return undefined;
 }
 
 function buildFetchPayloadHandle(
-  ctx: QuickJSContext,
+  vm: QuickJS,
+  createNullObject: () => JSValueHandle,
   outcome: Extract<FetchSettlementOutcome, { ok: true }>
-): QuickJSHandle {
+): JSValueHandle {
   // Null-prototype handle avoids guest Object.prototype setters or getters.
-  const payloadHandle = ctx.newObject(ctx.null);
-  const headersJsonHandle = ctx.newString(JSON.stringify(outcome.headers));
-  const statusHandle = ctx.newNumber(outcome.status);
-  const statusTextHandle = ctx.newString(outcome.statusText);
-  const urlHandle = ctx.newString(outcome.url);
-  const typeHandle = ctx.newString(outcome.type);
+  const payloadHandle = createNullObject();
+  const headersJsonHandle = vm.newString(JSON.stringify(outcome.headers));
+  const statusHandle = vm.newNumber(outcome.status);
+  const statusTextHandle = vm.newString(outcome.statusText);
+  const urlHandle = vm.newString(outcome.url);
+  const typeHandle = vm.newString(outcome.type);
 
   try {
-    ctx.setProp(payloadHandle, "status", statusHandle);
-    ctx.setProp(payloadHandle, "statusText", statusTextHandle);
-    ctx.setProp(payloadHandle, "url", urlHandle);
-    ctx.setProp(
+    vm.defineProp(
+      payloadHandle,
+      "status",
+      statusHandle,
+      DATA_PROPERTY_DESCRIPTOR
+    );
+    vm.defineProp(
+      payloadHandle,
+      "statusText",
+      statusTextHandle,
+      DATA_PROPERTY_DESCRIPTOR
+    );
+    vm.defineProp(payloadHandle, "url", urlHandle, DATA_PROPERTY_DESCRIPTOR);
+    vm.defineProp(
       payloadHandle,
       "redirected",
-      outcome.redirected ? ctx.true : ctx.false
+      outcome.redirected ? vm.true : vm.false,
+      DATA_PROPERTY_DESCRIPTOR
     );
-    ctx.setProp(payloadHandle, "type", typeHandle);
-    ctx.setProp(payloadHandle, "headersJson", headersJsonHandle);
+    vm.defineProp(payloadHandle, "type", typeHandle, DATA_PROPERTY_DESCRIPTOR);
+    vm.defineProp(
+      payloadHandle,
+      "headersJson",
+      headersJsonHandle,
+      DATA_PROPERTY_DESCRIPTOR
+    );
 
     if (outcome.bodyBytes.byteLength > 0) {
-      const bodyHandle = ctx.newArrayBuffer(
+      const bodyHandle = vm.newArrayBuffer(
         toExactArrayBuffer(outcome.bodyBytes)
       );
       try {
-        ctx.setProp(payloadHandle, "body", bodyHandle);
+        vm.defineProp(
+          payloadHandle,
+          "body",
+          bodyHandle,
+          DATA_PROPERTY_DESCRIPTOR
+        );
       } finally {
         bodyHandle.dispose();
       }
@@ -223,26 +280,23 @@ function classifyFetchError(
   };
 }
 
-interface ActiveRunState {
-  deadlineMs: number;
-  deadlineTimerId: ReturnType<typeof setTimeout> | null;
-  generation: number;
-  id: JsonRpcId;
-  returnValue: unknown;
-  timeoutMs: number;
+function formatThrownError(error: unknown): string {
+  if (error instanceof JSException) {
+    if (!(error.handle.disposed || error.handle.isObject)) {
+      return error.handle.toString();
+    }
+    const name = error.name || "Error";
+    const message = error.message || "";
+    return message ? `${name}: ${message}` : name;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
-interface GuestRuntimeHooks {
-  flushUnhandledRejections: QuickJSHandle;
-  reportError: QuickJSHandle;
-  trackPromise: QuickJSHandle;
-}
-
-function formatErrorHandle(
-  ctx: QuickJSContext,
-  errorHandle: QuickJSHandle
-): string {
-  const errorVal: unknown = ctx.dump(errorHandle);
+function formatErrorHandle(vm: QuickJS, errorHandle: JSValueHandle): string {
+  if (!(errorHandle.disposed || errorHandle.isObject)) {
+    return errorHandle.toString();
+  }
+  const errorVal: unknown = vm.dump(errorHandle);
   if (typeof errorVal === "object" && errorVal !== null) {
     const record = errorVal as Record<string, unknown>;
     const name = record.name || "Error";
@@ -252,13 +306,9 @@ function formatErrorHandle(
   return String(errorVal);
 }
 
-function disposeCallResult(
-  result: ReturnType<QuickJSContext["callFunction"]>
-): void {
-  if (result.error) {
-    result.error.dispose();
-  } else {
-    result.value.dispose();
+function disposeException(error: unknown): void {
+  if (error instanceof JSException) {
+    error.dispose();
   }
 }
 
@@ -273,7 +323,7 @@ function stopTimerEntry(entry: ActiveTimerEntry): void {
     entry.hostTimerId = null;
   }
   // Defer disposal until callFunction returns if a timer clears itself while running.
-  if (!entry.isExecuting && entry.callbackHandle.alive) {
+  if (!(entry.isExecuting || entry.callbackHandle.disposed)) {
     entry.callbackHandle.dispose();
   }
 }
@@ -355,15 +405,6 @@ function resolveNextConfig(
   return nextConfig;
 }
 
-type NotificationHandler = (
-  method: string,
-  params?: object,
-  transfer?: Transferable[]
-) => void;
-type ResponseSender = (
-  response: JsonRpcOkResponse | JsonRpcFailResponse
-) => void;
-
 function getMonotonicTimeMs(): number {
   return typeof performance !== "undefined" &&
     typeof performance.now === "function"
@@ -371,10 +412,23 @@ function getMonotonicTimeMs(): number {
     : Date.now();
 }
 
+function getWallAnchoredMonotonicMs(): number {
+  return typeof performance !== "undefined" &&
+    typeof performance.timeOrigin === "number" &&
+    Number.isFinite(performance.timeOrigin)
+    ? performance.timeOrigin + performance.now()
+    : Date.now();
+}
+
+function millisecondsToNanosecondsBigInt(ms: number): bigint {
+  const integerMs = Math.trunc(ms);
+  const fractionalNs = Math.round((ms - integerMs) * NS_PER_MS);
+  return BigInt(integerMs) * NS_PER_MS_BIGINT + BigInt(fractionalNs);
+}
+
 function decodePrimitiveArgs(
-  ctx: QuickJSContext,
   tags: string,
-  valueHandles: QuickJSHandle[]
+  valueHandles: JSValueHandle[]
 ): OutputPrimitiveValue[] | null {
   const values: OutputPrimitiveValue[] = [];
   let argIndex = 0;
@@ -398,7 +452,7 @@ function decodePrimitiveArgs(
         if (!handle) {
           return null;
         }
-        values.push(ctx.getNumber(handle));
+        values.push(handle.toNumber());
         argIndex += 1;
         break;
       }
@@ -407,7 +461,7 @@ function decodePrimitiveArgs(
         if (!handle) {
           return null;
         }
-        values.push(ctx.getString(handle));
+        values.push(handle.toString());
         argIndex += 1;
         break;
       }
@@ -416,7 +470,7 @@ function decodePrimitiveArgs(
         if (!handle) {
           return null;
         }
-        values.push(BigInt(ctx.getString(handle)));
+        values.push(BigInt(handle.toString()));
         argIndex += 1;
         break;
       }
@@ -428,46 +482,13 @@ function decodePrimitiveArgs(
   return values;
 }
 
-let quickjsModulePromise: Promise<QuickJSWASMModule> | null = null;
-
-function unwrapModuleLoader(
-  imported: Awaited<ReturnType<QuickJSSyncVariant["importModuleLoader"]>>
-): EmscriptenModuleLoader<QuickJSEmscriptenModule> {
-  if (typeof imported === "function") {
-    return imported;
+function isVmUsable(vm: QuickJS): boolean {
+  try {
+    vm._getExports().qjs_get_allocated_size();
+    return true;
+  } catch {
+    return false;
   }
-  return typeof imported.default === "function"
-    ? imported.default
-    : imported.default.default;
-}
-
-// Start Emscripten's single-pass instantiateStreaming as soon as the loader arrives
-// so WASM fetch and compile overlap with FFI and QuickJS wrapper module loading.
-const eagerReleaseSyncVariant: QuickJSSyncVariant = {
-  importFFI: RELEASE_SYNC.importFFI,
-  async importModuleLoader() {
-    const loadModule = unwrapModuleLoader(
-      await RELEASE_SYNC.importModuleLoader()
-    );
-    const wasmModulePromise = loadModule();
-    wasmModulePromise.catch(() => {
-      // newQuickJSWASMModuleFromVariant reports errors when it awaits the loader.
-    });
-    return () => wasmModulePromise;
-  },
-  type: RELEASE_SYNC.type,
-};
-
-function loadQuickJSModule(): Promise<QuickJSWASMModule> {
-  if (!quickjsModulePromise) {
-    quickjsModulePromise = newQuickJSWASMModuleFromVariant(
-      eagerReleaseSyncVariant
-    ).catch((error: unknown) => {
-      quickjsModulePromise = null;
-      throw error;
-    });
-  }
-  return quickjsModulePromise;
 }
 
 /**
@@ -475,21 +496,19 @@ function loadQuickJSModule(): Promise<QuickJSWASMModule> {
  * Ignores errors here so subsequent `INIT` calls retry and report them over RPC.
  */
 export function preloadQuickJSModule(): void {
-  loadQuickJSModule().catch(() => {
-    // Defer error surfacing to the explicit INIT RPC lifecycle.
-  });
+  preloadQuickJSWasmModule();
 }
 
 /**
  * QuickJS engine that responds to RPC protocol messages.
- * Integrates quickjs-emscripten to execute arbitrary code safely.
+ * Integrates `quickjs-wasi` (QuickJS-NG) to execute arbitrary code safely.
  */
 export class QuickJSEngineAdapter {
   readonly id = defaultCapabilities.id;
   readonly #allowPrivateNetwork: boolean;
   #config: ResolvedQuickJSConfig;
-  #runtime: QuickJSRuntime | null = null;
-  #context: QuickJSContext | null = null;
+  #vm: QuickJS | null = null;
+  #wasmModule: WebAssembly.Module | null = null;
   #sendResponse: ResponseSender;
   #onNotification: NotificationHandler;
   readonly #outputBatchWriter = new OutputBatchWriter();
@@ -497,14 +516,19 @@ export class QuickJSEngineAdapter {
   #lastBatchFlushTimeMs: number | null = null;
   #emitsSinceClockCheck = 0;
   #contextGeneration = 0;
-  #contextStartMonotonicMs = 0;
-  #contextLastPerfNowMs = 0;
-  #contextTimeOriginMs = 0;
+  #lastMonotonicClockMs = 0;
   readonly #activeTimers = new Map<number, ActiveTimerEntry>();
   readonly #activeFetches = new Map<number, ActiveFetchEntry>();
+  readonly #pendingUnhandledRejections = new Map<
+    number,
+    PendingUnhandledRejectionEntry
+  >();
+  #ephemeralHostReturnHandles: JSValueHandle[] = [];
   #nextTimerId = 1;
   #currentTimerNestingLevel = 0;
   #activeRun: ActiveRunState | null = null;
+  #activeInterruptDeadlineMs: number | null = null;
+  #onActiveInterrupt: (() => void) | null = null;
   #runtimeHooks: GuestRuntimeHooks | null = null;
 
   constructor(config: QuickJSEngineConfig = {}) {
@@ -541,15 +565,65 @@ export class QuickJSEngineAdapter {
    * Disposes the engine and frees WebAssembly memory.
    */
   dispose(): void {
+    this.#wasmModule = null;
     this.#contextGeneration += 1;
     this.#clearActiveRun();
+    this.#disarmInterruptDeadline();
     this.#cancelAllAsyncWork();
+    this.#disposePendingUnhandledRejections();
+    this.#flushEphemeralHostReturns();
     this.#disposeRuntimeHooks();
     this.#resetOutputBatch();
-    this.#context?.dispose();
-    this.#context = null;
-    this.#runtime?.dispose();
-    this.#runtime = null;
+    this.#disposeVmInstance();
+  }
+
+  #disposeVmInstance(): void {
+    const vm = this.#vm;
+    this.#vm = null;
+    if (vm) {
+      try {
+        vm.dispose();
+      } catch {
+        // An escaped WebAssembly trap may already have disposed the VM.
+      }
+    }
+  }
+
+  #syncVmUsability(): void {
+    if (this.#vm && !isVmUsable(this.#vm)) {
+      this.#disposeVmInstance();
+    }
+  }
+
+  #trackHostReturn(handle: JSValueHandle): JSValueHandle {
+    this.#ephemeralHostReturnHandles.push(handle);
+    return handle;
+  }
+
+  #flushEphemeralHostReturns(): void {
+    if (this.#ephemeralHostReturnHandles.length === 0) {
+      return;
+    }
+    const handles = this.#ephemeralHostReturnHandles;
+    this.#ephemeralHostReturnHandles = [];
+    for (const handle of handles) {
+      if (!handle.disposed) {
+        handle.dispose();
+      }
+    }
+  }
+
+  #disposePendingUnhandledRejections(): void {
+    const entries = Array.from(this.#pendingUnhandledRejections.values());
+    this.#pendingUnhandledRejections.clear();
+    for (const entry of entries) {
+      if (!entry.reasonHandle.disposed) {
+        entry.reasonHandle.dispose();
+      }
+      if (!entry.promiseHandle.disposed) {
+        entry.promiseHandle.dispose();
+      }
+    }
   }
 
   #flushPendingOutputBatchIfDue(): void {
@@ -620,13 +694,13 @@ export class QuickJSEngineAdapter {
 
     switch (message.method) {
       case EngineMethod.Init:
-        this.#handleInit(message.id, message.params);
+        void this.#handleInit(message.id, message.params);
         break;
       case EngineMethod.Run:
         this.#handleRun(message.id, message.params);
         break;
       case EngineMethod.Reset:
-        this.#handleReset(message.id);
+        void this.#handleReset(message.id);
         break;
       default:
         // Ignore unknown methods
@@ -635,19 +709,45 @@ export class QuickJSEngineAdapter {
   }
 
   async #handleInit(id: JsonRpcId, params?: EngineInitParams): Promise<void> {
+    let nextConfig: ResolvedQuickJSConfig;
     try {
-      const nextConfig = resolveNextConfig(this.#config, params);
-      const qjs = await loadQuickJSModule();
-      this.#rejectActiveRun("A new init stopped the active run.");
-      this.dispose();
-      this.#config = nextConfig;
+      nextConfig = resolveNextConfig(this.#config, params);
+    } catch (error) {
+      this.#sendResponse({
+        error: {
+          code: RpcErrorCode.ServerError,
+          message: `Init failed: ${error instanceof Error ? error.message : String(error)}`,
+        },
+        id,
+        jsonrpc: "2.0",
+      });
+      return;
+    }
 
-      this.#runtime = qjs.newRuntime();
-      if (this.#config.memoryLimit > 0) {
-        this.#runtime.setMemoryLimit(this.#config.memoryLimit);
+    const initGeneration = this.#contextGeneration + 1;
+    this.#contextGeneration = initGeneration;
+
+    try {
+      const wasmModule = await loadQuickJSWasmModule();
+      if (initGeneration !== this.#contextGeneration) {
+        return;
       }
 
-      this.#initializeContext();
+      this.#rejectActiveRun("A new init stopped the active run.");
+      this.#disarmInterruptDeadline();
+      this.#cancelAllAsyncWork();
+      this.#disposePendingUnhandledRejections();
+      this.#flushEphemeralHostReturns();
+      this.#disposeRuntimeHooks();
+      this.#resetOutputBatch();
+      this.#disposeVmInstance();
+
+      this.#config = nextConfig;
+      this.#wasmModule = wasmModule;
+      const initialized = await this.#initializeVm(wasmModule, initGeneration);
+      if (!initialized) {
+        return;
+      }
 
       this.#sendResponse({
         id,
@@ -661,6 +761,10 @@ export class QuickJSEngineAdapter {
         },
       });
     } catch (error) {
+      if (initGeneration !== this.#contextGeneration) {
+        return;
+      }
+      this.#disposeVmInstance();
       this.#sendResponse({
         error: {
           code: RpcErrorCode.ServerError,
@@ -674,6 +778,7 @@ export class QuickJSEngineAdapter {
 
   #failSyncRun(id: JsonRpcId, message: string): void {
     this.#cancelAllAsyncWork();
+    this.#disposePendingUnhandledRejections();
     this.#clearActiveRun();
     this.#flushOutputBatch();
     this.#sendResponse({
@@ -703,7 +808,8 @@ export class QuickJSEngineAdapter {
   }
 
   #handleRun(id: JsonRpcId, params?: Partial<EngineRunParams>): void {
-    if (!(this.#context && this.#runtime)) {
+    if (!(this.#vm && isVmUsable(this.#vm))) {
+      this.#syncVmUsability();
       this.#sendResponse({
         error: {
           code: RpcErrorCode.ServerError,
@@ -747,20 +853,27 @@ export class QuickJSEngineAdapter {
     });
 
     try {
-      const result = this.#context.evalCode(params?.code ?? "");
-
-      if (result.error || wasInterruptedByDeadline) {
-        const errorMsg = result.error
-          ? formatErrorHandle(this.#context, result.error)
-          : "InternalError: interrupted";
-        disposeCallResult(result);
+      let resultHandle: JSValueHandle;
+      try {
+        resultHandle = this.#vm.evalCode(params?.code ?? "");
+      } catch (error) {
+        const errorMsg = wasInterruptedByDeadline
+          ? "InternalError: interrupted"
+          : formatThrownError(error);
+        disposeException(error);
+        this.#syncVmUsability();
         this.#failSyncRun(id, errorMsg);
         return;
       }
 
-      this.#trackIfPromise(result.value);
-      valueMsg = this.#safeDump(result.value);
-      result.value.dispose();
+      if (wasInterruptedByDeadline) {
+        resultHandle.dispose();
+        this.#failSyncRun(id, "InternalError: interrupted");
+        return;
+      }
+
+      valueMsg = this.#safeDump(resultHandle);
+      resultHandle.dispose();
       this.#activeRun.returnValue = valueMsg;
 
       const drainStatus = this.#drainMicrotasksUnderInterrupt(
@@ -772,13 +885,16 @@ export class QuickJSEngineAdapter {
         return;
       }
     } catch (error) {
+      disposeException(error);
+      this.#syncVmUsability();
       this.#failSyncRun(
         id,
         `Execution failed: ${error instanceof Error ? error.message : String(error)}`
       );
       return;
     } finally {
-      this.#runtime?.removeInterruptHandler();
+      this.#disarmInterruptDeadline();
+      this.#flushEphemeralHostReturns();
     }
 
     if (
@@ -803,15 +919,13 @@ export class QuickJSEngineAdapter {
   }
 
   /**
-   * Resets the execution context within the existing runtime.
-   * Advances the context generation, cancels pending async work, rejects any
-   * awaiting run, disposes the current QuickJSContext, and creates a fresh one
-   * with all preludes re-injected.
+   * Resets the execution context by disposing the current VM and creating a
+   * fresh VM from the cached `WebAssembly.Module` with all preludes re-injected.
    *
    * @param id - JSON-RPC request ID for the response.
    */
-  #handleReset(id: JsonRpcId): void {
-    if (!this.#runtime) {
+  async #handleReset(id: JsonRpcId): Promise<void> {
+    if (!this.#wasmModule) {
       this.#sendResponse({
         error: {
           code: RpcErrorCode.ServerError,
@@ -823,15 +937,25 @@ export class QuickJSEngineAdapter {
       return;
     }
 
+    const resetGeneration = this.#contextGeneration + 1;
+    this.#contextGeneration = resetGeneration;
+    this.#rejectActiveRun("A reset stopped the active run.");
+    this.#disarmInterruptDeadline();
+    this.#cancelAllAsyncWork();
+    this.#disposePendingUnhandledRejections();
+    this.#flushEphemeralHostReturns();
+    this.#disposeRuntimeHooks();
+    this.#resetOutputBatch();
+    this.#disposeVmInstance();
+
     try {
-      this.#contextGeneration += 1;
-      this.#rejectActiveRun("A reset stopped the active run.");
-      this.#cancelAllAsyncWork();
-      this.#disposeRuntimeHooks();
-      this.#resetOutputBatch();
-      this.#context?.dispose();
-      this.#context = null;
-      this.#initializeContext();
+      const initialized = await this.#initializeVm(
+        this.#wasmModule,
+        resetGeneration
+      );
+      if (!initialized) {
+        return;
+      }
 
       this.#sendResponse({
         id,
@@ -839,6 +963,10 @@ export class QuickJSEngineAdapter {
         result: { reset: true },
       });
     } catch (error) {
+      if (resetGeneration !== this.#contextGeneration) {
+        return;
+      }
+      this.#disposeVmInstance();
       this.#sendResponse({
         error: {
           code: RpcErrorCode.ServerError,
@@ -850,35 +978,127 @@ export class QuickJSEngineAdapter {
     }
   }
 
-  #initializeContext(): void {
-    if (!this.#runtime) {
-      return;
-    }
-    const startMonotonicMs = getMonotonicTimeMs();
-    this.#contextStartMonotonicMs = startMonotonicMs;
-    this.#contextLastPerfNowMs = 0;
-    this.#contextTimeOriginMs =
-      typeof performance !== "undefined" &&
-      typeof performance.timeOrigin === "number" &&
-      Number.isFinite(performance.timeOrigin)
-        ? performance.timeOrigin + startMonotonicMs
-        : Date.now();
+  async #initializeVm(
+    wasmModule: WebAssembly.Module,
+    generation: number
+  ): Promise<boolean> {
     this.#nextTimerId = 1;
     this.#currentTimerNestingLevel = 0;
-    this.#context = this.#runtime.newContext();
+    this.#lastMonotonicClockMs = 0;
+
+    const vm = await QuickJS.create({
+      interruptHandler: () => {
+        if (
+          this.#activeInterruptDeadlineMs !== null &&
+          Date.now() >= this.#activeInterruptDeadlineMs
+        ) {
+          this.#onActiveInterrupt?.();
+          return true;
+        }
+        this.#flushPendingOutputBatchIfDue();
+        return false;
+      },
+      maxStackSize: DEFAULT_QUICKJS_MAX_STACK_BYTES,
+      ...(this.#config.memoryLimit > 0
+        ? { memoryLimit: this.#config.memoryLimit }
+        : {}),
+      onUnhandledRejection: (promise, reason, isHandled) => {
+        this.#handleUnhandledRejection(promise, reason, isHandled);
+      },
+      wasi: (memory) => ({
+        clock_time_get: (
+          clockId: number,
+          _precision: bigint,
+          resultPtr: number
+        ): number => {
+          if (clockId === WASI_CLOCK_REALTIME) {
+            new DataView(memory.buffer).setBigUint64(
+              resultPtr,
+              BigInt(Date.now()) * NS_PER_MS_BIGINT,
+              true
+            );
+            return WASI_ERRNO_SUCCESS;
+          }
+          if (clockId === WASI_CLOCK_MONOTONIC) {
+            const rawMs = getWallAnchoredMonotonicMs();
+            if (rawMs > this.#lastMonotonicClockMs) {
+              this.#lastMonotonicClockMs = rawMs;
+            }
+            new DataView(memory.buffer).setBigUint64(
+              resultPtr,
+              millisecondsToNanosecondsBigInt(this.#lastMonotonicClockMs),
+              true
+            );
+            return WASI_ERRNO_SUCCESS;
+          }
+          return WASI_ERRNO_NOSYS;
+        },
+      }),
+      wasm: wasmModule,
+    });
+
+    if (generation !== this.#contextGeneration) {
+      vm.dispose();
+      return false;
+    }
+
+    this.#vm = vm;
     this.#injectConsole();
     this.#injectWebApis();
+    return true;
+  }
+
+  #handleUnhandledRejection(
+    promise: JSValueHandle,
+    reason: JSValueHandle,
+    isHandled: boolean
+  ): void {
+    const id = promise.identity;
+    const existing = this.#pendingUnhandledRejections.get(id);
+    if (existing) {
+      if (!existing.reasonHandle.disposed) {
+        existing.reasonHandle.dispose();
+      }
+      if (!existing.promiseHandle.disposed) {
+        existing.promiseHandle.dispose();
+      }
+      this.#pendingUnhandledRejections.delete(id);
+    }
+    if (isHandled) {
+      return;
+    }
+    // Retain the Promise handle until flush so QuickJS refcounting cannot free
+    // it and reuse `promise.identity` for a later handled Promise in the same turn.
+    this.#pendingUnhandledRejections.set(id, {
+      promiseHandle: promise.dup(),
+      reasonHandle: reason.dup(),
+    });
+  }
+
+  #createNullObject(): JSValueHandle {
+    if (
+      !(
+        this.#vm &&
+        this.#runtimeHooks &&
+        !this.#runtimeHooks.createNullObject.disposed
+      )
+    ) {
+      throw new Error("Null-object prelude hook is unavailable.");
+    }
+    return this.#vm.callFunction(
+      this.#runtimeHooks.createNullObject,
+      this.#vm.undefined
+    );
   }
 
   #armDeadlineInterrupt(deadlineMs: number, onInterrupt: () => void): void {
-    this.#runtime?.setInterruptHandler(() => {
-      if (Date.now() >= deadlineMs) {
-        onInterrupt();
-        return true;
-      }
-      this.#flushPendingOutputBatchIfDue();
-      return false;
-    });
+    this.#activeInterruptDeadlineMs = deadlineMs;
+    this.#onActiveInterrupt = onInterrupt;
+  }
+
+  #disarmInterruptDeadline(): void {
+    this.#activeInterruptDeadlineMs = null;
+    this.#onActiveInterrupt = null;
   }
 
   #hasActiveAsyncWork(): boolean {
@@ -939,6 +1159,7 @@ export class QuickJSEngineAdapter {
     const run = this.#activeRun;
     this.#clearActiveRun();
     this.#cancelAllAsyncWork();
+    this.#disposePendingUnhandledRejections();
     this.#flushOutputBatch();
     if (!run) {
       return;
@@ -977,9 +1198,6 @@ export class QuickJSEngineAdapter {
     for (const entry of fetchEntries) {
       entry.isSettled = true;
       entry.controller.abort();
-      if (entry.deferred.alive) {
-        entry.deferred.dispose();
-      }
     }
   }
 
@@ -987,73 +1205,92 @@ export class QuickJSEngineAdapter {
     if (!this.#runtimeHooks) {
       return;
     }
-    const { flushUnhandledRejections, reportError, trackPromise } =
+    const { createNullObject, reportError, reportUnhandledRejection } =
       this.#runtimeHooks;
-    if (flushUnhandledRejections.alive) {
-      flushUnhandledRejections.dispose();
+    if (!createNullObject.disposed) {
+      createNullObject.dispose();
     }
-    if (reportError.alive) {
+    if (!reportError.disposed) {
       reportError.dispose();
     }
-    if (trackPromise.alive) {
-      trackPromise.dispose();
+    if (!reportUnhandledRejection.disposed) {
+      reportUnhandledRejection.dispose();
     }
     this.#runtimeHooks = null;
   }
 
-  #trackIfPromise(handle: QuickJSHandle): void {
-    if (!(this.#context && this.#runtimeHooks?.trackPromise.alive)) {
+  #reportGuestError(errorHandle: JSValueHandle): void {
+    if (!this.#vm) {
       return;
     }
-    const state = this.#context.getPromiseState(handle);
-    if ((state as { notAPromise?: boolean }).notAPromise) {
-      return;
-    }
-    if (state.type === "fulfilled") {
-      state.value.dispose();
-    } else if (state.type === "rejected") {
-      state.error.dispose();
-    }
-    const trackResult = this.#context.callFunction(
-      this.#runtimeHooks.trackPromise,
-      this.#context.undefined,
-      handle
-    );
-    disposeCallResult(trackResult);
-  }
-
-  #reportGuestError(errorHandle: QuickJSHandle): void {
-    if (!this.#context) {
-      return;
-    }
-    if (this.#runtimeHooks?.reportError.alive) {
-      const reportResult = this.#context.callFunction(
-        this.#runtimeHooks.reportError,
-        this.#context.undefined,
-        errorHandle
-      );
-      const didFail = Boolean(reportResult.error);
-      disposeCallResult(reportResult);
-      if (!didFail) {
+    if (this.#runtimeHooks && !this.#runtimeHooks.reportError.disposed) {
+      try {
+        this.#vm
+          .callFunction(
+            this.#runtimeHooks.reportError,
+            this.#vm.undefined,
+            errorHandle
+          )
+          .dispose();
         return;
+      } catch (error) {
+        disposeException(error);
       }
     }
-    const message = formatErrorHandle(this.#context, errorHandle);
+    const message = formatErrorHandle(this.#vm, errorHandle);
     this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
     this.#maybeFlushOutputBatch();
   }
 
-  #flushUnhandledRejections(): void {
-    if (
-      !(this.#context && this.#runtimeHooks?.flushUnhandledRejections.alive)
-    ) {
+  #reportUnhandledRejection(reasonHandle: JSValueHandle): void {
+    if (!this.#vm) {
       return;
     }
-    const flushResult = this.#context.callFunction(
-      this.#runtimeHooks.flushUnhandledRejections,
-      this.#context.undefined
-    );
-    disposeCallResult(flushResult);
+    if (
+      this.#runtimeHooks &&
+      !this.#runtimeHooks.reportUnhandledRejection.disposed
+    ) {
+      try {
+        this.#vm
+          .callFunction(
+            this.#runtimeHooks.reportUnhandledRejection,
+            this.#vm.undefined,
+            reasonHandle
+          )
+          .dispose();
+        return;
+      } catch (error) {
+        disposeException(error);
+      }
+    }
+    const message = formatErrorHandle(this.#vm, reasonHandle);
+    this.#outputBatchWriter.appendPrimitiveTokens("error", [
+      "Uncaught (in promise):",
+      message,
+    ]);
+    this.#maybeFlushOutputBatch();
+  }
+
+  #flushUnhandledRejections(): void {
+    if (this.#pendingUnhandledRejections.size === 0) {
+      return;
+    }
+    const pending = Array.from(this.#pendingUnhandledRejections.values());
+    this.#pendingUnhandledRejections.clear();
+    for (const entry of pending) {
+      try {
+        if (this.#vm && !entry.reasonHandle.disposed) {
+          this.#reportUnhandledRejection(entry.reasonHandle);
+        }
+      } finally {
+        if (!entry.reasonHandle.disposed) {
+          entry.reasonHandle.dispose();
+        }
+        if (!entry.promiseHandle.disposed) {
+          entry.promiseHandle.dispose();
+        }
+      }
+    }
   }
 
   #drainMicrotasksUnderInterrupt(
@@ -1062,18 +1299,25 @@ export class QuickJSEngineAdapter {
   ): "ok" | "timeout" {
     while (
       generation === this.#contextGeneration &&
-      this.#runtime?.hasPendingJob()
+      this.#vm &&
+      isVmUsable(this.#vm) &&
+      this.#vm.hasPendingJob()
     ) {
-      const jobResult = this.#runtime.executePendingJobs();
-      if (jobResult.error) {
+      try {
+        this.#vm.executePendingJobs();
+        break;
+      } catch (error) {
         if (wasInterrupted()) {
-          jobResult.error.dispose();
+          disposeException(error);
           return "timeout";
         }
-        this.#reportGuestError(jobResult.error);
-        jobResult.error.dispose();
-      } else {
-        break;
+        if (error instanceof JSException) {
+          this.#reportGuestError(error.handle);
+          error.dispose();
+        } else {
+          this.#syncVmUsability();
+          throw error;
+        }
       }
     }
 
@@ -1088,37 +1332,47 @@ export class QuickJSEngineAdapter {
     return "ok";
   }
 
-  #handleTimerCallResult(
+  #handleTimerCallError(
     entry: ActiveTimerEntry,
-    callResult: ReturnType<QuickJSContext["callFunction"]>,
+    error: unknown,
     wasInterruptedByDeadline: boolean
   ): boolean {
     if (entry.generation !== this.#contextGeneration) {
-      disposeCallResult(callResult);
+      disposeException(error);
       return false;
     }
-
     if (wasInterruptedByDeadline) {
-      disposeCallResult(callResult);
+      disposeException(error);
       this.#failActiveRunWithTimeout("InternalError: interrupted");
       return false;
     }
-
-    if (callResult.error) {
-      this.#reportGuestError(callResult.error);
-      callResult.error.dispose();
-    } else {
-      this.#trackIfPromise(callResult.value);
-      callResult.value.dispose();
+    if (error instanceof JSException) {
+      this.#reportGuestError(error.handle);
+      error.dispose();
+      return true;
     }
-    return true;
+    this.#syncVmUsability();
+    throw error;
+  }
+
+  #executeTimerCall(
+    vm: QuickJS,
+    entry: ActiveTimerEntry,
+    wasInterrupted: () => boolean
+  ): boolean {
+    try {
+      vm.callFunction(entry.callbackHandle, vm.global).dispose();
+      return entry.generation === this.#contextGeneration && !wasInterrupted();
+    } catch (error) {
+      return this.#handleTimerCallError(entry, error, wasInterrupted());
+    }
   }
 
   #invokeTimerCallback(entry: ActiveTimerEntry): void {
     if (
       entry.generation !== this.#contextGeneration ||
       entry.isCleared ||
-      !(this.#context && this.#runtime)
+      !(this.#vm && isVmUsable(this.#vm))
     ) {
       return;
     }
@@ -1141,17 +1395,19 @@ export class QuickJSEngineAdapter {
     });
 
     try {
-      const callResult = this.#context.callFunction(
-        entry.callbackHandle,
-        this.#context.global
+      const shouldContinue = this.#executeTimerCall(
+        this.#vm,
+        entry,
+        () => wasInterruptedByDeadline
       );
-      if (
-        !this.#handleTimerCallResult(
-          entry,
-          callResult,
-          wasInterruptedByDeadline
-        )
-      ) {
+      if (!shouldContinue) {
+        if (
+          entry.generation === this.#contextGeneration &&
+          wasInterruptedByDeadline &&
+          this.#activeRun !== null
+        ) {
+          this.#failActiveRunWithTimeout("InternalError: interrupted");
+        }
         return;
       }
 
@@ -1168,6 +1424,8 @@ export class QuickJSEngineAdapter {
         this.#flushOutputBatch();
       }
     } catch (error) {
+      disposeException(error);
+      this.#syncVmUsability();
       if (entry.generation === this.#contextGeneration) {
         const message = error instanceof Error ? error.message : String(error);
         this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
@@ -1175,9 +1433,10 @@ export class QuickJSEngineAdapter {
       }
     } finally {
       this.#currentTimerNestingLevel = previousNestingLevel;
-      this.#runtime?.removeInterruptHandler();
+      this.#disarmInterruptDeadline();
+      this.#flushEphemeralHostReturns();
       entry.isExecuting = false;
-      if (entry.isCleared && entry.callbackHandle.alive) {
+      if (entry.isCleared && !entry.callbackHandle.disposed) {
         entry.callbackHandle.dispose();
       }
       this.#settleActiveRunIfIdle();
@@ -1185,110 +1444,91 @@ export class QuickJSEngineAdapter {
   }
 
   /**
-   * Safely serializes a QuickJSHandle to a native JS value.
-   *
-   * Uses getPromiseState() to distinguish between regular values
-   * and Promises. For non-Promises, getPromiseState returns
-   * `{ type: "fulfilled", value: handle, notAPromise: true }`
-   * where `value` is the same handle reference. For actual
-   * Promises, it returns a separate handle to the resolved value
-   * (or error) that must be disposed independently.
-   *
-   * Calling dump() directly on a Promise handle crashes with
-   * "Lifetime not alive" because WASM-backed promise internals
-   * are not safely traversable.
+   * Safely serializes a JSValueHandle to a native JS value.
+   * Promises are never dumped directly because `quickjs-wasi` cannot traverse
+   * WASM-backed Promise internals safely.
    */
-  #safeDump(handle: QuickJSHandle): unknown {
-    if (!this.#context) {
+  #safeDump(handle: JSValueHandle): unknown {
+    if (!this.#vm || handle.isPromise) {
       return;
     }
-
-    const state = this.#context.getPromiseState(handle);
-
-    if ((state as { notAPromise?: boolean }).notAPromise) {
-      // Regular value — state.value IS the same handle, do NOT dispose it.
-      return this.#context.dump(handle);
-    }
-
-    if (state.type === "fulfilled") {
-      const value = this.#context.dump(state.value);
-      state.value.dispose();
-      return value;
-    }
-
-    if (state.type === "rejected") {
-      state.error.dispose();
-    }
+    return this.#vm.dump(handle);
   }
 
   #injectConsole(): void {
-    if (!this.#context) {
+    if (!this.#vm) {
       return;
     }
-    const ctx = this.#context;
+    const vm = this.#vm;
 
-    // Avoid ctx.typeof on the primitive fast path because quickjs-emscripten
-    // does not report BigInt types accurately through typeof.
-    const emitPrimitivesHandle = ctx.newFunction(
+    const emitPrimitivesHandle = vm.newFunction(
       "__glyphide_emit_primitives__",
       (methodHandle, tagsHandle, ...valueHandles) => {
-        const method = ctx.getString(methodHandle);
-        const tags = ctx.getString(tagsHandle);
-        const values = decodePrimitiveArgs(ctx, tags, valueHandles);
+        this.#flushEphemeralHostReturns();
+        if (!(methodHandle && tagsHandle)) {
+          return vm.undefined;
+        }
+        const method = methodHandle.toString();
+        const tags = tagsHandle.toString();
+        const values = decodePrimitiveArgs(tags, valueHandles);
         if (values === null) {
-          return;
+          return vm.undefined;
         }
         this.#outputBatchWriter.appendPrimitiveTokens(method, values);
         this.#maybeFlushOutputBatch();
+        return vm.undefined;
       }
     );
 
-    const emitJsonHandle = ctx.newFunction(
+    const emitJsonHandle = vm.newFunction(
       "__glyphide_emit_json__",
       (methodHandle, jsonHandle) => {
-        const method = ctx.getString(methodHandle);
-        const json = ctx.getString(jsonHandle);
+        this.#flushEphemeralHostReturns();
+        if (!(methodHandle && jsonHandle)) {
+          return vm.undefined;
+        }
+        const method = methodHandle.toString();
+        const json = jsonHandle.toString();
         this.#outputBatchWriter.appendRawJsonTokens(method, json);
         this.#maybeFlushOutputBatch();
+        return vm.undefined;
       }
     );
 
-    ctx.setProp(
-      ctx.global,
-      "__glyphide_emit_primitives__",
-      emitPrimitivesHandle
-    );
-    ctx.setProp(ctx.global, "__glyphide_emit_json__", emitJsonHandle);
+    vm.setProp(vm.global, "__glyphide_emit_primitives__", emitPrimitivesHandle);
+    vm.setProp(vm.global, "__glyphide_emit_json__", emitJsonHandle);
     emitPrimitivesHandle.dispose();
     emitJsonHandle.dispose();
 
     // consoleAstSource captures and deletes both global emit bindings immediately.
-    const result = ctx.evalCode(consoleAstSource);
-    if (result.error) {
-      result.error.dispose();
-    } else {
-      result.value.dispose();
+    try {
+      vm.evalCode(consoleAstSource).dispose();
+    } catch (error) {
+      disposeException(error);
+    } finally {
+      this.#flushEphemeralHostReturns();
     }
   }
 
   #injectWebApis(): void {
-    if (!this.#context) {
+    if (!this.#vm) {
       return;
     }
-    const ctx = this.#context;
+    const vm = this.#vm;
 
-    const scheduleTimerHandle = ctx.newFunction(
+    const scheduleTimerHandle = vm.newFunction(
       "__glyphide_schedule_timer__",
       (callbackHandle, delayHandle, isIntervalHandle) => {
-        if (ctx.typeof(callbackHandle) !== "function") {
-          return ctx.newNumber(-1);
+        this.#flushEphemeralHostReturns();
+        if (!callbackHandle?.isFunction) {
+          return this.#trackHostReturn(vm.newNumber(-1));
         }
         if (this.#activeTimers.size >= this.#config.maxTimers) {
-          return ctx.newNumber(-1);
+          return this.#trackHostReturn(vm.newNumber(-1));
         }
 
-        const rawDelay = ctx.getNumber(delayHandle);
-        const isInterval = ctx.dump(isIntervalHandle) === true;
+        const rawDelay = delayHandle ? delayHandle.toNumber() : 0;
+        const isInterval = isIntervalHandle?.toBoolean() === true;
         const normalizedDelay =
           Number.isFinite(rawDelay) && rawDelay > 0 ? rawDelay : 0;
         const nextNestingLevel = this.#currentTimerNestingLevel + 1;
@@ -1327,45 +1567,58 @@ export class QuickJSEngineAdapter {
             }, effectiveDelayMs);
 
         this.#activeTimers.set(timerId, entry);
-        return ctx.newNumber(timerId);
+        return this.#trackHostReturn(vm.newNumber(timerId));
       }
     );
 
-    const clearTimerHandle = ctx.newFunction(
+    const clearTimerHandle = vm.newFunction(
       "__glyphide_clear_timer__",
       (timerIdHandle) => {
-        const timerId = ctx.getNumber(timerIdHandle);
-        this.#clearTimerById(timerId);
+        this.#flushEphemeralHostReturns();
+        if (timerIdHandle) {
+          this.#clearTimerById(timerIdHandle.toNumber());
+        }
+        return vm.undefined;
       }
     );
 
-    const setTimerReferencedHandle = ctx.newFunction(
+    const setTimerReferencedHandle = vm.newFunction(
       "__glyphide_set_timer_ref__",
       (timerIdHandle, isReferencedHandle) => {
-        const timerId = ctx.getNumber(timerIdHandle);
-        const isReferenced = ctx.dump(isReferencedHandle) === true;
+        this.#flushEphemeralHostReturns();
+        if (!timerIdHandle) {
+          return vm.undefined;
+        }
+        const timerId = timerIdHandle.toNumber();
+        const isReferenced = isReferencedHandle?.toBoolean() === true;
         const entry = this.#activeTimers.get(timerId);
         if (entry) {
           entry.isReferenced = isReferenced;
         }
+        return vm.undefined;
       }
     );
 
-    const abortFetchHandle = ctx.newFunction(
+    const abortFetchHandle = vm.newFunction(
       "__glyphide_abort_fetch__",
       (requestIdHandle) => {
-        const requestId = ctx.getNumber(requestIdHandle);
+        this.#flushEphemeralHostReturns();
+        if (!requestIdHandle) {
+          return vm.undefined;
+        }
+        const requestId = requestIdHandle.toNumber();
         const entry = this.#activeFetches.get(requestId);
         if (!entry || entry.isSettled) {
-          return;
+          return vm.undefined;
         }
         // Abort listener settles asynchronously via queueMicrotask to avoid
         // re-entering QuickJS while guest code is still on the WASM stack.
         entry.controller.abort();
+        return vm.undefined;
       }
     );
 
-    const fetchHandle = ctx.newFunction(
+    const fetchHandle = vm.newFunction(
       "__glyphide_fetch__",
       (
         requestIdHandle,
@@ -1375,15 +1628,22 @@ export class QuickJSEngineAdapter {
         bodyKindHandle,
         bodyPayloadHandle
       ) => {
-        const requestId = ctx.getNumber(requestIdHandle);
-        const url = ctx.getString(urlHandle);
-        const method = ctx.getString(methodHandle);
-        const headersJson = ctx.getString(headersJsonHandle);
-        const bodyKind = ctx.getString(bodyKindHandle);
-        const body = decodeFetchRequestBody(ctx, bodyKind, bodyPayloadHandle);
+        this.#flushEphemeralHostReturns();
+        const requestId = requestIdHandle ? requestIdHandle.toNumber() : 0;
+        const url = urlHandle ? urlHandle.toString() : "";
+        const method = methodHandle ? methodHandle.toString() : "GET";
+        const headersJson = headersJsonHandle
+          ? headersJsonHandle.toString()
+          : "[]";
+        const bodyKind = bodyKindHandle ? bodyKindHandle.toString() : "none";
+        const body = decodeFetchRequestBody(bodyKind, bodyPayloadHandle);
         const headers = parseHeadersJson(headersJson);
 
-        const deferred = ctx.newPromise();
+        const deferred = vm.newPromise();
+        // Prevent unhandled host rejections if the VM is disposed while fetch is in flight.
+        deferred.settled.catch(() => {
+          /* ignored */
+        });
         const entry: ActiveFetchEntry = {
           controller: new AbortController(),
           deferred,
@@ -1393,63 +1653,58 @@ export class QuickJSEngineAdapter {
         };
         this.#activeFetches.set(requestId, entry);
         void this.#runHostFetch(entry, { body, headers, method, url });
-        return deferred.handle;
+        return this.#trackHostReturn(deferred.handle);
       }
     );
 
-    ctx.setProp(ctx.global, "__glyphide_schedule_timer__", scheduleTimerHandle);
-    ctx.setProp(ctx.global, "__glyphide_clear_timer__", clearTimerHandle);
-    ctx.setProp(
-      ctx.global,
+    vm.setProp(vm.global, "__glyphide_schedule_timer__", scheduleTimerHandle);
+    vm.setProp(vm.global, "__glyphide_clear_timer__", clearTimerHandle);
+    vm.setProp(
+      vm.global,
       "__glyphide_set_timer_ref__",
       setTimerReferencedHandle
     );
-    ctx.setProp(ctx.global, "__glyphide_abort_fetch__", abortFetchHandle);
-    ctx.setProp(ctx.global, "__glyphide_fetch__", fetchHandle);
+    vm.setProp(vm.global, "__glyphide_abort_fetch__", abortFetchHandle);
+    vm.setProp(vm.global, "__glyphide_fetch__", fetchHandle);
     scheduleTimerHandle.dispose();
     clearTimerHandle.dispose();
     setTimerReferencedHandle.dispose();
     abortFetchHandle.dispose();
     fetchHandle.dispose();
 
-    registerUtilityHostBridges(ctx, {
-      getContextElapsedMs: () => {
-        const elapsed = Math.max(
-          0,
-          getMonotonicTimeMs() - this.#contextStartMonotonicMs
-        );
-        if (elapsed > this.#contextLastPerfNowMs) {
-          this.#contextLastPerfNowMs = elapsed;
-        }
-        return this.#contextLastPerfNowMs;
-      },
+    registerUtilityHostBridges(vm, {
+      createNullObject: () => this.#createNullObject(),
+      flushEphemeralHostReturns: () => this.#flushEphemeralHostReturns(),
+      trackHostReturn: (handle) => this.#trackHostReturn(handle),
     });
 
-    const result = ctx.evalCode(
-      buildWebApisPreludeSource(
-        this.#config.maxTimers,
-        this.#contextTimeOriginMs
-      )
-    );
-    if (result.error) {
-      const message = formatErrorHandle(ctx, result.error);
-      result.error.dispose();
-      throw new Error(`Web API prelude failed: ${message}`);
+    let hooksHandle: JSValueHandle;
+    try {
+      hooksHandle = vm.evalCode(
+        buildWebApisPreludeSource(this.#config.maxTimers)
+      );
+    } catch (error) {
+      const message = formatThrownError(error);
+      disposeException(error);
+      throw new Error(`Web API prelude failed: ${message}`, { cause: error });
+    } finally {
+      this.#flushEphemeralHostReturns();
     }
 
-    const flushUnhandledRejections = ctx.getProp(
-      result.value,
-      "flushUnhandledRejections"
-    );
-    const reportError = ctx.getProp(result.value, "reportError");
-    const trackPromise = ctx.getProp(result.value, "trackPromise");
-    result.value.dispose();
-
-    this.#runtimeHooks = {
-      flushUnhandledRejections,
-      reportError,
-      trackPromise,
-    };
+    try {
+      const createNullObject = hooksHandle.getProp("createNullObject");
+      const reportError = hooksHandle.getProp("reportError");
+      const reportUnhandledRejection = hooksHandle.getProp(
+        "reportUnhandledRejection"
+      );
+      this.#runtimeHooks = {
+        createNullObject,
+        reportError,
+        reportUnhandledRejection,
+      };
+    } finally {
+      hooksHandle.dispose();
+    }
   }
 
   #isFetchEntryActive(entry: ActiveFetchEntry): boolean {
@@ -1457,7 +1712,7 @@ export class QuickJSEngineAdapter {
   }
 
   #applyFetchOutcome(
-    ctx: QuickJSContext,
+    vm: QuickJS,
     entry: ActiveFetchEntry,
     outcome: FetchSettlementOutcome
   ): void {
@@ -1466,10 +1721,18 @@ export class QuickJSEngineAdapter {
       return;
     }
     try {
-      const payloadHandle = buildFetchPayloadHandle(ctx, outcome);
-      entry.deferred.resolve(payloadHandle);
-      payloadHandle.dispose();
+      const payloadHandle = buildFetchPayloadHandle(
+        vm,
+        () => this.#createNullObject(),
+        outcome
+      );
+      try {
+        entry.deferred.resolve(payloadHandle);
+      } finally {
+        payloadHandle.dispose();
+      }
     } catch (error) {
+      disposeException(error);
       this.#rejectFetchDeferred(entry, {
         errorKind: "TypeError",
         message:
@@ -1594,7 +1857,9 @@ export class QuickJSEngineAdapter {
     entry: ActiveFetchEntry,
     outcome: FetchSettlementOutcome
   ): void {
-    if (!(this.#isFetchEntryActive(entry) && this.#context && this.#runtime)) {
+    if (
+      !(this.#isFetchEntryActive(entry) && this.#vm && isVmUsable(this.#vm))
+    ) {
       return;
     }
 
@@ -1605,9 +1870,6 @@ export class QuickJSEngineAdapter {
       ? this.#activeRun.deadlineMs
       : Date.now() + this.#config.timeout;
     if (this.#activeRun && Date.now() >= deadlineMs) {
-      if (entry.deferred.alive) {
-        entry.deferred.dispose();
-      }
       this.#failActiveRunWithTimeout();
       return;
     }
@@ -1618,7 +1880,7 @@ export class QuickJSEngineAdapter {
     });
 
     try {
-      this.#applyFetchOutcome(this.#context, entry, outcome);
+      this.#applyFetchOutcome(this.#vm, entry, outcome);
 
       const drainStatus = this.#drainMicrotasksUnderInterrupt(
         entry.generation,
@@ -1633,16 +1895,16 @@ export class QuickJSEngineAdapter {
         this.#flushOutputBatch();
       }
     } catch (error) {
+      disposeException(error);
+      this.#syncVmUsability();
       if (entry.generation === this.#contextGeneration) {
         const message = error instanceof Error ? error.message : String(error);
         this.#outputBatchWriter.appendPrimitiveTokens("error", [message]);
         this.#flushOutputBatch();
       }
     } finally {
-      this.#runtime?.removeInterruptHandler();
-      if (entry.deferred.alive) {
-        entry.deferred.dispose();
-      }
+      this.#disarmInterruptDeadline();
+      this.#flushEphemeralHostReturns();
       this.#settleActiveRunIfIdle();
     }
   }
@@ -1651,16 +1913,26 @@ export class QuickJSEngineAdapter {
     entry: ActiveFetchEntry,
     outcome: Extract<FetchSettlementOutcome, { ok: false }>
   ): void {
-    if (!(this.#context && entry.deferred.alive)) {
+    if (!this.#vm) {
       return;
     }
-    const ctx = this.#context;
-    const errorHandle = ctx.newObject(ctx.null);
-    const kindHandle = ctx.newString(outcome.errorKind);
-    const messageHandle = ctx.newString(outcome.message);
+    const vm = this.#vm;
+    const errorHandle = this.#createNullObject();
+    const kindHandle = vm.newString(outcome.errorKind);
+    const messageHandle = vm.newString(outcome.message);
     try {
-      ctx.setProp(errorHandle, "errorKind", kindHandle);
-      ctx.setProp(errorHandle, "message", messageHandle);
+      vm.defineProp(
+        errorHandle,
+        "errorKind",
+        kindHandle,
+        DATA_PROPERTY_DESCRIPTOR
+      );
+      vm.defineProp(
+        errorHandle,
+        "message",
+        messageHandle,
+        DATA_PROPERTY_DESCRIPTOR
+      );
       entry.deferred.reject(errorHandle);
     } finally {
       kindHandle.dispose();

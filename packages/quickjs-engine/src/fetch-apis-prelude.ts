@@ -1,8 +1,8 @@
 /**
  * Guest JavaScript source fragment composed into `buildWebApisPreludeSource`.
- * Installs `DOMException`, `Headers`, `AbortSignal`, `AbortController`,
- * `Response`, and `fetch` inside the same IIFE scope as timers and
- * `TrackedPromise`, capturing and deleting all temporary Host Bridge globals.
+ * Captures the native `DOMException` primordial and installs `Headers`,
+ * `AbortSignal`, `AbortController`, `Response`, and `fetch` inside the same
+ * IIFE scope as timers, capturing and deleting all temporary Host Bridge globals.
  */
 export const FETCH_APIS_PRELUDE_BODY = `
   var setTimerRefBridge = globalThis.__glyphide_set_timer_ref__;
@@ -28,75 +28,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
   STANDARD_HTTP_METHODS.POST = true;
   STANDARD_HTTP_METHODS.PUT = true;
 
-  var DOM_EXCEPTION_CODES = ObjectCreate(null);
-  var DOM_EXCEPTION_ENTRIES = [
-    ["INDEX_SIZE_ERR", "IndexSizeError", 1],
-    ["DOMSTRING_SIZE_ERR", null, 2],
-    ["HIERARCHY_REQUEST_ERR", "HierarchyRequestError", 3],
-    ["WRONG_DOCUMENT_ERR", "WrongDocumentError", 4],
-    ["INVALID_CHARACTER_ERR", "InvalidCharacterError", 5],
-    ["NO_DATA_ALLOWED_ERR", null, 6],
-    ["NO_MODIFICATION_ALLOWED_ERR", "NoModificationAllowedError", 7],
-    ["NOT_FOUND_ERR", "NotFoundError", 8],
-    ["NOT_SUPPORTED_ERR", "NotSupportedError", 9],
-    ["INUSE_ATTRIBUTE_ERR", "InUseAttributeError", 10],
-    ["INVALID_STATE_ERR", "InvalidStateError", 11],
-    ["SYNTAX_ERR", "SyntaxError", 12],
-    ["INVALID_MODIFICATION_ERR", "InvalidModificationError", 13],
-    ["NAMESPACE_ERR", "NamespaceError", 14],
-    ["INVALID_ACCESS_ERR", "InvalidAccessError", 15],
-    ["VALIDATION_ERR", null, 16],
-    ["TYPE_MISMATCH_ERR", "TypeMismatchError", 17],
-    ["SECURITY_ERR", "SecurityError", 18],
-    ["NETWORK_ERR", "NetworkError", 19],
-    ["ABORT_ERR", "AbortError", 20],
-    ["URL_MISMATCH_ERR", "URLMismatchError", 21],
-    ["QUOTA_EXCEEDED_ERR", "QuotaExceededError", 22],
-    ["TIMEOUT_ERR", "TimeoutError", 23],
-    ["INVALID_NODE_TYPE_ERR", "InvalidNodeTypeError", 24],
-    ["DATA_CLONE_ERR", "DataCloneError", 25],
-  ];
-
-  for (var entryIndex = 0; entryIndex < DOM_EXCEPTION_ENTRIES.length; entryIndex++) {
-    var domEntry = DOM_EXCEPTION_ENTRIES[entryIndex];
-    if (domEntry[1] !== null) {
-      DOM_EXCEPTION_CODES[domEntry[1]] = domEntry[2];
-    }
-  }
-
-  class DOMException extends NativeError {
-    constructor(message, name) {
-      var normalizedMessage = message === undefined ? "" : NativeString(message);
-      var normalizedName = name === undefined ? "Error" : NativeString(name);
-      super(normalizedMessage);
-      defineHiddenWritableProperty(this, "name", normalizedName);
-      defineHiddenWritableProperty(this, "message", normalizedMessage);
-      var legacyCode = DOM_EXCEPTION_CODES[normalizedName];
-      defineDataProperty(
-        this,
-        "code",
-        legacyCode === undefined ? 0 : legacyCode,
-        true,
-        false,
-        true
-      );
-    }
-  }
-
-  for (var c = 0; c < DOM_EXCEPTION_ENTRIES.length; c++) {
-    var constantEntry = DOM_EXCEPTION_ENTRIES[c];
-    defineSealedConstantProperty(DOMException, constantEntry[0], constantEntry[2]);
-    defineSealedConstantProperty(
-      DOMException.prototype,
-      constantEntry[0],
-      constantEntry[2]
-    );
-  }
-  defineHiddenReadOnlyProperty(
-    DOMException.prototype,
-    NativeToStringTag,
-    "DOMException"
-  );
+  var NativeDOMException = globalThis.DOMException;
 
   function copyArrayBuffer(buffer) {
     if (!buffer) {
@@ -158,11 +90,11 @@ export const FETCH_APIS_PRELUDE_BODY = `
   }
 
   function rejectedPromise(error) {
-    return trackPromise(ReflectApply(nativeReject, NativePromise, [error]));
+    return ReflectApply(nativeReject, NativePromise, [error]);
   }
 
   function resolvedPromise(value) {
-    return trackPromise(ReflectApply(nativeResolve, NativePromise, [value]));
+    return ReflectApply(nativeResolve, NativePromise, [value]);
   }
 
   function isHeaderTrimCode(code) {
@@ -452,7 +384,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
     state.reason =
       reason !== undefined
         ? reason
-        : new DOMException("This operation was aborted", "AbortError");
+        : new NativeDOMException("This operation was aborted", "AbortError");
     if (state.timeoutTimerId !== null) {
       clearTimerBridge(state.timeoutTimerId);
       state.timeoutTimerId = null;
@@ -611,7 +543,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
           state.timeoutTimerId = null;
           triggerSignalAbort(
             signal,
-            new DOMException("The operation was aborted due to timeout", "TimeoutError")
+            new NativeDOMException("The operation was aborted due to timeout", "TimeoutError")
           );
         },
         delayMs,
@@ -938,7 +870,7 @@ export const FETCH_APIS_PRELUDE_BODY = `
         if (signalState && signalState.aborted) {
           return signalState.reason;
         }
-        return new DOMException(message, "AbortError");
+        return new NativeDOMException(message, "AbortError");
       }
       if (errorDescriptor.errorKind === "TypeError") {
         return new NativeTypeError(message);
@@ -948,7 +880,6 @@ export const FETCH_APIS_PRELUDE_BODY = `
     return new NativeError(NativeString(errorDescriptor));
   }
 
-  globalThis.DOMException = DOMException;
   globalThis.Headers = Headers;
   globalThis.AbortSignal = AbortSignal;
   globalThis.AbortController = AbortController;
@@ -1025,32 +956,26 @@ export const FETCH_APIS_PRELUDE_BODY = `
       });
     }
 
-    isAttachingObserver = true;
-    var resultPromise;
-    try {
-      resultPromise = ReflectApply(nativeThen, rawPromise, [
-        function(payload) {
-          if (detachAbortHook) {
-            detachAbortHook();
-            detachAbortHook = null;
-          }
-          if (signalState && signalState.aborted) {
-            throw signalState.reason;
-          }
-          return createResponseFromFetchPayload(payload);
-        },
-        function(errorDescriptor) {
-          if (detachAbortHook) {
-            detachAbortHook();
-            detachAbortHook = null;
-          }
-          throw mapFetchRejectionError(errorDescriptor, signalState);
-        },
-      ]);
-    } finally {
-      isAttachingObserver = false;
-    }
+    var resultPromise = ReflectApply(nativeThen, rawPromise, [
+      function(payload) {
+        if (detachAbortHook) {
+          detachAbortHook();
+          detachAbortHook = null;
+        }
+        if (signalState && signalState.aborted) {
+          throw signalState.reason;
+        }
+        return createResponseFromFetchPayload(payload);
+      },
+      function(errorDescriptor) {
+        if (detachAbortHook) {
+          detachAbortHook();
+          detachAbortHook = null;
+        }
+        throw mapFetchRejectionError(errorDescriptor, signalState);
+      },
+    ]);
 
-    return trackPromise(resultPromise);
+    return resultPromise;
   };
 `;
