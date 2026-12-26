@@ -22,6 +22,17 @@ const CODEMIRROR_CORE_REGEX =
   /node_modules[\\/](?:codemirror|@codemirror[\\/](?:view|state|language|commands|autocomplete|search|lint)|@lezer[\\/](?:common|highlight)|style-mod|w3c-keyname|crelt)[\\/]/u;
 const MICROPYTHON_NODE_IMPORT_REGEX =
   /await\s+import\(["'](?:node:module|path|url|fs)["']\)/gu;
+const PRODUCTION_CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self' https: http:",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join("; ");
 
 function lucideSolidCompatPlugin(): Plugin {
   return {
@@ -90,6 +101,30 @@ function micropythonBrowserCompatPlugin(): Plugin {
   };
 }
 
+// Inject a strict Content Security Policy meta tag in production builds only
+// so development HMR inline scripts and WebSocket connections stay unaffected.
+function productionCspPlugin(): Plugin {
+  return {
+    apply: "build",
+    name: "production-csp",
+    transformIndexHtml: {
+      handler() {
+        return [
+          {
+            attrs: {
+              content: PRODUCTION_CSP_POLICY,
+              "http-equiv": "Content-Security-Policy",
+            },
+            injectTo: "head-prepend",
+            tag: "meta",
+          },
+        ];
+      },
+      order: "post",
+    },
+  };
+}
+
 export default defineConfig({
   base: process.env.VITE_BASE_URL ?? "/",
   build: {
@@ -118,6 +153,7 @@ export default defineConfig({
   },
   plugins: [
     lucideSolidCompatPlugin(),
+    productionCspPlugin(),
     tailwindcss(),
     solid(),
     VitePWA({

@@ -27,6 +27,28 @@ const BLOCKED_TARGETS = [
   "file:///etc/passwd",
 ] as const;
 
+const REQUIRED_CSP_DIRECTIVES = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self' https: http:",
+  "object-src 'none'",
+  "base-uri 'self'",
+] as const;
+
+interface CspViolationRecord {
+  blockedURI: string;
+  effectiveDirective: string;
+  violatedDirective: string;
+}
+
+interface CspAuditWindow {
+  __glyphideCspViolations?: CspViolationRecord[];
+}
+
 const CORS_HEADERS = {
   "access-control-allow-headers": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
@@ -49,6 +71,26 @@ function expectZeroBrowserErrors(errors: ErrorGuardHandle): void {
     httpErrors: [],
     pageErrors: [],
   });
+}
+
+async function installCspViolationListener(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const auditWindow = window as unknown as CspAuditWindow;
+    auditWindow.__glyphideCspViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      auditWindow.__glyphideCspViolations?.push({
+        blockedURI: event.blockedURI,
+        effectiveDirective: event.effectiveDirective,
+        violatedDirective: event.violatedDirective,
+      });
+    });
+  });
+}
+
+async function readCspViolations(page: Page): Promise<CspViolationRecord[]> {
+  return await page.evaluate(
+    () => (window as unknown as CspAuditWindow).__glyphideCspViolations ?? []
+  );
 }
 
 function isBlockedTargetUrl(url: string): boolean {
@@ -525,6 +567,74 @@ test.describe("Glyphide real-browser security suite", () => {
       getOutputSection(page).getByText("TRUST_GATE_FETCH_OK", { exact: false })
     ).toBeVisible();
     expect(probeRequests).toEqual([TRUST_GATE_PROBE_URL]);
+    expectZeroBrowserErrors(errors);
+  });
+
+  it("enforces strict production CSP with zero violations across load, editing, engines, PWA, and public fetch", async ({
+    context,
+    page,
+  }) => {
+    await disableAutoRun(page);
+    await installCspViolationListener(page);
+    const errors = attachStrictErrorGuards(page);
+    const { publicRequests } = await setupNetworkAuditRoutes(
+      context,
+      page,
+      PUBLIC_ECHO_URL
+    );
+
+    await page.goto("/");
+    await waitForEngineReady(page);
+
+    const cspContent = await page.evaluate(
+      () =>
+        document
+          .querySelector('meta[http-equiv="Content-Security-Policy"]')
+          ?.getAttribute("content") ?? null
+    );
+    expect(cspContent).not.toBeNull();
+    const actualDirectives = (cspContent ?? "")
+      .split(";")
+      .map((directive) => directive.trim())
+      .filter((directive) => directive.length > 0);
+    expect(actualDirectives).toEqual([...REQUIRED_CSP_DIRECTIVES]);
+
+    const serviceWorkerState = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) {
+        return "unsupported";
+      }
+      const registration = await navigator.serviceWorker.ready;
+      return registration.active?.state ?? "pending";
+    });
+    expect(["activating", "activated"]).toContain(serviceWorkerState);
+
+    await clickClearOutput(page);
+    await replaceEditorCode(
+      page,
+      [
+        'const marker = "CSP_CM_EDIT_OK";',
+        `fetch("${PUBLIC_ECHO_URL}", { method: "POST", headers: { "X-Custom": "safe-value" }, body: JSON.stringify({ probe: true }) })`,
+        "  .then((res) => res.json())",
+        '  .then((body) => console.log(marker + ":QJS_CSP_FETCH_OK:" + body.ok));',
+      ].join("\n")
+    );
+    await clickRunAndWait(page);
+    await expect(
+      getOutputSection(page).getByText("CSP_CM_EDIT_OK:QJS_CSP_FETCH_OK:true", {
+        exact: false,
+      })
+    ).toBeVisible();
+    expect(publicRequests).toHaveLength(1);
+
+    await switchToMicroPython(page);
+    await clickClearOutput(page);
+    await replaceEditorCode(page, 'print("MP_CSP_EXEC_OK")');
+    await clickRunAndWait(page);
+    await expect(
+      getOutputSection(page).getByText("MP_CSP_EXEC_OK")
+    ).toBeVisible();
+
+    expect(await readCspViolations(page)).toEqual([]);
     expectZeroBrowserErrors(errors);
   });
 });
