@@ -1,3 +1,4 @@
+import "../src/symbol-dispose-polyfill.ts";
 import {
   preloadQuickJSModule,
   QuickJSEngineAdapter,

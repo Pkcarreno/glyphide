@@ -3,17 +3,14 @@ import { buildUtilityApisPreludeBody } from "./utility-apis-prelude.ts";
 
 /**
  * Builds the guest prelude that installs timers, microtasks, fetch APIs,
- * Web utility globals, `structuredClone`, and rejection tracking.
+ * Web utility globals, and `structuredClone`.
  *
  * The adapter binds all `__glyphide_*__` Host Bridge functions on `globalThis`
  * before evaluating this source. The prelude captures and deletes every binding
  * and captures built-in primordials before guest code runs. It returns internal
  * hooks directly to the host without adding private properties to `globalThis`.
  */
-export function buildWebApisPreludeSource(
-  maxTimers: number,
-  contextTimeOrigin: number
-): string {
+export function buildWebApisPreludeSource(maxTimers: number): string {
   return `
 (function() {
   "use strict";
@@ -211,11 +208,6 @@ export function buildWebApisPreludeSource(
   var nativeThen = NativePromise.prototype.then;
   var nativeResolve = NativePromise.resolve;
   var nativeReject = NativePromise.reject;
-  var nativeAll = NativePromise.all;
-  var nativeRace = NativePromise.race;
-  var nativeAllSettled = NativePromise.allSettled;
-  var nativeAny = NativePromise.any;
-  var nativeWithResolvers = NativePromise.withResolvers;
 
   function bypassPromiseSpecies(promise) {
     // Setting own constructor to undefined makes SpeciesConstructor return the
@@ -224,112 +216,9 @@ export function buildWebApisPreludeSource(
     return promise;
   }
 
-  var observedPromises = new NativeWeakSet();
-  var handledPromises = new NativeWeakSet();
-  var unhandledRejections = new NativeMap();
-  var isAttachingObserver = false;
-
-  function markHandled(promise) {
-    if (promise && typeof promise === "object") {
-      ReflectApply(weakSetAdd, handledPromises, [promise]);
-      ReflectApply(mapDelete, unhandledRejections, [promise]);
-    }
+  function createNullObject() {
+    return ObjectCreate(null);
   }
-
-  function trackPromise(promise) {
-    if (isAttachingObserver || !promise || typeof promise !== "object") {
-      return promise;
-    }
-    if (ReflectApply(weakSetHas, observedPromises, [promise])) {
-      return promise;
-    }
-    ReflectApply(weakSetAdd, observedPromises, [promise]);
-    isAttachingObserver = true;
-    try {
-      ReflectApply(nativeThen, promise, [
-        undefined,
-        function(reason) {
-          if (!ReflectApply(weakSetHas, handledPromises, [promise])) {
-            ReflectApply(mapSet, unhandledRejections, [promise, reason]);
-          }
-        },
-      ]);
-    } catch (_ignored) {
-      // Guest mutation of Promise.prototype.constructor must not break tracking.
-    } finally {
-      isAttachingObserver = false;
-    }
-    return promise;
-  }
-
-  NativePromise.prototype.then = function then(onFulfilled, onRejected) {
-    var derived = ReflectApply(nativeThen, this, arguments);
-    markHandled(this);
-    return trackPromise(derived);
-  };
-
-  function TrackedPromise(executor) {
-    if (!new.target) {
-      throw new NativeTypeError("Use new to call the Promise constructor.");
-    }
-    var target = new.target === TrackedPromise ? NativePromise : new.target;
-    var instance = ReflectConstruct(NativePromise, [executor], target);
-    return trackPromise(instance);
-  }
-
-  defineHiddenReadOnlyProperty(TrackedPromise, "name", "Promise");
-  ObjectSetPrototypeOf(TrackedPromise, NativePromise);
-  defineDataProperty(
-    TrackedPromise,
-    "prototype",
-    NativePromise.prototype,
-    false,
-    false,
-    false
-  );
-  // Pointing Promise.prototype.constructor at the wrapper makes sure QuickJS await
-  // calls Promise.prototype.then so caught awaited rejections are marked handled.
-  defineHiddenWritableProperty(
-    NativePromise.prototype,
-    "constructor",
-    TrackedPromise
-  );
-  // Returning NativePromise during observer attachment prevents recursive
-  // re-entry on user Promise subclasses with custom Symbol.species.
-  ObjectDefineProperty(TrackedPromise, SpeciesSymbol, {
-    configurable: true,
-    get: function() {
-      return isAttachingObserver || this === TrackedPromise ? NativePromise : this;
-    },
-  });
-
-  function wrapStaticPromiseMethod(method) {
-    return function() {
-      var receiver = this === TrackedPromise ? NativePromise : this;
-      return trackPromise(ReflectApply(method, receiver, arguments));
-    };
-  }
-
-  TrackedPromise.resolve = wrapStaticPromiseMethod(nativeResolve);
-  TrackedPromise.reject = wrapStaticPromiseMethod(nativeReject);
-  TrackedPromise.all = wrapStaticPromiseMethod(nativeAll);
-  TrackedPromise.race = wrapStaticPromiseMethod(nativeRace);
-  if (typeof nativeAllSettled === "function") {
-    TrackedPromise.allSettled = wrapStaticPromiseMethod(nativeAllSettled);
-  }
-  if (typeof nativeAny === "function") {
-    TrackedPromise.any = wrapStaticPromiseMethod(nativeAny);
-  }
-  if (typeof nativeWithResolvers === "function") {
-    TrackedPromise.withResolvers = function withResolvers() {
-      var receiver = this === TrackedPromise ? NativePromise : this;
-      var result = ReflectApply(nativeWithResolvers, receiver, arguments);
-      trackPromise(result.promise);
-      return result;
-    };
-  }
-
-  globalThis.Promise = TrackedPromise;
 
   function emitError(args) {
     try {
@@ -341,20 +230,8 @@ export function buildWebApisPreludeSource(
     emitError([error]);
   }
 
-  function flushUnhandledRejections() {
-    if (ReflectApply(mapSizeGetter, unhandledRejections, []) === 0) {
-      return;
-    }
-    var pending = [];
-    ReflectApply(mapForEach, unhandledRejections, [
-      function(reason) {
-        pushArrayItem(pending, reason);
-      },
-    ]);
-    ReflectApply(mapClear, unhandledRejections, []);
-    for (var i = 0; i < pending.length; i++) {
-      emitError(["Uncaught (in promise):", pending[i]]);
-    }
+  function reportUnhandledRejection(reason) {
+    emitError(["Uncaught (in promise):", reason]);
   }
 
   function collectExtraArgs(args) {
@@ -439,33 +316,25 @@ export function buildWebApisPreludeSource(
     if (typeof callback !== "function") {
       throw new NativeTypeError("queueMicrotask requires a function callback.");
     }
-    isAttachingObserver = true;
-    try {
-      ReflectApply(nativeThen, resolvedMicrotask, [
-        function() {
-          try {
-            var callbackResult = ReflectApply(callback, undefined, []);
-            if (hasPrototypeInChain(callbackResult, NativePromise.prototype)) {
-              trackPromise(callbackResult);
-            }
-          } catch (error) {
-            reportError(error);
-          }
-        },
-      ]);
-    } finally {
-      isAttachingObserver = false;
-    }
+    ReflectApply(nativeThen, resolvedMicrotask, [
+      function() {
+        try {
+          ReflectApply(callback, undefined, []);
+        } catch (error) {
+          reportError(error);
+        }
+      },
+    ]);
   };
 
   ${FETCH_APIS_PRELUDE_BODY}
 
-  ${buildUtilityApisPreludeBody(contextTimeOrigin)}
+  ${buildUtilityApisPreludeBody()}
 
   return {
-    flushUnhandledRejections: flushUnhandledRejections,
+    createNullObject: createNullObject,
     reportError: reportError,
-    trackPromise: trackPromise,
+    reportUnhandledRejection: reportUnhandledRejection,
   };
 })();
 `;

@@ -36,8 +36,7 @@
   "dependencies": {
     "@glyphide/network-policy": "workspace:*",
     "@glyphide/rpc-protocol": "workspace:*",
-    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
-    "quickjs-emscripten-core": "^0.32.0"
+    "quickjs-wasi": "3.11.0"
   },
   "devDependencies": {
     "@glyphide/orchestrator": "workspace:*",

@@ -17,7 +17,7 @@ const SOLID_JS_IMPORT_REGEX =
   /import\s*\{(?<imports>[^}]+)\}\s*from\s*['"]solid-js['"]/u;
 // Match lazy engine worker and runtime chunks emitted by QuickJS and MicroPython.
 const LAZY_ENGINE_CHUNK_REGEX =
-  /(?:^|\/)(?:quickjs|micropython|emscripten-module|ffi-|module-|worker-factory)/u;
+  /(?:^|\/)(?:quickjs|micropython|worker-factory)/u;
 const CODEMIRROR_CORE_REGEX =
   /node_modules[\\/](?:codemirror|@codemirror[\\/](?:view|state|language|commands|autocomplete|search|lint)|@lezer[\\/](?:common|highlight)|style-mod|w3c-keyname|crelt)[\\/]/u;
 const MICROPYTHON_NODE_IMPORT_REGEX =
@@ -186,13 +186,10 @@ export default defineConfig({
           "**/node_modules/**/*",
           "sw.js",
           "workbox-*.js",
-          // Exclude lazy worker bundles and upstream quickjs-emscripten-core dynamic chunks from precaching.
+          // Exclude lazy engine worker bundles from precaching.
           "assets/quickjs-worker-*.js",
           "assets/micropython-worker-*.js",
           "assets/worker-factory-*.js",
-          "assets/emscripten-module*.js",
-          "assets/ffi-*.js",
-          "assets/module-*.js",
         ],
         globPatterns: ["**/*.{js,css,html}"],
         runtimeCaching: [

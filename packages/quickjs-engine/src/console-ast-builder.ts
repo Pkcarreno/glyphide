@@ -39,13 +39,14 @@ export const consoleAstSource = `
   delete globalThis.__glyphide_emit_json__;
 
   var ReflectApply = Reflect.apply;
+  var NativeObjectPrototype = Object.prototype;
   var ObjectCreate = Object.create;
   var ObjectKeys = Object.keys;
   var ObjectDefineProperty = Object.defineProperty;
   var ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   var ObjectGetPrototypeOf = Object.getPrototypeOf;
-  var objectIsPrototypeOf = Object.prototype.isPrototypeOf;
-  var objectToString = Object.prototype.toString;
+  var objectIsPrototypeOf = NativeObjectPrototype.isPrototypeOf;
+  var objectToString = NativeObjectPrototype.toString;
   var arrayIsArray = Array.isArray;
   var NativeString = String;
   var stringCharCodeAt = NativeString.prototype.charCodeAt;
@@ -59,73 +60,79 @@ export const consoleAstSource = `
   var NativeParseFloat = parseFloat;
   var NativeJSONStringify = JSON.stringify;
   var NativeDate = Date;
+  var NativeDatePrototype = NativeDate.prototype;
   var dateNow = NativeDate.now;
-  var dateGetTime = NativeDate.prototype.getTime;
-  var dateToISOString = NativeDate.prototype.toISOString;
+  var dateGetTime = NativeDatePrototype.getTime;
+  var dateToISOString = NativeDatePrototype.toISOString;
   var NativeRegExp = RegExp;
+  var NativeRegExpPrototype = NativeRegExp.prototype;
   var regExpHasIndicesDescriptor = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "hasIndices"
   );
   var regExpHasIndicesGetter =
     regExpHasIndicesDescriptor && regExpHasIndicesDescriptor.get;
   var regExpGlobalGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "global"
   ).get;
   var regExpIgnoreCaseGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "ignoreCase"
   ).get;
   var regExpMultilineGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "multiline"
   ).get;
   var regExpDotAllDescriptor = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "dotAll"
   );
   var regExpDotAllGetter = regExpDotAllDescriptor && regExpDotAllDescriptor.get;
   var regExpUnicodeGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "unicode"
   ).get;
   var regExpUnicodeSetsDescriptor = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "unicodeSets"
   );
   var regExpUnicodeSetsGetter =
     regExpUnicodeSetsDescriptor && regExpUnicodeSetsDescriptor.get;
   var regExpStickyGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "sticky"
   ).get;
   var regExpSourceGetter = ObjectGetOwnPropertyDescriptor(
-    NativeRegExp.prototype,
+    NativeRegExpPrototype,
     "source"
   ).get;
   var NativeError = Error;
+  var NativeErrorPrototype = NativeError.prototype;
   var NativePromise = Promise;
+  var NativePromisePrototype = NativePromise.prototype;
   var functionToString = Function.prototype.toString;
   var NativeWeakSet = WeakSet;
   var weakSetHas = NativeWeakSet.prototype.has;
   var weakSetAdd = NativeWeakSet.prototype.add;
   var weakSetDelete = NativeWeakSet.prototype.delete;
   var NativeMap = Map;
+  var NativeMapPrototype = NativeMap.prototype;
   var mapSizeGetter = ObjectGetOwnPropertyDescriptor(
-    NativeMap.prototype,
+    NativeMapPrototype,
     "size"
   ).get;
-  var mapEntries = NativeMap.prototype.entries;
+  var mapEntries = NativeMapPrototype.entries;
   var mapIteratorNext = ObjectGetPrototypeOf(
     ReflectApply(mapEntries, new NativeMap(), [])
   ).next;
   var NativeSet = Set;
+  var NativeSetPrototype = NativeSet.prototype;
   var setSizeGetter = ObjectGetOwnPropertyDescriptor(
-    NativeSet.prototype,
+    NativeSetPrototype,
     "size"
   ).get;
-  var setValues = NativeSet.prototype.values;
+  var setValues = NativeSetPrototype.values;
   var setIteratorNext = ObjectGetPrototypeOf(
     ReflectApply(setValues, new NativeSet(), [])
   ).next;
@@ -139,75 +146,6 @@ export const consoleAstSource = `
     dataDescriptor.value = item;
     ObjectDefineProperty(array, array.length, dataDescriptor);
     dataDescriptor.value = undefined;
-  }
-
-  function hasInternalSlot(getter, value) {
-    if (typeof getter !== "function") {
-      return false;
-    }
-    try {
-      ReflectApply(getter, value, []);
-      return true;
-    } catch (_ignored) {
-      return false;
-    }
-  }
-
-  function safeToString(value) {
-    if (typeof value === "string") {
-      return value;
-    }
-    try {
-      return NativeString(value);
-    } catch (_ignored) {
-      try {
-        return ReflectApply(objectToString, value, []);
-      } catch (_ignored2) {
-        return "[Unprintable]";
-      }
-    }
-  }
-
-  function serializeJsonValue(value) {
-    if (value === null) {
-      return "null";
-    }
-    var valueType = typeof value;
-    if (
-      valueType === "string" ||
-      valueType === "number" ||
-      valueType === "boolean"
-    ) {
-      return NativeJSONStringify(value);
-    }
-    if (arrayIsArray(value)) {
-      var arrayOut = "[";
-      for (var i = 0; i < value.length; i++) {
-        if (i > 0) {
-          arrayOut += ",";
-        }
-        var item = value[i];
-        arrayOut += item === undefined ? "null" : serializeJsonValue(item);
-      }
-      return arrayOut + "]";
-    }
-    var keys = ObjectKeys(value);
-    var objectOut = "{";
-    var isFirst = true;
-    for (var k = 0; k < keys.length; k++) {
-      var key = keys[k];
-      var propertyValue = value[key];
-      if (propertyValue === undefined) {
-        continue;
-      }
-      if (!isFirst) {
-        objectOut += ",";
-      }
-      isFirst = false;
-      objectOut +=
-        NativeJSONStringify(key) + ":" + serializeJsonValue(propertyValue);
-    }
-    return objectOut + "}";
   }
 
   function truncateString(value) {
@@ -248,26 +186,257 @@ export const consoleAstSource = `
     return flags;
   }
 
-  function tokenize(value, seen, depth) {
-    if (value === null) return { type: "null" };
-    if (value === undefined) return { type: "undefined" };
+  function safeToString(value) {
+    if (typeof value === "string") {
+      return value;
+    }
+    try {
+      return NativeString(value);
+    } catch (_ignored) {
+      try {
+        return ReflectApply(objectToString, value, []);
+      } catch (_ignored2) {
+        return "[Unprintable]";
+      }
+    }
+  }
+
+  function trySerializeDateToJson(value, seen) {
+    var timestamp;
+    try {
+      timestamp = ReflectApply(dateGetTime, value, []);
+    } catch (_ignored) {
+      return null;
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    var dateValue = "Invalid Date";
+    if (!numberIsNaN(timestamp)) {
+      try {
+        dateValue = ReflectApply(dateToISOString, value, []);
+      } catch (_ignored) {
+        // Fall through to emit "Invalid Date" when toISOString throws.
+      }
+    }
+    return '{"type":"date","value":' + NativeJSONStringify(dateValue) + "}";
+  }
+
+  function trySerializeRegExpToJson(value, seen) {
+    if (value === NativeRegExpPrototype) {
+      return null;
+    }
+    try {
+      ReflectApply(regExpGlobalGetter, value, []);
+    } catch (_ignored) {
+      return null;
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    var regExpSource = "";
+    try {
+      regExpSource = ReflectApply(regExpSourceGetter, value, []);
+    } catch (_ignored) {}
+    return (
+      '{"type":"regexp","source":' +
+      NativeJSONStringify(truncateString(regExpSource)) +
+      ',"flags":' +
+      NativeJSONStringify(readRegExpFlags(value)) +
+      "}"
+    );
+  }
+
+  function serializeErrorToJson(value, seen) {
+    ReflectApply(weakSetDelete, seen, [value]);
+    var errorName = "";
+    var errorMessage = "";
+    var errorStack;
+    try {
+      errorName = value.name ? safeToString(value.name) : "";
+    } catch (_ignored) {}
+    try {
+      errorMessage = value.message ? safeToString(value.message) : "";
+    } catch (_ignored) {}
+    try {
+      errorStack =
+        typeof value.stack === "string" ? truncateString(value.stack) : undefined;
+    } catch (_ignored) {}
+    return (
+      '{"type":"error","name":' +
+      NativeJSONStringify(truncateString(errorName)) +
+      ',"message":' +
+      NativeJSONStringify(truncateString(errorMessage)) +
+      (errorStack !== undefined
+        ? ',"stack":' + NativeJSONStringify(errorStack)
+        : "") +
+      "}"
+    );
+  }
+
+  function trySerializeMapToJson(value, seen, depth) {
+    var mapSize;
+    try {
+      mapSize = ReflectApply(mapSizeGetter, value, []);
+    } catch (_ignored) {
+      return null;
+    }
+    var mapOut = '{"type":"map","entries":[';
+    var mapIterator = ReflectApply(mapEntries, value, []);
+    var mapStep;
+    var mapCount = 0;
+    while (
+      !(mapStep = ReflectApply(mapIteratorNext, mapIterator, [])).done &&
+      mapCount < MAX_COLLECTION_ENTRIES
+    ) {
+      if (mapCount > 0) {
+        mapOut += ",";
+      }
+      mapOut +=
+        "[" +
+        tokenizeToJson(mapStep.value[0], seen, depth + 1) +
+        "," +
+        tokenizeToJson(mapStep.value[1], seen, depth + 1) +
+        "]";
+      mapCount++;
+    }
+    if (mapSize > MAX_COLLECTION_ENTRIES) {
+      if (mapCount > 0) {
+        mapOut += ",";
+      }
+      mapOut +=
+        '[{"type":"string","value":"[Truncated]"},{"type":"string","value":"[Truncated: ' +
+        (mapSize - MAX_COLLECTION_ENTRIES) +
+        ' more entries]"}]';
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    return mapOut + '],"size":' + mapSize + "}";
+  }
+
+  function trySerializeSetToJson(value, seen, depth) {
+    var setSize;
+    try {
+      setSize = ReflectApply(setSizeGetter, value, []);
+    } catch (_ignored) {
+      return null;
+    }
+    var setOut = '{"type":"set","elements":[';
+    var setIterator = ReflectApply(setValues, value, []);
+    var setStep;
+    var setCount = 0;
+    while (
+      !(setStep = ReflectApply(setIteratorNext, setIterator, [])).done &&
+      setCount < MAX_COLLECTION_ENTRIES
+    ) {
+      if (setCount > 0) {
+        setOut += ",";
+      }
+      setOut += tokenizeToJson(setStep.value, seen, depth + 1);
+      setCount++;
+    }
+    if (setSize > MAX_COLLECTION_ENTRIES) {
+      if (setCount > 0) {
+        setOut += ",";
+      }
+      setOut +=
+        '{"type":"string","value":"[Truncated: ' +
+        (setSize - MAX_COLLECTION_ENTRIES) +
+        ' more items]"}';
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    return setOut + '],"size":' + setSize + "}";
+  }
+
+  function serializeMaxDepthToJson(value, seen) {
+    ReflectApply(weakSetDelete, seen, [value]);
+    return '{"type":"string","value":"[Truncated: max depth]"}';
+  }
+
+  function serializeArrayToJson(value, seen, depth) {
+    if (depth >= MAX_TOKENIZE_DEPTH) {
+      return serializeMaxDepthToJson(value, seen);
+    }
+    var arrayOut = '{"type":"array","elements":[';
+    var arrayLimit =
+      value.length < MAX_COLLECTION_ENTRIES
+        ? value.length
+        : MAX_COLLECTION_ENTRIES;
+    for (var i = 0; i < arrayLimit; i++) {
+      if (i > 0) {
+        arrayOut += ",";
+      }
+      arrayOut += tokenizeToJson(value[i], seen, depth + 1);
+    }
+    if (value.length > MAX_COLLECTION_ENTRIES) {
+      if (arrayLimit > 0) {
+        arrayOut += ",";
+      }
+      arrayOut +=
+        '{"type":"string","value":"[Truncated: ' +
+        (value.length - MAX_COLLECTION_ENTRIES) +
+        ' more items]"}';
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    return arrayOut + '],"length":' + value.length + "}";
+  }
+
+  function serializePlainObjectToJson(value, seen, depth) {
+    if (depth >= MAX_TOKENIZE_DEPTH) {
+      return serializeMaxDepthToJson(value, seen);
+    }
+    var objectOut = '{"type":"object","properties":{';
+    var keys = ObjectKeys(value);
+    var keyLimit =
+      keys.length < MAX_COLLECTION_ENTRIES ? keys.length : MAX_COLLECTION_ENTRIES;
+    for (var k = 0; k < keyLimit; k++) {
+      if (k > 0) {
+        objectOut += ",";
+      }
+      var key = keys[k];
+      var serializedValue;
+      try {
+        serializedValue = tokenizeToJson(value[key], seen, depth + 1);
+      } catch (_ignored) {
+        serializedValue = '{"type":"string","value":"[Accessor Error]"}';
+      }
+      objectOut += NativeJSONStringify(key) + ":" + serializedValue;
+    }
+    if (keys.length > MAX_COLLECTION_ENTRIES) {
+      if (keyLimit > 0) {
+        objectOut += ",";
+      }
+      objectOut +=
+        '"[Truncated]":{"type":"string","value":"[Truncated: ' +
+        (keys.length - MAX_COLLECTION_ENTRIES) +
+        ' more properties]"}';
+    }
+    ReflectApply(weakSetDelete, seen, [value]);
+    return objectOut + "}}";
+  }
+
+  function tokenizeToJson(value, seen, depth) {
+    if (value === null) return '{"type":"null"}';
+    if (value === undefined) return '{"type":"undefined"}';
 
     var t = typeof value;
 
-    if (t === "string") return { type: "string", value: truncateString(value) };
-    if (t === "number") {
-      return {
-        type: "number",
-        value: numberIsFinite(value) ? value : NativeString(value)
-      };
+    if (t === "string") {
+      return '{"type":"string","value":' + NativeJSONStringify(truncateString(value)) + "}";
     }
-    if (t === "boolean") return { type: "boolean", value: value };
+    if (t === "number") {
+      return (
+        '{"type":"number","value":' +
+        (numberIsFinite(value)
+          ? NativeString(value)
+          : NativeJSONStringify(NativeString(value))) +
+        "}"
+      );
+    }
+    if (t === "boolean") {
+      return value ? '{"type":"boolean","value":true}' : '{"type":"boolean","value":false}';
+    }
     if (t === "bigint") {
       var bigintText = NativeString(value);
       if (bigintText.length > MAX_STRING_LENGTH) {
-        return { type: "string", value: truncateString(bigintText) };
+        return '{"type":"string","value":' + NativeJSONStringify(truncateString(bigintText)) + "}";
       }
-      return { type: "bigint", value: bigintText };
+      return '{"type":"bigint","value":' + NativeJSONStringify(bigintText) + "}";
     }
     if (t === "function") {
       var src = "";
@@ -278,171 +447,87 @@ export const consoleAstSource = `
       try {
         functionName = typeof value.name === "string" ? value.name : "";
       } catch (_ignored) {}
-      return {
-        type: "function",
-        name: truncateString(functionName),
-        source: truncateString(src)
-      };
+      return (
+        '{"type":"function","name":' +
+        NativeJSONStringify(truncateString(functionName)) +
+        ',"source":' +
+        NativeJSONStringify(truncateString(src)) +
+        "}"
+      );
     }
     if (t === "symbol") {
-      return { type: "symbol", description: truncateString(NativeString(value)) };
+      return (
+        '{"type":"symbol","description":' +
+        NativeJSONStringify(truncateString(NativeString(value))) +
+        "}"
+      );
     }
 
-    if (ReflectApply(weakSetHas, seen, [value])) return { type: "circular" };
+    if (ReflectApply(weakSetHas, seen, [value])) return '{"type":"circular"}';
     ReflectApply(weakSetAdd, seen, [value]);
 
-    if (hasInternalSlot(dateGetTime, value)) {
-      ReflectApply(weakSetDelete, seen, [value]);
-      try {
-        var timestamp = ReflectApply(dateGetTime, value, []);
-        if (!numberIsNaN(timestamp)) {
-          return {
-            type: "date",
-            value: ReflectApply(dateToISOString, value, [])
-          };
-        }
-      } catch (_ignored) {
-        // Fall through to emit "Invalid Date" when Date getters throw.
+    // Check Arrays and exact builtin/plain prototypes first so plain objects
+    // avoid throwing internal-slot TypeErrors during QuickJS-NG stack capture.
+    if (arrayIsArray(value)) {
+      return serializeArrayToJson(value, seen, depth);
+    }
+
+    var proto = ObjectGetPrototypeOf(value);
+    if (proto === NativeObjectPrototype || proto === null) {
+      return serializePlainObjectToJson(value, seen, depth);
+    }
+
+    var builtinJson;
+    if (proto === NativeDatePrototype) {
+      builtinJson = trySerializeDateToJson(value, seen);
+      if (builtinJson !== null) return builtinJson;
+      return serializePlainObjectToJson(value, seen, depth);
+    }
+    if (proto === NativeRegExpPrototype) {
+      builtinJson = trySerializeRegExpToJson(value, seen);
+      if (builtinJson !== null) return builtinJson;
+      return serializePlainObjectToJson(value, seen, depth);
+    }
+    if (proto === NativeMapPrototype) {
+      if (depth >= MAX_TOKENIZE_DEPTH) {
+        return serializeMaxDepthToJson(value, seen);
       }
-      return { type: "date", value: "Invalid Date" };
+      builtinJson = trySerializeMapToJson(value, seen, depth);
+      if (builtinJson !== null) return builtinJson;
+      return serializePlainObjectToJson(value, seen, depth);
     }
-    if (
-      value !== NativeRegExp.prototype &&
-      hasInternalSlot(regExpGlobalGetter, value)
-    ) {
+    if (proto === NativeSetPrototype) {
+      if (depth >= MAX_TOKENIZE_DEPTH) {
+        return serializeMaxDepthToJson(value, seen);
+      }
+      builtinJson = trySerializeSetToJson(value, seen, depth);
+      if (builtinJson !== null) return builtinJson;
+      return serializePlainObjectToJson(value, seen, depth);
+    }
+
+    if (ReflectApply(objectIsPrototypeOf, NativeErrorPrototype, [value])) {
+      return serializeErrorToJson(value, seen);
+    }
+    if (ReflectApply(objectIsPrototypeOf, NativePromisePrototype, [value])) {
       ReflectApply(weakSetDelete, seen, [value]);
-      var regExpSource = "";
-      try {
-        regExpSource = ReflectApply(regExpSourceGetter, value, []);
-      } catch (_ignored) {}
-      return {
-        type: "regexp",
-        source: truncateString(regExpSource),
-        flags: readRegExpFlags(value)
-      };
+      return '{"type":"promise"}';
     }
-    if (ReflectApply(objectIsPrototypeOf, NativeError.prototype, [value])) {
-      ReflectApply(weakSetDelete, seen, [value]);
-      var errorName = "";
-      var errorMessage = "";
-      var errorStack;
-      try {
-        errorName = value.name ? safeToString(value.name) : "";
-      } catch (_ignored) {}
-      try {
-        errorMessage = value.message ? safeToString(value.message) : "";
-      } catch (_ignored) {}
-      try {
-        errorStack = typeof value.stack === "string" ? truncateString(value.stack) : undefined;
-      } catch (_ignored) {}
-      return {
-        type: "error",
-        name: truncateString(errorName),
-        message: truncateString(errorMessage),
-        stack: errorStack
-      };
-    }
-    if (ReflectApply(objectIsPrototypeOf, NativePromise.prototype, [value])) {
-      ReflectApply(weakSetDelete, seen, [value]);
-      return { type: "promise" };
-    }
+
+    builtinJson = trySerializeDateToJson(value, seen);
+    if (builtinJson !== null) return builtinJson;
+    builtinJson = trySerializeRegExpToJson(value, seen);
+    if (builtinJson !== null) return builtinJson;
 
     if (depth >= MAX_TOKENIZE_DEPTH) {
-      ReflectApply(weakSetDelete, seen, [value]);
-      return { type: "string", value: "[Truncated: max depth]" };
+      return serializeMaxDepthToJson(value, seen);
     }
 
-    if (hasInternalSlot(mapSizeGetter, value)) {
-      var entries = [];
-      var mapSize = ReflectApply(mapSizeGetter, value, []);
-      var mapIterator = ReflectApply(mapEntries, value, []);
-      var mapStep;
-      var mapCount = 0;
-      while (
-        !(mapStep = ReflectApply(mapIteratorNext, mapIterator, [])).done &&
-        mapCount < MAX_COLLECTION_ENTRIES
-      ) {
-        pushItem(entries, [
-          tokenize(mapStep.value[0], seen, depth + 1),
-          tokenize(mapStep.value[1], seen, depth + 1)
-        ]);
-        mapCount++;
-      }
-      if (mapSize > MAX_COLLECTION_ENTRIES) {
-        pushItem(entries, [
-          { type: "string", value: "[Truncated]" },
-          {
-            type: "string",
-            value: "[Truncated: " + (mapSize - MAX_COLLECTION_ENTRIES) + " more entries]"
-          }
-        ]);
-      }
-      ReflectApply(weakSetDelete, seen, [value]);
-      return { type: "map", entries: entries, size: mapSize };
-    }
-    if (hasInternalSlot(setSizeGetter, value)) {
-      var elements = [];
-      var setSize = ReflectApply(setSizeGetter, value, []);
-      var setIterator = ReflectApply(setValues, value, []);
-      var setStep;
-      var setCount = 0;
-      while (
-        !(setStep = ReflectApply(setIteratorNext, setIterator, [])).done &&
-        setCount < MAX_COLLECTION_ENTRIES
-      ) {
-        pushItem(elements, tokenize(setStep.value, seen, depth + 1));
-        setCount++;
-      }
-      if (setSize > MAX_COLLECTION_ENTRIES) {
-        pushItem(elements, {
-          type: "string",
-          value: "[Truncated: " + (setSize - MAX_COLLECTION_ENTRIES) + " more items]"
-        });
-      }
-      ReflectApply(weakSetDelete, seen, [value]);
-      return { type: "set", elements: elements, size: setSize };
-    }
+    builtinJson = trySerializeMapToJson(value, seen, depth);
+    if (builtinJson !== null) return builtinJson;
+    builtinJson = trySerializeSetToJson(value, seen, depth);
+    if (builtinJson !== null) return builtinJson;
 
-    if (arrayIsArray(value)) {
-      var arrayElements = [];
-      var arrayLimit =
-        value.length < MAX_COLLECTION_ENTRIES
-          ? value.length
-          : MAX_COLLECTION_ENTRIES;
-      for (var i = 0; i < arrayLimit; i++) {
-        pushItem(arrayElements, tokenize(value[i], seen, depth + 1));
-      }
-      if (value.length > MAX_COLLECTION_ENTRIES) {
-        pushItem(arrayElements, {
-          type: "string",
-          value: "[Truncated: " + (value.length - MAX_COLLECTION_ENTRIES) + " more items]"
-        });
-      }
-      ReflectApply(weakSetDelete, seen, [value]);
-      return { type: "array", elements: arrayElements, length: value.length };
-    }
-
-    // Use a null-prototype map so guest Object.prototype setters cannot interfere.
-    var properties = ObjectCreate(null);
-    var keys = ObjectKeys(value);
-    var keyLimit =
-      keys.length < MAX_COLLECTION_ENTRIES ? keys.length : MAX_COLLECTION_ENTRIES;
-    for (var k = 0; k < keyLimit; k++) {
-      var key = keys[k];
-      try {
-        properties[key] = tokenize(value[key], seen, depth + 1);
-      } catch (_ignored) {
-        properties[key] = { type: "string", value: "[Accessor Error]" };
-      }
-    }
-    if (keys.length > MAX_COLLECTION_ENTRIES) {
-      properties["[Truncated]"] = {
-        type: "string",
-        value: "[Truncated: " + (keys.length - MAX_COLLECTION_ENTRIES) + " more properties]"
-      };
-    }
-    ReflectApply(weakSetDelete, seen, [value]);
-    return { type: "object", properties: properties };
+    return serializePlainObjectToJson(value, seen, depth);
   }
 
   function applyFormatting(args) {
@@ -610,12 +695,16 @@ export const consoleAstSource = `
       }
     }
 
-    var tokens = [];
     var seen = new NativeWeakSet();
+    var json = "[";
     for (var j = 0; j < formatted.length; j++) {
-      pushItem(tokens, tokenize(formatted[j], seen, 0));
+      if (j > 0) {
+        json += ",";
+      }
+      json += tokenizeToJson(formatted[j], seen, 0);
     }
-    emitJson(method, serializeJsonValue(tokens));
+    json += "]";
+    emitJson(method, json);
   }
 
   function emitArgs(method, args) {

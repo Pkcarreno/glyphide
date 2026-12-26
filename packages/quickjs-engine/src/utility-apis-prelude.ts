@@ -1,31 +1,28 @@
 /**
  * Builds the utility fragment for `buildWebApisPreludeSource`.
- * It installs `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`,
- * `btoa`, `performance`, `crypto`, and `structuredClone`.
- * It captures and deletes each temporary Host Bridge global before user code runs.
+ * It installs `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`,
+ * WebIDL-guarded `atob`/`btoa`, `crypto`, and `structuredClone`.
+ * It captures native `performance` and deletes each temporary Host Bridge
+ * global before user code runs.
  */
-export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
+export function buildUtilityApisPreludeBody(): string {
   return `
   var urlParseBridge = globalThis.__glyphide_url_parse__;
   var urlUpdateBridge = globalThis.__glyphide_url_update__;
   var utf8EncodeIntoBridge = globalThis.__glyphide_utf8_encode_into__;
   var textDecoderInitBridge = globalThis.__glyphide_text_decoder_init__;
-  var btoaBytesBridge = globalThis.__glyphide_btoa_bytes__;
-  var atobBytesBridge = globalThis.__glyphide_atob_bytes__;
-  var performanceNowBridge = globalThis.__glyphide_performance_now__;
   var cryptoRandomUuidBridge = globalThis.__glyphide_crypto_random_uuid__;
   var cryptoRandomBytesBridge = globalThis.__glyphide_crypto_random_bytes__;
   delete globalThis.__glyphide_url_parse__;
   delete globalThis.__glyphide_url_update__;
   delete globalThis.__glyphide_utf8_encode_into__;
   delete globalThis.__glyphide_text_decoder_init__;
-  delete globalThis.__glyphide_btoa_bytes__;
-  delete globalThis.__glyphide_atob_bytes__;
-  delete globalThis.__glyphide_performance_now__;
   delete globalThis.__glyphide_crypto_random_uuid__;
   delete globalThis.__glyphide_crypto_random_bytes__;
 
-  var CONTEXT_TIME_ORIGIN = ${contextTimeOrigin};
+  var nativePerformance = globalThis.performance;
+  var nativeAtob = globalThis.atob;
+  var nativeBtoa = globalThis.btoa;
   var MAX_CRYPTO_RANDOM_BYTES = 65536;
   var BINARY_STRING_CHUNK_SIZE = 8192;
   var HEX_DIGITS = "0123456789ABCDEF";
@@ -1150,29 +1147,7 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
         "Failed to execute 'btoa': 1 argument required, but only 0 present."
       );
     }
-    var text = toDOMString(data);
-    if (text.length === 0) {
-      return "";
-    }
-    var bytes = new NativeUint8Array(text.length);
-    for (var i = 0; i < text.length; i++) {
-      var code = ReflectApply(stringCharCodeAt, text, [i]);
-      if (code > 0xff) {
-        throw new DOMException(
-          "The string to be encoded contains characters outside of the Latin1 range.",
-          "InvalidCharacterError"
-        );
-      }
-      bytes[i] = code;
-    }
-    var encoded = btoaBytesBridge(ReflectApply(typedArrayBufferGetter, bytes, []));
-    if (encoded === null) {
-      throw new DOMException(
-        "The string to be encoded contains invalid characters.",
-        "InvalidCharacterError"
-      );
-    }
-    return encoded;
+    return ReflectApply(nativeBtoa, undefined, [data]);
   }
 
   function atob(encodedData) {
@@ -1181,58 +1156,8 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
         "Failed to execute 'atob': 1 argument required, but only 0 present."
       );
     }
-    var text = toDOMString(encodedData);
-    if (ReflectApply(stringIndexOf, text, ["\\0"]) !== -1) {
-      throw new DOMException(
-        "The string to be decoded is not correctly encoded.",
-        "InvalidCharacterError"
-      );
-    }
-    var decoded = atobBytesBridge(text);
-    if (decoded === null) {
-      throw new DOMException(
-        "The string to be decoded is not correctly encoded.",
-        "InvalidCharacterError"
-      );
-    }
-    if (decoded === undefined) {
-      return "";
-    }
-    return codeUnitsToString(new NativeUint8Array(decoded));
+    return ReflectApply(nativeAtob, undefined, [encodedData]);
   }
-
-  var performanceToken = NativeSymbol("PerformanceToken");
-
-  class Performance {
-    constructor(token) {
-      if (token !== performanceToken) {
-        throw new NativeTypeError("Illegal constructor.");
-      }
-    }
-
-    get timeOrigin() {
-      assertSingletonReceiver(this, performanceInstance);
-      return CONTEXT_TIME_ORIGIN;
-    }
-
-    now() {
-      assertSingletonReceiver(this, performanceInstance);
-      return performanceNowBridge();
-    }
-
-    toJSON() {
-      assertSingletonReceiver(this, performanceInstance);
-      return { timeOrigin: CONTEXT_TIME_ORIGIN };
-    }
-  }
-
-  defineHiddenReadOnlyProperty(
-    Performance.prototype,
-    NativeToStringTag,
-    "Performance"
-  );
-
-  var performanceInstance = new Performance(performanceToken);
 
   var cryptoToken = NativeSymbol("CryptoToken");
   var INTEGER_TYPED_ARRAY_TAGS = ObjectCreate(null);
@@ -1273,7 +1198,7 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
       }
       var byteLength = ReflectApply(typedArrayByteLengthGetter, typedArray, []);
       if (byteLength > MAX_CRYPTO_RANDOM_BYTES) {
-        throw new DOMException(
+        throw new NativeDOMException(
           "The ArrayBufferView's byte length (" +
             byteLength +
             ") exceeds the number of bytes of entropy available via this API (65536).",
@@ -1324,7 +1249,7 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
 
   function hasNonCloneableWebApiSlot(value) {
     return (
-      value === performanceInstance ||
+      value === nativePerformance ||
       value === cryptoInstance ||
       ReflectApply(weakMapHas, urlStateMap, [value]) ||
       ReflectApply(weakMapHas, searchParamsStateMap, [value]) ||
@@ -1365,9 +1290,9 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
   }
 
   function createClonedErrorShell(value, message) {
-    if (hasPrototypeInChain(value, DOMException.prototype)) {
+    if (hasPrototypeInChain(value, NativeDOMException.prototype)) {
       var domName = value.name === undefined ? "Error" : NativeString(value.name);
-      return new DOMException(message, domName);
+      return new NativeDOMException(message, domName);
     }
     if (
       NativeAggregateError &&
@@ -1440,13 +1365,13 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
       return value;
     }
     if (valueType === "function") {
-      throw new DOMException(
+      throw new NativeDOMException(
         "Failed to execute 'structuredClone': function could not be cloned.",
         "DataCloneError"
       );
     }
     if (valueType === "symbol") {
-      throw new DOMException(
+      throw new NativeDOMException(
         "Failed to execute 'structuredClone': Symbol could not be cloned.",
         "DataCloneError"
       );
@@ -1457,7 +1382,7 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
     }
 
     if (hasNonCloneableWebApiSlot(value) || hasNonCloneableRuntimeSlot(value)) {
-      throw new DOMException(
+      throw new NativeDOMException(
         "Failed to execute 'structuredClone': object could not be cloned.",
         "DataCloneError"
       );
@@ -1615,7 +1540,6 @@ export function buildUtilityApisPreludeBody(contextTimeOrigin: number): string {
   globalThis.TextDecoder = TextDecoder;
   globalThis.atob = atob;
   globalThis.btoa = btoa;
-  globalThis.performance = performanceInstance;
   globalThis.crypto = cryptoInstance;
   globalThis.structuredClone = structuredClone;
 `;
