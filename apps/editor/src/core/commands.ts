@@ -1,6 +1,6 @@
 import type { Accessor } from "solid-js";
 import { action, createSignal } from "solid-js";
-import type { EngineId } from "./engine/registry.ts";
+import type { EngineId } from "./engine/types.ts";
 import type { EngineModel } from "./models/engine.ts";
 import type { NotificationModel } from "./models/notifications.ts";
 import type { OutputModel } from "./models/output.ts";

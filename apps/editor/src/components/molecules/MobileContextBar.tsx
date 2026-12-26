@@ -12,7 +12,7 @@ import {
   untrack,
 } from "solid-js";
 import { useEditor } from "../../core/context.tsx";
-import type { EngineDefinition } from "../../core/engine/registry.ts";
+import type { EngineDefinition } from "../../core/engine/types.ts";
 import { cn } from "../../helpers/cn.ts";
 import {
   formatCompactOutputSummary,

@@ -14,7 +14,9 @@ import type { CanonicalState } from "@glyphide/url-migration/types";
 import { waitFor } from "@solidjs/testing-library";
 import { createEffect, createRoot, flush, isPending, resolve } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_OUTPUT_MEMORY_PARAM_DESCRIPTOR } from "../engine/param-descriptors.ts";
 import { createEngineRegistry } from "../engine/registry.ts";
+import type { EngineDefinition } from "../engine/types.ts";
 import type { PersistencePort } from "../ports/persistence.ts";
 import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 import { createEngineModel as baseCreateEngineModel } from "./engine.ts";
@@ -1481,12 +1483,18 @@ describe("EngineModel binary output batch and memory budget sync", () => {
   });
 
   it("syncs confirmed maxOutputMemory into output.setMaxMemoryBytes and evicts when shrunk", async () => {
-    const budgetRegistry = createBatchAndBudgetRegistry((params) => ({
-      maxOutputMemory:
-        typeof params.maxOutputMemory === "number"
-          ? params.maxOutputMemory
-          : 4 * 1024 * 1024,
-    }));
+    const budgetRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry((params) => ({
+        maxOutputMemory:
+          typeof params.maxOutputMemory === "number"
+            ? params.maxOutputMemory
+            : 4 * 1024 * 1024,
+      })),
+      getDefinition: (id) => ({
+        ...registry.getDefinition(id),
+        paramDescriptors: [MAX_OUTPUT_MEMORY_PARAM_DESCRIPTOR],
+      }),
+    };
 
     const model = createEngineModel({
       output,
@@ -1520,12 +1528,16 @@ describe("EngineModel binary output batch and memory budget sync", () => {
   });
 
   it("resets output.setMaxMemoryBytes to default when switching to an engine omitting maxOutputMemory", async () => {
-    const mixedRegistry = createBatchAndBudgetRegistry((params) => {
-      if (params.language === "javascript") {
-        return { maxOutputMemory: 16 * 1024 * 1024 };
-      }
-      return {};
-    });
+    const realRegistry = createEngineRegistry();
+    const mixedRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry((params) => {
+        if (params.language === "javascript") {
+          return { maxOutputMemory: 16 * 1024 * 1024 };
+        }
+        return {};
+      }),
+      getDefinition: realRegistry.getDefinition,
+    };
 
     const model = createEngineModel({
       output,
@@ -1539,9 +1551,9 @@ describe("EngineModel binary output batch and memory budget sync", () => {
     expect(output.stats().maxMemoryBytes).toBe(16 * 1024 * 1024);
 
     model.selectEngineEntry({
-      engineId: "micropython",
+      engineId: "mock",
       label: "",
-      language: "python",
+      language: "plaintext",
     });
     await resolve(() => model.engine());
     flush();
@@ -1635,13 +1647,15 @@ describe("EngineModel binary output batch and memory budget sync", () => {
   });
 
   it("ignores invalid maxTimers and maxFetchResponseBytes and prefers valid confirmed integers", async () => {
+    const realRegistry = createEngineRegistry();
     let responseOverride: Record<string, unknown> = {
       maxFetchResponseBytes: 2 * 1024 * 1024,
       maxTimers: 256,
     };
-    const confirmingRegistry = createBatchAndBudgetRegistry(
-      () => responseOverride
-    );
+    const confirmingRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry(() => responseOverride),
+      getDefinition: realRegistry.getDefinition,
+    };
 
     const model = createEngineModel({
       output,
@@ -1687,6 +1701,108 @@ describe("EngineModel binary output batch and memory budget sync", () => {
 
     expect(model.activeInitParams()?.maxTimers).toBeUndefined();
     expect(model.activeInitParams()?.maxFetchResponseBytes).toBeUndefined();
+
+    model.dispose();
+  });
+
+  it("does not leak QuickJS-only init result keys into MicroPython or Mock", async () => {
+    const realRegistry = createEngineRegistry();
+    const echoingRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry(() => ({
+        maxFetchResponseBytes: 8 * 1024 * 1024,
+        maxTimers: 512,
+      })),
+      getDefinition: realRegistry.getDefinition,
+    };
+
+    const model = createEngineModel({
+      output,
+      registry: echoingRegistry,
+      session,
+      settings,
+    });
+
+    model.selectEngineEntry({
+      engineId: "micropython",
+      label: "",
+      language: "python",
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    const micropythonParams = model.activeInitParams();
+    expect(micropythonParams).not.toBeNull();
+    expect(micropythonParams && "maxTimers" in micropythonParams).toBe(false);
+    expect(
+      micropythonParams && "maxFetchResponseBytes" in micropythonParams
+    ).toBe(false);
+
+    model.selectEngineEntry({
+      engineId: "mock",
+      label: "",
+      language: "plaintext",
+    });
+    await resolve(() => model.engine());
+    flush();
+
+    const mockParams = model.activeInitParams();
+    expect(mockParams).not.toBeNull();
+    expect(mockParams && "maxTimers" in mockParams).toBe(false);
+    expect(mockParams && "maxFetchResponseBytes" in mockParams).toBe(false);
+
+    model.dispose();
+  });
+
+  it("validates arbitrary engine parameters through paramDescriptors parseConfirmed", async () => {
+    let responseOverride: Record<string, unknown> = { customRetries: 3 };
+    const customDefinition: EngineDefinition = {
+      ...registry.getDefinition("quickjs"),
+      paramDescriptors: [
+        {
+          isEditable: true,
+          key: "customRetries",
+          label: "Custom Retries",
+          parseConfirmed: (value) =>
+            typeof value === "number" &&
+            Number.isInteger(value) &&
+            value >= 1 &&
+            value <= 5
+              ? value
+              : undefined,
+        },
+      ],
+    };
+    const customRegistry: ReturnType<typeof createEngineRegistry> = {
+      ...createBatchAndBudgetRegistry(() => responseOverride),
+      getDefinition: () => customDefinition,
+    };
+
+    const model = createEngineModel({
+      output,
+      registry: customRegistry,
+      session,
+      settings,
+    });
+
+    await resolve(() => model.engine());
+    flush();
+    expect(model.activeInitParams()?.customRetries).toBe(3);
+
+    responseOverride = { customRetries: 99 };
+    await model.updateEngineConfig({ customRetries: 4 });
+    await resolve(() => model.engine());
+    flush();
+    expect(model.activeInitParams()?.customRetries).toBe(4);
+
+    responseOverride = { customRetries: "invalid" };
+    await model.updateEngineConfig({ customRetries: 0 });
+    await resolve(() => model.engine());
+    flush();
+    const paramsAfterInvalid = model.activeInitParams();
+    expect(paramsAfterInvalid).not.toBeNull();
+    expect(paramsAfterInvalid && "customRetries" in paramsAfterInvalid).toBe(
+      false
+    );
 
     model.dispose();
   });

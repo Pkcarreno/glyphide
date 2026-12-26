@@ -1,8 +1,8 @@
 import type { CanonicalState } from "@glyphide/url-migration/types";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EngineRegistry } from "../engine/registry.ts";
 import { createEngineRegistry } from "../engine/registry.ts";
+import type { EngineRegistry } from "../engine/types.ts";
 import type { UrlPersistencePort } from "../ports/url-persistence.ts";
 import type { WorkspaceSession, WorkspaceSessionDeps } from "./session.ts";
 import {

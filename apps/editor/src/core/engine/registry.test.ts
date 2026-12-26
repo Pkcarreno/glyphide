@@ -6,6 +6,7 @@ import { DEFAULT_MAX_OUTPUT_MEMORY_BYTES } from "@glyphide/rpc-protocol/constant
 import { describe, expect, it } from "vitest";
 import { PYTHON_DEFAULT_BUFFER_CODE } from "../data/python-default-buffer-code.ts";
 import { QUICKJS_DEFAULT_BUFFER_CODE } from "../data/quickjs-default-buffer-code.ts";
+import { quickjsEngineDefinition } from "./definitions/quickjs.ts";
 import { createEngineRegistry, getEngineEntries } from "./registry.ts";
 
 describe("EngineRegistry", () => {
@@ -319,16 +320,20 @@ describe("Engine output formatters", () => {
       const micropythonDefinition = registry.getDefinition("micropython");
       const mockDefinition = registry.getDefinition("mock");
 
-      expect(quickjsDefinition.defaultInitParams.maxTimers).toBe(
+      expect(quickjsEngineDefinition.defaultInitParams.maxTimers).toBe(
         DEFAULT_MAX_TIMERS
       );
-      expect(quickjsDefinition.defaultInitParams.maxTimers).toBe(1024);
-      expect(quickjsDefinition.defaultInitParams.maxFetchResponseBytes).toBe(
-        DEFAULT_MAX_FETCH_RESPONSE_BYTES
-      );
-      expect(quickjsDefinition.defaultInitParams.maxFetchResponseBytes).toBe(
-        4 * 1024 * 1024
-      );
+      expect(quickjsEngineDefinition.defaultInitParams.maxTimers).toBe(1024);
+      expect(
+        quickjsEngineDefinition.defaultInitParams.maxFetchResponseBytes
+      ).toBe(DEFAULT_MAX_FETCH_RESPONSE_BYTES);
+      expect(
+        quickjsEngineDefinition.defaultInitParams.maxFetchResponseBytes
+      ).toBe(4 * 1024 * 1024);
+      expect(quickjsDefinition.defaultInitParams).toMatchObject({
+        maxFetchResponseBytes: DEFAULT_MAX_FETCH_RESPONSE_BYTES,
+        maxTimers: DEFAULT_MAX_TIMERS,
+      });
 
       for (const nonQuickjsDefinition of [
         micropythonDefinition,
@@ -392,6 +397,108 @@ describe("Engine output formatters", () => {
             (descriptor) => descriptor.key === "maxFetchResponseBytes"
           )
         ).toBe(false);
+      }
+    });
+
+    it.each(["quickjs", "micropython", "mock"])(
+      "validates confirmed timeout values via %s descriptor",
+      (engineId) => {
+        const descriptor = registry
+          .getDefinition(engineId)
+          .paramDescriptors.find((item) => item.key === "timeout");
+
+        expect(descriptor?.parseConfirmed).toBeTypeOf("function");
+        expect(descriptor?.parseConfirmed?.(1)).toBe(1);
+        expect(descriptor?.parseConfirmed?.(30_000)).toBe(30_000);
+        expect(descriptor?.parseConfirmed?.(1.5)).toBe(1.5);
+        for (const invalidValue of [
+          0,
+          -1,
+          Number.NaN,
+          Number.POSITIVE_INFINITY,
+          "1000",
+          null,
+          undefined,
+        ]) {
+          expect(descriptor?.parseConfirmed?.(invalidValue)).toBeUndefined();
+        }
+      }
+    );
+
+    it.each(["quickjs", "micropython"])(
+      "validates confirmed maxOutputMemory values via %s descriptor",
+      (engineId) => {
+        const descriptor = registry
+          .getDefinition(engineId)
+          .paramDescriptors.find((item) => item.key === "maxOutputMemory");
+
+        expect(descriptor?.parseConfirmed).toBeTypeOf("function");
+        expect(descriptor?.parseConfirmed?.(1)).toBe(1);
+        expect(
+          descriptor?.parseConfirmed?.(DEFAULT_MAX_OUTPUT_MEMORY_BYTES)
+        ).toBe(DEFAULT_MAX_OUTPUT_MEMORY_BYTES);
+        expect(descriptor?.parseConfirmed?.(1.5)).toBe(1.5);
+        for (const invalidValue of [
+          0,
+          -1,
+          Number.NaN,
+          Number.POSITIVE_INFINITY,
+          "1024",
+          null,
+          undefined,
+        ]) {
+          expect(descriptor?.parseConfirmed?.(invalidValue)).toBeUndefined();
+        }
+      }
+    );
+
+    it("omits maxOutputMemory descriptor from mock", () => {
+      const mockDefinition = registry.getDefinition("mock");
+      expect(
+        mockDefinition.paramDescriptors.some(
+          (descriptor) => descriptor.key === "maxOutputMemory"
+        )
+      ).toBe(false);
+    });
+
+    it("validates confirmed maxTimers and maxFetchResponseBytes via QuickJS descriptors", () => {
+      const quickjsDefinition = registry.getDefinition("quickjs");
+      const timersDescriptor = quickjsDefinition.paramDescriptors.find(
+        (descriptor) => descriptor.key === "maxTimers"
+      );
+      const fetchResponseDescriptor = quickjsDefinition.paramDescriptors.find(
+        (descriptor) => descriptor.key === "maxFetchResponseBytes"
+      );
+
+      expect(timersDescriptor?.parseConfirmed).toBeTypeOf("function");
+      expect(fetchResponseDescriptor?.parseConfirmed).toBeTypeOf("function");
+      expect(timersDescriptor?.parseConfirmed?.(DEFAULT_MAX_TIMERS)).toBe(
+        DEFAULT_MAX_TIMERS
+      );
+      expect(
+        fetchResponseDescriptor?.parseConfirmed?.(
+          DEFAULT_MAX_FETCH_RESPONSE_BYTES
+        )
+      ).toBe(DEFAULT_MAX_FETCH_RESPONSE_BYTES);
+      expect(timersDescriptor?.parseConfirmed?.(1)).toBe(1);
+      expect(fetchResponseDescriptor?.parseConfirmed?.(1)).toBe(1);
+
+      for (const invalidValue of [
+        1024.5,
+        0,
+        -5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        "100",
+        null,
+        undefined,
+      ]) {
+        expect(
+          timersDescriptor?.parseConfirmed?.(invalidValue)
+        ).toBeUndefined();
+        expect(
+          fetchResponseDescriptor?.parseConfirmed?.(invalidValue)
+        ).toBeUndefined();
       }
     });
   });

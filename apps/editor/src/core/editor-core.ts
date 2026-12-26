@@ -1,8 +1,8 @@
 import { createRoot, untrack } from "solid-js";
 import type { EditorCommands } from "./commands.ts";
 import { createEditorCommands } from "./commands.ts";
-import type { EngineRegistry } from "./engine/registry.ts";
 import { createEngineRegistry } from "./engine/registry.ts";
+import type { EngineRegistry } from "./engine/types.ts";
 import type { EngineModel } from "./models/engine.ts";
 import { createEngineModel } from "./models/engine.ts";
 import type { NotificationModel } from "./models/notifications.ts";
