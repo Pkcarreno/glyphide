@@ -5726,5 +5726,81 @@ describe("QuickJSEngineAdapter", () => {
       expect(fakeSymbol.dispose).toBe(installed);
       expect(ensureSymbolDispose(fakeSymbol)).toBe(installed);
     });
+
+    it("serializes fake builtin prototypes as plain objects and preserves builtin subclasses", async () => {
+      const responses: CapturedResponse[] = [];
+      const notifications: CapturedNotification[] = [];
+      wireAdapter(adapter, responses, notifications);
+
+      await sendRequest(adapter, { id: "init", method: EngineMethod.Init });
+      const runResponse = await sendRequest(adapter, {
+        id: "run-proto-edge",
+        method: EngineMethod.Run,
+        params: {
+          code: `
+            class MyDate extends Date {}
+            class MyMap extends Map {}
+            class MySet extends Set {}
+
+            const fakeDate = Object.create(Date.prototype);
+            fakeDate.kind = "fake-date";
+            const fakeMap = Object.create(Map.prototype);
+            fakeMap.kind = "fake-map";
+            const fakeSet = Object.create(Set.prototype);
+            fakeSet.kind = "fake-set";
+            const fakeRegExp = Object.create(RegExp.prototype);
+            fakeRegExp.kind = "fake-regexp";
+
+            console.log(
+              fakeDate,
+              fakeMap,
+              fakeSet,
+              fakeRegExp,
+              new MyDate("2025-05-01T12:00:00.000Z"),
+              new MyMap([["k", 1]]),
+              new MySet(["v"])
+            );
+          `,
+        },
+      });
+
+      expect(runResponse.error).toBeUndefined();
+      const tokens = notifications[0]?.params?.data as ConsoleToken[];
+      expect(tokens[0]).toEqual({
+        properties: { kind: { type: "string", value: "fake-date" } },
+        type: "object",
+      });
+      expect(tokens[1]).toEqual({
+        properties: { kind: { type: "string", value: "fake-map" } },
+        type: "object",
+      });
+      expect(tokens[2]).toEqual({
+        properties: { kind: { type: "string", value: "fake-set" } },
+        type: "object",
+      });
+      expect(tokens[3]).toEqual({
+        properties: { kind: { type: "string", value: "fake-regexp" } },
+        type: "object",
+      });
+      expect(tokens[4]).toEqual({
+        type: "date",
+        value: "2025-05-01T12:00:00.000Z",
+      });
+      expect(tokens[5]).toEqual({
+        entries: [
+          [
+            { type: "string", value: "k" },
+            { type: "number", value: 1 },
+          ],
+        ],
+        size: 1,
+        type: "map",
+      });
+      expect(tokens[6]).toEqual({
+        elements: [{ type: "string", value: "v" }],
+        size: 1,
+        type: "set",
+      });
+    });
   });
 });
