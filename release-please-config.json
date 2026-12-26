@@ -1,15 +1,25 @@
 {
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "packages": {
-    "apps/editor": { "component": "@glyphide/editor" },
-    "packages/rpc-protocol": { "component": "@glyphide/rpc-protocol" },
-    "packages/orchestrator": { "component": "@glyphide/orchestrator" },
-    "packages/url-migration": { "component": "@glyphide/url-migration" },
-    "packages/quickjs-engine": { "component": "@glyphide/quickjs-engine" },
-    "packages/micropython-engine": {
-      "component": "@glyphide/micropython-engine"
+    ".": {
+      "release-type": "node",
+      "package-name": "glyphide",
+      "include-component-in-tag": false,
+      "include-v-in-tag": true,
+      "exclude-paths": [
+        ".agents",
+        ".github",
+        "docs",
+        "packages/mock-engine",
+        "packages/integration-tests"
+      ],
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "apps/editor/package.json",
+          "jsonpath": "$.version"
+        }
+      ]
     }
-  },
-  "plugins": ["node-workspace"],
-  "include-component-in-tag": true,
-  "include-v-in-tag": true
+  }
 }
