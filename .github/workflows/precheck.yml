@@ -41,3 +41,36 @@ jobs:
 
       - name: Run Tests
         run: pnpm run test
+
+  e2e-security:
+    name: E2E Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-node-pnpm-install
+
+      - name: Build Workspace
+        run: pnpm run build
+
+      - name: Read Playwright Version
+        id: playwright-version
+        run: echo "version=$(node -p "require('./apps/editor/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @glyphide/editor exec playwright install --with-deps chromium
+
+      - name: Install Playwright System Dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @glyphide/editor exec playwright install-deps chromium
+
+      - name: Run Browser Security Tests
+        run: pnpm run test:e2e:security

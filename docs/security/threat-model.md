@@ -39,7 +39,7 @@ Every invariant maps to an enforcement owner and at least one automated verifica
 
 - **Tier 1**: Package-colocated unit tests (`pnpm test`).
 - **Tier 2**: Cross-package adversarial integration tests in `packages/integration-tests` (`pnpm test` / `pnpm test:security`).
-- **Tier 3**: Real Chromium Dedicated Worker tests in `apps/editor/e2e/security.spec.ts` (`pnpm test:e2e` and CI `E2E Security` job).
+- **Tier 3**: Real Chromium Dedicated Worker tests in `apps/editor/e2e/security.spec.ts` (`pnpm test:e2e:security` and CI `E2E Security` job).
 
 | ID           | Boundary | Invariant                                                                                                                                                 | Enforced By                                                                                                            | Verified In                                           |
 | ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -85,5 +85,5 @@ Every invariant maps to an enforcement owner and at least one automated verifica
 - **Real-browser Worker security suite (Playwright Chromium, also runs in CI `E2E Security` job):**
 
   ```bash
-  pnpm test:e2e
+  pnpm test:e2e:security
   ```
