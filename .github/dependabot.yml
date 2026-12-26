@@ -10,7 +10,16 @@ updates:
       prefix-development: chore
     versioning-strategy: increase
     groups:
-      all:
+      solid:
+        patterns:
+          - "solid-js"
+          - "@solidjs/*"
+      production-dependencies:
+        dependency-type: "production"
+        patterns:
+          - "*"
+      development-dependencies:
+        dependency-type: "development"
         patterns:
           - "*"
     cooldown:
