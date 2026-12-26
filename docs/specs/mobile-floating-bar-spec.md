@@ -25,7 +25,7 @@ Keep desktop (`>= 768px`) in its existing split horizontal layout (`Header`, `Ed
 
 1. **Single-pane mobile workspace (`< 768px`).** Hide `Header` and `StatusBar` below `md`. Show either `EditorPane` or `ConsolePane` across the full viewport while keeping both panes mounted to preserve editor and console state. Unlock root document vertical scrolling (`min-h-dvh`) below `md` so scrolling in `Code` or `Output` retracts the mobile browser address bar. Keep desktop (`>= 768px`) in locked container scrolling.
 2. **Double-tier floating action bar (`MobileActionBar`).** Render a detached floating dock above `safe-area-inset-bottom` in _Bit-Perfect Noir_ style (flat tonal surfaces, crisp `1px` borders, `rounded-lg` corners, no blurred drop shadows). Respect `bottom`, `left`, and `right` browser safe-area insets with explicit `0px` fallbacks. Let mobile panes bleed behind the bottom safe area with shared dock scroll clearance (`--mobile-dock-clearance`):
-   - **Upper action capsule:** Houses the `Code`/`Output` toggler, state-driven primary action (`Run`/`Stop`/`Trust`/`Retry`), one contextual action slot (`Clear` or `Reload`), and an overflow `More` menu using the existing upward `Dropdown`.
+   - **Upper action capsule:** Houses the two-tab `Code`/`Output` pane switcher, state-driven primary action (`Run`/`Stop`/`Trust`/`Retry`), one contextual action slot (`Clear` or `Reload`), and an overflow `More` menu using the existing upward `Dropdown`.
    - **Lower tucked context bar:** A narrower read-only tray attached below the upper capsule. Collapsed, it shows engine status and one active-pane metric with an expand toggle. Expanded, it grows upward to show complete read-only session telemetry.
 3. **Headerless `ConsolePane` on all viewports.** Remove the internal `Output` / `Clear` bar from `ConsolePane`. Place `Clear` in `StatusBar` next to `OutputUsageIndicator` on desktop, and in the contextual slot of `MobileActionBar` on mobile.
 4. **Clean virtual keyboard and toast coordination.** Hide `MobileActionBar` when `window.visualViewport` shrinks by more than `150px` (soft keyboard open), and move `Toaster` to the top edge on viewports below `md`.
@@ -88,9 +88,10 @@ Create a dedicated mobile organism (for example `apps/editor/src/components/orga
 
 Full dock width with 3 fixed controls and 1 contextual slot:
 
-1. **Pane Toggler (`Code` / `Output`).**
-   - Calls `layout.setActivePane(...)` to switch between `"editor"` and `"console"`.
-   - Displays a compact indicator dot on the `Output` state when new output arrives while `activePane() === "editor"`:
+1. **Pane Switcher (`Code` | `Output`).**
+   - Uses a two-tab `tablist` with a sliding tonal fill and centered bottom accent bar (no outer track border, no icons) and roving `tabindex` keyboard support (`ArrowLeft`, `ArrowRight`, `Home`, `End`).
+   - Calls `layout.setActivePane(...)` idempotently to switch between `"editor"` and `"console"`.
+   - Displays a fixed indicator dot on the `Output` tab when new output arrives while `activePane() === "editor"`:
      - Acid Lime (`bg-primary`) when new standard Output Entries arrive.
      - Error red (`bg-error`) when any new row has `OutputTypeCode.Error` or `OutputTypeCode.Stderr`.
    - Clears the indicator when `activePane()` switches to `"console"` or when `core.output.clearEntries()` runs.

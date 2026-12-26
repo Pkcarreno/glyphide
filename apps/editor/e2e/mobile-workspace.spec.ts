@@ -68,17 +68,26 @@ test.describe("Glyphide mobile workspace smoke tests (390x844)", () => {
     await expect(editorContent).toBeVisible();
     await expect(outputSection).toBeHidden();
 
-    await mobileBar.getByRole("button", { name: "Switch to Output" }).click();
+    const codeTab = mobileBar.getByRole("tab", { name: "Code" });
+    const outputTab = mobileBar.getByRole("tab", { name: "Output" });
+
+    await outputTab.click();
+    await expect(outputTab).toHaveAttribute("aria-selected", "true");
+    await expect(codeTab).toHaveAttribute("aria-selected", "false");
     await expect(outputSection).toBeVisible();
     await expect(outputSection.getByText("Engine ready.")).toBeVisible();
     await expect(editorContent).toBeHidden();
 
-    await mobileBar.getByRole("button", { name: "Switch to Code" }).click();
+    await codeTab.click();
+    await expect(codeTab).toHaveAttribute("aria-selected", "true");
+    await expect(outputTab).toHaveAttribute("aria-selected", "false");
     await expect(editorContent).toBeVisible();
     await expect(outputSection).toBeHidden();
 
     await replaceMobileEditorCode(page, 'console.log("MOBILE_E2E_OK");');
     await mobileBar.getByRole("button", { name: RUN_BUTTON_NAME }).click();
+    await expect(outputTab).toHaveAttribute("aria-selected", "true");
+    await expect(codeTab).toHaveAttribute("aria-selected", "false");
     await expect(outputSection).toBeVisible();
     await expect(editorContent).toBeHidden();
     await expect(outputSection.getByText("MOBILE_E2E_OK")).toBeVisible();

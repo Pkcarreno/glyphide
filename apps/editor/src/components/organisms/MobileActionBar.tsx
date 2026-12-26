@@ -1,6 +1,5 @@
 import { OutputTypeCode } from "@glyphide/rpc-protocol/output-batch";
 import type { JSX } from "@solidjs/web";
-import Code from "lucide-solid/icons/code";
 import EllipsisVertical from "lucide-solid/icons/ellipsis-vertical";
 import ExternalLink from "lucide-solid/icons/external-link";
 import Play from "lucide-solid/icons/play";
@@ -8,7 +7,6 @@ import RefreshCcw from "lucide-solid/icons/refresh-ccw";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import ShieldAlert from "lucide-solid/icons/shield-exclamation-point";
 import Square from "lucide-solid/icons/square";
-import Terminal from "lucide-solid/icons/terminal";
 import Trash from "lucide-solid/icons/trash";
 import type { Accessor, VoidProps } from "solid-js";
 import {
@@ -51,6 +49,10 @@ type OutputIndicatorSource = Pick<
 >;
 
 const MOBILE_MENU_ITEM_CLASS = "min-h-11 px-3 py-2.5";
+const MOBILE_PRESS_FEEDBACK_CLASS =
+  "ease-out-strong transition-[color,background-color,transform] duration-160 active:not-aria-[haspopup]:translate-y-0 active:scale-[0.97] motion-reduce:transition-colors motion-reduce:active:scale-100";
+const MOBILE_PANE_TAB_CLASS =
+  "focus-visible:ring-ring/50 ease-out-strong relative z-10 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2 font-sans text-xs leading-none transition-[color,opacity,transform] duration-160 outline-none select-none active:scale-[0.97] focus-visible:ring-3 motion-reduce:transition-[color,opacity] motion-reduce:active:scale-100";
 
 function isBelowDesktopBreakpoint(): boolean {
   return (
@@ -257,47 +259,102 @@ function createOutputUnreadIndicator(
   return indicator;
 }
 
-function MobilePaneToggler(
+function MobilePaneSwitcher(
   props: VoidProps<{ outputIndicator: OutputIndicatorState }>
 ) {
   const layout = useWorkspaceLayout();
   const isConsoleActive = () => layout.activePane() === "console";
+  const isCodeActive = () => !isConsoleActive();
+  let codeTabRef: HTMLButtonElement | undefined;
+  let outputTabRef: HTMLButtonElement | undefined;
 
-  function handleTogglePane() {
-    layout.setActivePane(isConsoleActive() ? "editor" : "console");
+  function handleTabKeyDown(event: KeyboardEvent) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const nextPane = isConsoleActive() ? "editor" : "console";
+      layout.setActivePane(nextPane);
+      (nextPane === "editor" ? codeTabRef : outputTabRef)?.focus();
+      return;
+    }
+
+    if (event.key === "Home") {
+      event.preventDefault();
+      layout.setActivePane("editor");
+      codeTabRef?.focus();
+      return;
+    }
+
+    if (event.key === "End") {
+      event.preventDefault();
+      layout.setActivePane("console");
+      outputTabRef?.focus();
+    }
   }
 
   return (
-    <Button
-      aria-label={isConsoleActive() ? "Switch to Code" : "Switch to Output"}
-      class="border-outline-variant bg-surface-variant/60 text-on-surface hover:bg-surface-variant relative min-h-11 min-w-22 shrink-0 gap-1.5 rounded-lg px-3 text-xs font-medium"
-      onClick={handleTogglePane}
-      type="button"
-      variant="outline"
+    <div
+      aria-label="Workspace pane"
+      class="relative grid h-11 min-w-29 shrink-0 grid-cols-2"
+      role="tablist"
     >
-      <Show
-        fallback={
-          <>
-            <Icon icon={Terminal} />
-            <span>Output</span>
-          </>
-        }
-        when={isConsoleActive()}
+      <span
+        aria-hidden="true"
+        class={cn(
+          "bg-on-surface/8 dark:bg-on-surface/11 ease-out-strong pointer-events-none absolute inset-y-0 left-0 w-1/2 rounded-lg transition-transform duration-180 motion-reduce:transition-none",
+          "after:bg-on-surface dark:after:bg-primary after:absolute after:bottom-0.75 after:left-1/2 after:h-0.5 after:w-5 after:-translate-x-1/2 after:rounded-full",
+          isConsoleActive() ? "translate-x-full" : "translate-x-0"
+        )}
+        data-pane-indicator={layout.activePane()}
+      />
+      <button
+        aria-selected={isCodeActive() ? "true" : "false"}
+        class={cn(
+          MOBILE_PANE_TAB_CLASS,
+          isCodeActive()
+            ? "text-on-surface font-semibold opacity-100"
+            : "text-on-surface-variant hover:text-on-surface font-medium opacity-72 hover:opacity-95"
+        )}
+        onClick={() => layout.setActivePane("editor")}
+        onKeyDown={handleTabKeyDown}
+        ref={(el) => {
+          codeTabRef = el;
+        }}
+        role="tab"
+        tabindex={isCodeActive() ? 0 : -1}
+        type="button"
       >
-        <Icon icon={Code} />
-        <span>Code</span>
-      </Show>
-      <Show when={props.outputIndicator !== "none"}>
-        <span
-          aria-hidden="true"
-          class={cn(
-            "border-surface pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border",
-            props.outputIndicator === "error" ? "bg-error" : "bg-primary"
-          )}
-          data-indicator={props.outputIndicator}
-        />
-      </Show>
-    </Button>
+        Code
+      </button>
+      <button
+        aria-selected={isConsoleActive() ? "true" : "false"}
+        class={cn(
+          MOBILE_PANE_TAB_CLASS,
+          isConsoleActive()
+            ? "text-on-surface font-semibold opacity-100"
+            : "text-on-surface-variant hover:text-on-surface font-medium opacity-72 hover:opacity-95"
+        )}
+        onClick={() => layout.setActivePane("console")}
+        onKeyDown={handleTabKeyDown}
+        ref={(el) => {
+          outputTabRef = el;
+        }}
+        role="tab"
+        tabindex={isConsoleActive() ? 0 : -1}
+        type="button"
+      >
+        Output
+        <Show when={props.outputIndicator !== "none"}>
+          <span
+            aria-hidden="true"
+            class={cn(
+              "border-surface ease-out-strong pointer-events-none absolute top-1.5 right-1.5 size-2 scale-100 rounded-full border opacity-100 transition-[opacity,transform] duration-160 motion-reduce:transition-opacity starting:scale-85 starting:opacity-0 motion-reduce:starting:scale-100",
+              props.outputIndicator === "error" ? "bg-error" : "bg-primary"
+            )}
+            data-indicator={props.outputIndicator}
+          />
+        </Show>
+      </button>
+    </div>
   );
 }
 
@@ -305,7 +362,10 @@ function MobileTrustButton(_props: VoidProps) {
   const core = useEditor();
   return (
     <Button
-      class="border-log-warn bg-log-warn/10 text-log-warn hover:bg-log-warn/20 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold"
+      class={cn(
+        "border-log-warn bg-log-warn/10 text-log-warn hover:bg-log-warn/20 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold",
+        MOBILE_PRESS_FEEDBACK_CLASS
+      )}
       onClick={() => core.overlays.open("trust-required")}
       type="button"
       variant="outline"
@@ -320,7 +380,10 @@ function MobileRetryButton(_props: VoidProps) {
   const core = useEditor();
   return (
     <Button
-      class="border-error/60 bg-error/15 text-error hover:bg-error/25 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold"
+      class={cn(
+        "border-error/60 bg-error/15 text-error hover:bg-error/25 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold",
+        MOBILE_PRESS_FEEDBACK_CLASS
+      )}
       onClick={() => core.commands.retryEngineInit()}
       type="button"
       variant="outline"
@@ -352,7 +415,10 @@ function MobileRunOrStopButton(_props: VoidProps) {
     <Show
       fallback={
         <Button
-          class="bg-primary text-on-primary hover:bg-primary/90 min-h-11 flex-1 rounded-lg px-3 text-xs font-semibold"
+          class={cn(
+            "bg-primary text-on-primary hover:bg-primary/90 min-h-11 flex-1 rounded-lg px-3 text-xs font-semibold",
+            MOBILE_PRESS_FEEDBACK_CLASS
+          )}
           onClick={handleRunClick}
           type="button"
           variant="primary"
@@ -364,7 +430,10 @@ function MobileRunOrStopButton(_props: VoidProps) {
       when={isRunPending()}
     >
       <Button
-        class="border-error/60 bg-error/15 text-error hover:bg-error/25 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold"
+        class={cn(
+          "border-error/60 bg-error/15 text-error hover:bg-error/25 min-h-11 flex-1 rounded-lg border px-3 text-xs font-semibold",
+          MOBILE_PRESS_FEEDBACK_CLASS
+        )}
         onClick={() => core.commands.interruptExecution()}
         type="button"
         variant="outline"
@@ -421,7 +490,10 @@ function MobileContextualAction(_props: VoidProps) {
       <Show when={shouldShowClear()}>
         <Button
           aria-label="Clear output"
-          class="min-h-11 min-w-11 shrink-0 rounded-lg"
+          class={cn(
+            "min-h-11 min-w-11 shrink-0 rounded-lg",
+            MOBILE_PRESS_FEEDBACK_CLASS
+          )}
           onClick={() => core.output.clearEntries()}
           size="icon"
           type="button"
@@ -433,7 +505,10 @@ function MobileContextualAction(_props: VoidProps) {
       <Show when={shouldShowReload()}>
         <Button
           aria-label="Reload app"
-          class="bg-primary text-on-primary hover:bg-primary/90 min-h-11 min-w-11 shrink-0 rounded-lg"
+          class={cn(
+            "bg-primary text-on-primary hover:bg-primary/90 min-h-11 min-w-11 shrink-0 rounded-lg",
+            MOBILE_PRESS_FEEDBACK_CLASS
+          )}
           disabled={isUpdating()}
           onClick={handleReloadClick}
           size="icon"
@@ -456,7 +531,10 @@ function MobileOverflowMenu(_props: VoidProps) {
       <Dropdown.Trigger
         aria-label="More"
         as={Button}
-        class="relative min-h-11 min-w-11 shrink-0 rounded-lg"
+        class={cn(
+          "relative min-h-11 min-w-11 shrink-0 rounded-lg",
+          MOBILE_PRESS_FEEDBACK_CLASS
+        )}
         size="icon"
         type="button"
         variant="ghost"
@@ -559,7 +637,7 @@ interface MobileActionBarProps
 
 /**
  * Detached floating action bar for mobile viewports below the `md` breakpoint.
- * Holds the pane toggler, primary action, contextual slot, overflow menu,
+ * Holds the pane switcher, primary action, contextual slot, overflow menu,
  * and the tucked read-only context bar underneath.
  */
 function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
@@ -637,7 +715,7 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
         {...rest}
       >
         <div class="bg-surface ring-on-surface/10 pointer-events-auto relative z-10 flex w-full max-w-md items-center gap-1 rounded-xl p-1 ring-1">
-          <MobilePaneToggler outputIndicator={outputIndicator()} />
+          <MobilePaneSwitcher outputIndicator={outputIndicator()} />
           <MobilePrimaryAction />
           <MobileContextualAction />
           <MobileOverflowMenu />
