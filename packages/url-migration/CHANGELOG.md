@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/url-migration-v1.1.1...@glyphide/url-migration-v1.2.0) (2026-12-26)
+
+
+### Features
+
+* **url-migration:** add streaming 512 KB decompression cap ([#401](https://github.com/Pkcarreno/glyphide/issues/401)) ([#409](https://github.com/Pkcarreno/glyphide/issues/409)) ([7186ea2](https://github.com/Pkcarreno/glyphide/commit/7186ea23e76138fbe5580c3c2c9270b4057a04ca))
+
 ## [1.1.1](https://github.com/Pkcarreno/glyphide/compare/@glyphide/url-migration-v1.1.0...@glyphide/url-migration-v1.1.1) (2026-12-22)
 
 
