@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.5.0](https://github.com/Pkcarreno/glyphide/compare/v3.4.0...v3.5.0) (2026-12-27)
+
+
+### Features
+
+* **quickjs-engine:** migrate runtime from quickjs-emscripten to quickjs-wasi ([#421](https://github.com/Pkcarreno/glyphide/issues/421)) ([#422](https://github.com/Pkcarreno/glyphide/issues/422)) ([a3f83c5](https://github.com/Pkcarreno/glyphide/commit/a3f83c5b0c0e323d34b2c8f107b8b809224cba32))
+
+
+### Bug Fixes
+
+* **deps:** bump es-toolkit from 1.52.0 to 1.54.0 ([#354](https://github.com/Pkcarreno/glyphide/issues/354)) ([e83b8dd](https://github.com/Pkcarreno/glyphide/commit/e83b8ddcb18ad62f37aa3a2f08409094f9f11781))
+* **deps:** bump the production-dependencies group across 1 directory with 4 updates ([#417](https://github.com/Pkcarreno/glyphide/issues/417)) ([c4f2871](https://github.com/Pkcarreno/glyphide/commit/c4f2871a454283fb3fe81b7bce0db2880d6ed07d))
+* **editor:** avoid iOS Safari edge pockets from fixed overlays ([#424](https://github.com/Pkcarreno/glyphide/issues/424)) ([a49868e](https://github.com/Pkcarreno/glyphide/commit/a49868efc48152d0b94c7f1af2c239c0309d0759))
+* **editor:** fix markdown lint and exclude non-app files from Tailwind scan ([#426](https://github.com/Pkcarreno/glyphide/issues/426)) ([6e5a161](https://github.com/Pkcarreno/glyphide/commit/6e5a161494f65f9a2beb10f2e5402df3fdcf4da8))
+
 ## [3.4.0](https://github.com/Pkcarreno/glyphide/compare/@glyphide/editor-v3.3.1...@glyphide/editor-v3.4.0) (2026-12-26)
 
 
