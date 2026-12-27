@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareModal } from "./ShareModal.tsx";
 
 const mockDownloadBufferToFile = vi.fn().mockResolvedValue(undefined);
+const mockCloseOverlay = vi.fn();
 const [mockIsOpen, setMockIsOpen] = createSignal(false);
 
 vi.mock("../../core/context", () => ({
@@ -13,6 +14,7 @@ vi.mock("../../core/context", () => ({
       activeLanguage: () => "javascript",
     },
     overlays: {
+      close: mockCloseOverlay,
       isOpen: (id: string) => id === "share" && mockIsOpen(),
     },
     session: {
@@ -32,7 +34,8 @@ Object.defineProperty(navigator, "clipboard", {
 
 describe("ShareModal", () => {
   beforeEach(() => {
-    mockDownloadBufferToFile.mockClear();
+    mockDownloadBufferToFile.mockReset().mockResolvedValue(undefined);
+    mockCloseOverlay.mockClear();
     setMockIsOpen(false);
     vi.clearAllMocks();
   });
@@ -93,6 +96,59 @@ describe("ShareModal", () => {
     const { getByText } = render(() => <ShareModal />);
     fireEvent.click(getByText("Download as file"));
     expect(mockDownloadBufferToFile).toHaveBeenCalled();
+  });
+
+  it("shows an inline alert when Download as file rejects and clears it on successful retry", async () => {
+    mockDownloadBufferToFile.mockRejectedValueOnce(new Error("Disk full"));
+    setMockIsOpen(true);
+    const { findByRole, getByRole, queryByRole } = render(() => <ShareModal />);
+
+    fireEvent.click(getByRole("button", { name: "Download as file" }));
+
+    const alert = await findByRole("alert");
+    expect(alert.textContent).toBe("Download failed: Disk full");
+
+    mockDownloadBufferToFile.mockResolvedValueOnce(undefined);
+    fireEvent.click(getByRole("button", { name: "Download as file" }));
+    await Promise.resolve();
+
+    expect(queryByRole("alert")).toBeNull();
+  });
+
+  it("clears the download error alert when the share dialog closes", async () => {
+    mockDownloadBufferToFile.mockRejectedValueOnce(new Error("Blocked"));
+    setMockIsOpen(true);
+    const { findByRole, getByRole, queryByRole } = render(() => <ShareModal />);
+
+    fireEvent.click(getByRole("button", { name: "Download as file" }));
+    expect((await findByRole("alert")).textContent).toBe(
+      "Download failed: Blocked"
+    );
+
+    fireEvent.click(getByRole("button", { name: "Close share dialog" }));
+    expect(mockCloseOverlay).toHaveBeenCalledWith("share");
+    expect(queryByRole("alert")).toBeNull();
+  });
+
+  it("ignores download rejection when unmounted before the promise settles", async () => {
+    let rejectDownload!: (reason?: unknown) => void;
+    mockDownloadBufferToFile.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectDownload = reject;
+        })
+    );
+    setMockIsOpen(true);
+    const { getByRole, unmount } = render(() => <ShareModal />);
+
+    fireEvent.click(getByRole("button", { name: "Download as file" }));
+    unmount();
+
+    rejectDownload(new Error("Late failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it.each([{ buttonLabel: "Copy Link" }, { buttonLabel: "Copy iframe" }])(

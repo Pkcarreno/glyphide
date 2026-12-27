@@ -122,11 +122,6 @@ vi.mock("../../core/context.tsx", () => ({
       clearEntries: clearEntriesMock,
       stats: mockOutputStats,
     },
-    notifications: {
-      activeToasts: () => [],
-      items: () => [],
-      unreadCount: () => 0,
-    },
     overlays: {
       isOpen: () => false,
       open: openOverlayMock,

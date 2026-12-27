@@ -2,7 +2,6 @@ import type { Accessor } from "solid-js";
 import { action, createSignal } from "solid-js";
 import type { EngineId } from "./engine/types.ts";
 import type { EngineModel } from "./models/engine.ts";
-import type { NotificationModel } from "./models/notifications.ts";
 import type { OutputModel } from "./models/output.ts";
 import type { OverlayModel } from "./models/overlay.ts";
 import type { WorkspaceSession } from "./models/session.ts";
@@ -13,7 +12,6 @@ import type { FileIoPort } from "./ports/file-io.ts";
 export interface EditorCommandsDeps {
   engine: EngineModel;
   fileIo: FileIoPort;
-  notifications: NotificationModel;
   output: OutputModel;
   overlays: OverlayModel;
   session: WorkspaceSession;
@@ -183,16 +181,7 @@ export function createEditorCommands(deps: EditorCommandsDeps): EditorCommands {
     const extension = languageToExtension(deps.session.activeLanguage());
     const filename = `${baseName}${extension}`;
 
-    try {
-      await deps.fileIo.writeFile(filename, content);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      deps.notifications.dispatchNotification({
-        description: message,
-        title: "Download failed",
-        type: "error",
-      });
-    }
+    await deps.fileIo.writeFile(filename, content);
   }
 
   function dispose(): void {

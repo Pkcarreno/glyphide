@@ -57,6 +57,12 @@ export function ShareModal(props: VoidProps<ShareModalProps>) {
   const core = useEditor();
 
   const [isNameIncluded, setIsNameIncluded] = createSignal(true);
+  const [downloadError, setDownloadError] = createSignal<string | null>(null);
+  let isDisposed = false;
+
+  onCleanup(() => {
+    isDisposed = true;
+  });
 
   const isUrlShareable = () => core.session.isUrlShareable();
 
@@ -74,14 +80,30 @@ export function ShareModal(props: VoidProps<ShareModalProps>) {
   const linkFeedback = createCopyFeedback(buildShareUrl);
   const iframeFeedback = createCopyFeedback(buildIframeCode);
 
-  const handleDownload = () => {
-    core.commands.downloadBufferToFile();
+  const handleDownload = async () => {
+    setDownloadError(null);
+    try {
+      await core.commands.downloadBufferToFile();
+    } catch (error: unknown) {
+      if (isDisposed) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      setDownloadError(`Download failed: ${message}`);
+    }
   };
 
   const switchId = createUniqueId();
 
   return (
-    <OverlayDialog.Root overlayId="share">
+    <OverlayDialog.Root
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          setDownloadError(null);
+        }
+      }}
+      overlayId="share"
+    >
       <OverlayDialog.Content
         class={cn("w-full max-w-lg overflow-hidden p-0", props.class)}
         {...rest}
@@ -144,6 +166,15 @@ export function ShareModal(props: VoidProps<ShareModalProps>) {
               Download as file
             </Button>
           </div>
+
+          <Show when={downloadError()}>
+            <p
+              class="border-error/40 bg-error/10 text-error rounded-md border px-3 py-2 text-sm"
+              role="alert"
+            >
+              {downloadError()}
+            </p>
+          </Show>
         </div>
 
         <div class="border-outline-variant bg-surface-variant/50 border-t px-5 py-5">

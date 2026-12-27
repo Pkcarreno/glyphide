@@ -5,8 +5,6 @@ import { createEngineRegistry } from "./engine/registry.ts";
 import type { EngineRegistry } from "./engine/types.ts";
 import type { EngineModel } from "./models/engine.ts";
 import { createEngineModel } from "./models/engine.ts";
-import type { NotificationModel } from "./models/notifications.ts";
-import { createNotificationModel } from "./models/notifications.ts";
 import type { OutputModel } from "./models/output.ts";
 import { createOutputModel } from "./models/output.ts";
 import type { OverlayModel } from "./models/overlay.ts";
@@ -45,7 +43,6 @@ export interface EditorCore {
   engineRegistry: EngineRegistry;
   /** Local file IO port (read/write). */
   fileIo: FileIoPort;
-  notifications: NotificationModel;
   output: OutputModel;
   overlays: OverlayModel;
   session: WorkspaceSession;
@@ -72,7 +69,6 @@ export function createEditorCore(deps: EditorCoreDeps): EditorCore {
     const overlays = createOverlayModel(
       initialTrustRequired ? ["trust-required"] : []
     );
-    const notifications = createNotificationModel();
     const engine = createEngineModel({
       output,
       registry: engineRegistry,
@@ -83,7 +79,6 @@ export function createEditorCore(deps: EditorCoreDeps): EditorCore {
     const commands = createEditorCommands({
       engine,
       fileIo: deps.fileIo,
-      notifications,
       output,
       overlays,
       session,
@@ -94,7 +89,6 @@ export function createEditorCore(deps: EditorCoreDeps): EditorCore {
       commands.dispose();
       engine.dispose();
       output.dispose();
-      notifications.dispose();
       session.dispose();
       settings.dispose();
       disposeRoot();
@@ -106,7 +100,6 @@ export function createEditorCore(deps: EditorCoreDeps): EditorCore {
       engine,
       engineRegistry,
       fileIo: deps.fileIo,
-      notifications,
       output,
       overlays,
       session,

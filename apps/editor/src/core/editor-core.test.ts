@@ -98,7 +98,6 @@ describe("EditorCore", () => {
     expect(core.output).toBeDefined();
     expect(core.engine).toBeDefined();
     expect(core.engineRegistry).toBeDefined();
-    expect(core.notifications).toBeDefined();
     expect(core.commands).toBeDefined();
     expect(core.shortcuts).toBeDefined();
   });
@@ -133,19 +132,6 @@ describe("EditorCore", () => {
     const toggleSpy = vi.spyOn(core.overlays, "toggle");
     core.overlays.toggle("settings");
     expect(toggleSpy).toHaveBeenCalledWith("settings");
-
-    const dispatchNotificationSpy = vi.spyOn(
-      core.notifications,
-      "dispatchNotification"
-    );
-    core.notifications.dispatchNotification({
-      title: "Test",
-      type: "success",
-    });
-    expect(dispatchNotificationSpy).toHaveBeenCalledWith({
-      title: "Test",
-      type: "success",
-    });
   });
 
   it("cleans up resources on dispose", () => {
@@ -157,14 +143,12 @@ describe("EditorCore", () => {
 
     const disposeEngineSpy = vi.spyOn(core.engine, "dispose");
     const disposeOutputSpy = vi.spyOn(core.output, "dispose");
-    const disposeNotificationsSpy = vi.spyOn(core.notifications, "dispose");
     const disposeSessionSpy = vi.spyOn(core.session, "dispose");
     const disposeSettingsSpy = vi.spyOn(core.settings, "dispose");
     core.dispose();
 
     expect(disposeEngineSpy).toHaveBeenCalled();
     expect(disposeOutputSpy).toHaveBeenCalled();
-    expect(disposeNotificationsSpy).toHaveBeenCalled();
     expect(disposeSessionSpy).toHaveBeenCalled();
     expect(disposeSettingsSpy).toHaveBeenCalled();
   });
@@ -723,21 +707,12 @@ describe("EditorCore", () => {
         expect(writeFile).toHaveBeenCalledWith("script.py", "print('hi')");
       });
 
-      it("propagates adapter errors as a notification and does not crash", async () => {
+      it("propagates adapter errors to the caller", async () => {
         const { core, writeFile } = createCoreWithFileIo();
         writeFile.mockRejectedValue(new Error("blocked"));
-        const dispatchSpy = vi.spyOn(
-          core.notifications,
-          "dispatchNotification"
-        );
 
-        await core.commands.downloadBufferToFile();
-
-        expect(dispatchSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: "Download failed",
-            type: "error",
-          })
+        await expect(core.commands.downloadBufferToFile()).rejects.toThrow(
+          "blocked"
         );
       });
 

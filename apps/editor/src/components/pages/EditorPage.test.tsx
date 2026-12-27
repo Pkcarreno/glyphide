@@ -71,12 +71,6 @@ vi.mock("../../core/context", () => ({
     engineRegistry: {
       getDefinition: () => ({ paramDescriptors: [] }),
     },
-    notifications: {
-      activeToasts: () => [],
-      dismissToast: vi.fn(),
-      items: () => [],
-      unreadCount: () => 0,
-    },
     output: {
       clearEntries: vi.fn(),
       entries: () => [],
