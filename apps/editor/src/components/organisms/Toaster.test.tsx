@@ -33,6 +33,13 @@ describe("Toaster", () => {
   it("renders empty when no active toasts", () => {
     const { container } = render(() => <Toaster />);
     expect(container.querySelector(".max-w-sm")).toBeNull();
+    const outer = container.firstElementChild as HTMLElement;
+    const outerClasses = outer.className.split(" ");
+    expect(outer.getAttribute("aria-live")).toBe("assertive");
+    expect(outer.children.length).toBe(0);
+    expect(outerClasses).toContain("sr-only");
+    expect(outerClasses).not.toContain("fixed");
+    expect(outerClasses).not.toContain("inset-0");
   });
 
   it("renders active toasts", () => {
@@ -79,19 +86,43 @@ describe("Toaster", () => {
   });
 
   it("aligns toasts to the top edge below safe area on mobile and bottom-right on desktop", () => {
+    setMockActiveToasts([
+      {
+        id: "1",
+        timestamp: Date.now(),
+        title: "Toast 1",
+        type: "info",
+      },
+    ]);
     const { container } = render(() => <Toaster />);
     const outer = container.firstElementChild as HTMLElement;
     const inner = outer.firstElementChild as HTMLElement;
     const outerClasses = outer.className.split(" ");
     const innerClasses = inner.className.split(" ");
 
+    expect(outerClasses).toContain("fixed");
+    expect(outerClasses).toContain(
+      "top-[calc(env(safe-area-inset-top,0px)+1rem)]"
+    );
+    expect(outerClasses).toContain(
+      "right-[calc(env(safe-area-inset-right,0px)+1rem)]"
+    );
+    expect(outerClasses).toContain(
+      "left-[calc(env(safe-area-inset-left,0px)+1rem)]"
+    );
     expect(outerClasses).toContain("justify-start");
     expect(outerClasses).toContain("items-center");
-    expect(outerClasses).toContain("pt-[calc(env(safe-area-inset-top)+1rem)]");
+    expect(outerClasses).toContain("md:top-auto");
+    expect(outerClasses).toContain("md:right-6");
+    expect(outerClasses).toContain("md:bottom-14");
+    expect(outerClasses).toContain("md:left-auto");
+    expect(outerClasses).toContain("md:w-full");
+    expect(outerClasses).toContain("md:max-w-sm");
     expect(outerClasses).toContain("md:items-end");
     expect(outerClasses).toContain("md:justify-end");
-    expect(outerClasses).toContain("md:pt-6");
-    expect(outerClasses).toContain("md:pb-14");
+    expect(outerClasses).not.toContain("inset-0");
+    expect(outerClasses).not.toContain("top-0");
+    expect(outerClasses).not.toContain("bottom-0");
     expect(outerClasses.some((cls) => cls.startsWith("sm:"))).toBe(false);
 
     expect(innerClasses).toContain("justify-start");

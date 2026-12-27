@@ -365,8 +365,7 @@ function MobileContextBar(props: VoidProps<MobileContextBarProps>) {
             ? "Collapse session telemetry"
             : "Expand session telemetry"
         }
-        // The after element extends the touch area into the empty margin below the dock.
-        class="focus-visible:ring-ring/50 hover:text-on-surface active:bg-surface relative flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-b-xl px-2.5 py-0.5 text-left transition-colors duration-150 outline-none after:absolute after:inset-x-0 after:top-full after:h-3 focus-visible:ring-3 motion-reduce:transition-none"
+        class="focus-visible:ring-ring/50 hover:text-on-surface active:bg-surface relative flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-b-xl px-2.5 py-0.5 text-left transition-colors duration-150 outline-none focus-visible:ring-3 motion-reduce:transition-none"
         onClick={() => props.onToggle()}
         ref={props.toggleRef}
         type="button"
