@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorCommandsDeps } from "./commands.ts";
 import { createEditorCommands } from "./commands.ts";
 import type { EngineModel } from "./models/engine.ts";
-import type { NotificationModel } from "./models/notifications.ts";
 import type { OutputModel } from "./models/output.ts";
 import type { OverlayModel } from "./models/overlay.ts";
 import type { WorkspaceSession } from "./models/session.ts";
@@ -14,7 +13,6 @@ import type { FileIoPort } from "./ports/file-io.ts";
 describe("createEditorCommands", () => {
   let mockEngine: EngineModel;
   let mockFileIo: FileIoPort;
-  let mockNotifications: NotificationModel;
   let mockOutput: OutputModel;
   let mockOverlays: OverlayModel;
   let mockSession: WorkspaceSession;
@@ -44,13 +42,6 @@ describe("createEditorCommands", () => {
       readFile: vi.fn(),
       readFileFromFile: vi.fn(),
       writeFile: vi.fn().mockResolvedValue(undefined),
-    };
-
-    mockNotifications = {
-      activeToasts: vi.fn(() => []),
-      dismissToast: vi.fn(),
-      dispatchNotification: vi.fn(),
-      dispose: vi.fn(),
     };
 
     mockOutput = {
@@ -125,7 +116,6 @@ describe("createEditorCommands", () => {
     deps = {
       engine: mockEngine,
       fileIo: mockFileIo,
-      notifications: mockNotifications,
       output: mockOutput,
       overlays: mockOverlays,
       session: mockSession,
@@ -346,17 +336,13 @@ describe("createEditorCommands", () => {
       );
     });
 
-    it("dispatches error notification on write failure", async () => {
+    it("propagates write failures to the caller", async () => {
       vi.mocked(mockFileIo.writeFile).mockRejectedValue(new Error("Disk full"));
       const commands = createEditorCommands(deps);
 
-      await commands.downloadBufferToFile();
-
-      expect(mockNotifications.dispatchNotification).toHaveBeenCalledWith({
-        description: "Disk full",
-        title: "Download failed",
-        type: "error",
-      });
+      await expect(commands.downloadBufferToFile()).rejects.toThrow(
+        "Disk full"
+      );
     });
   });
 });

@@ -49,11 +49,6 @@ vi.mock("../../core/context", () => ({
         ],
       }),
     },
-    notifications: {
-      activeToasts: () => [],
-      items: () => [],
-      unreadCount: () => 0,
-    },
     overlays: {
       close: vi.fn(),
       isOpen: (id: string) =>

@@ -178,12 +178,6 @@ function createTestCommands() {
       readFileFromFile: vi.fn(),
       writeFile: vi.fn(),
     },
-    notifications: {
-      activeToasts: () => [],
-      dismissToast: vi.fn(),
-      dispatchNotification: vi.fn(),
-      dispose: vi.fn(),
-    },
     output: outputModel,
     overlays: {
       close: vi.fn(),
