@@ -408,7 +408,7 @@ describe("MobileActionBar", () => {
       "right-[calc(env(safe-area-inset-right,0px)+0.75rem)]"
     );
     expect(navClasses).toContain(
-      "bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]"
+      "bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)]"
     );
     expect(navClasses).toContain(
       "left-[calc(env(safe-area-inset-left,0px)+0.75rem)]"
@@ -926,7 +926,8 @@ describe("MobileActionBar", () => {
     expect(toggleButton.getAttribute("aria-controls")).toBeTruthy();
     expect(toggleClasses).toContain("w-full");
     expect(toggleClasses).toContain("min-h-6");
-    expect(toggleClasses).toContain("after:top-full");
+    expect(toggleClasses).not.toContain("after:top-full");
+    expect(toggleClasses).not.toContain("after:h-3");
     expect(toggleButton.contains(within(contextStrip).getByText("ready"))).toBe(
       true
     );

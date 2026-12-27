@@ -700,10 +700,11 @@ function MobileActionBar(props: VoidProps<MobileActionBarProps>) {
 
   return (
     <Show when={!isDockHidden()}>
+      {/* Keep a 1rem bottom clearance so the dock stays outside iOS Safari's bottom edge sampler. */}
       <nav
         aria-label="Workspace actions"
         class={cn(
-          "pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] left-[calc(env(safe-area-inset-left,0px)+0.75rem)] z-30 flex flex-col items-center",
+          "pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-[calc(env(safe-area-inset-left,0px)+0.75rem)] z-30 flex flex-col items-center",
           props.class
         )}
         ref={[
