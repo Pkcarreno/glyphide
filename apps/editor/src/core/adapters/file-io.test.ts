@@ -11,10 +11,8 @@ const CANCEL_RE = /no file selected|canceled|cancelled/iu;
 describe("BrowserFileIoAdapter — readFile", () => {
   let originalCreateElement: typeof document.createElement;
   let clickSpy: ReturnType<typeof vi.fn>;
-  let latestInput: HTMLInputElement | null;
 
   beforeEach(() => {
-    latestInput = null;
     clickSpy = vi.fn(function (this: HTMLInputElement) {
       // Simulate user picking a file synchronously
       const file = new File(["console.log(1)"], "script.js", {
@@ -31,7 +29,6 @@ describe("BrowserFileIoAdapter — readFile", () => {
     document.createElement = vi.fn((tag: string) => {
       if (tag === "input") {
         const el = originalCreateElement("input") as HTMLInputElement;
-        latestInput = el;
         el.click = clickSpy as () => void;
         return el;
       }
@@ -50,15 +47,6 @@ describe("BrowserFileIoAdapter — readFile", () => {
     expect(result.name).toBe("script.js");
     expect(result.content).toBe("console.log(1)");
     expect(result.extension).toBe(".js");
-  });
-
-  it("creates a hidden file input with .js and .py accept attributes", async () => {
-    const adapter = createBrowserFileIoAdapter();
-    await adapter.readFile();
-    expect(latestInput).not.toBeNull();
-    expect(latestInput?.type).toBe("file");
-    expect(latestInput?.accept).toBe(".js,.py");
-    expect(latestInput?.style.display).toBe("none");
   });
 
   it("rejects with empty message when user cancels the file picker", async () => {

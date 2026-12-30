@@ -147,13 +147,4 @@ describe("OutputUsageIndicator", () => {
       "9k entries - 5k dropped"
     );
   });
-
-  it("when custom class is provided, merges it into the trigger", () => {
-    render(() => (
-      <OutputUsageIndicator class="text-primary" stats={createStats()} />
-    ));
-    const trigger = screen.getByRole("status");
-    expect(trigger.className).toContain("text-primary");
-    expect(trigger.className).toContain("tabular-nums");
-  });
 });

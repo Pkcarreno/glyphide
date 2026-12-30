@@ -7,6 +7,7 @@ export default mergeConfig(
     test: {
       environment: "happy-dom",
       include: ["src/**/*.{test,spec}.{ts,tsx}"],
+      pool: "threads",
       setupFiles: ["src/test-setup.ts"],
     },
   })

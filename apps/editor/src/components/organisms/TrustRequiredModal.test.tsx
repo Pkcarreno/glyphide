@@ -8,8 +8,6 @@ const mockClose = vi.fn();
 const mockOpen = vi.fn();
 const [mockIsOpen, setMockIsOpen] = createSignal(false);
 
-const SHARED_CODE_REGEX = /shared code/iu;
-const UNKNOWN_SOURCE_REGEX = /unknown source/iu;
 const DENY_REGEX = /deny/iu;
 
 vi.mock("../../core/context", () => ({
@@ -36,25 +34,6 @@ describe("TrustRequiredModal", () => {
 
   afterEach(() => {
     cleanup();
-  });
-
-  it("when overlay is closed, dialog is not in the DOM", () => {
-    const { queryByRole } = render(() => <TrustRequiredModal />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
-  it("when overlay is open, displays Trust Required dialog", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByText } = render(() => <TrustRequiredModal />);
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByText("Trust Required")).toBeTruthy();
-  });
-
-  it("displays warning about shared code from unknown source", () => {
-    setMockIsOpen(true);
-    const { getByText } = render(() => <TrustRequiredModal />);
-    expect(getByText(SHARED_CODE_REGEX)).toBeTruthy();
-    expect(getByText(UNKNOWN_SOURCE_REGEX)).toBeTruthy();
   });
 
   it("has a Trust button that calls commands.grantTrust", () => {

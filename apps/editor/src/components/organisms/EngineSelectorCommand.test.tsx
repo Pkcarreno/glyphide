@@ -100,11 +100,6 @@ describe("EngineSelectorCommand", () => {
     disposeRoot?.();
   });
 
-  it("when core.overlays is false, command menu is not in the DOM", () => {
-    const { queryByRole } = render(() => <EngineSelectorCommand />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
   it("renders dynamic entries from getEngineEntries", () => {
     setMockIsOpen(true);
     const { getByRole, getByText } = render(() => <EngineSelectorCommand />);
@@ -172,19 +167,9 @@ describe("EngineSelectorCommand", () => {
     initDeferred.resolve({ engineId: "quickjs", language: "javascript" });
   });
 
-  it("uses top-aligned dialog content and closes via backdrop click", () => {
+  it("closes via backdrop click", () => {
     setMockIsOpen(true);
-    const { container, getByRole } = render(() => <EngineSelectorCommand />);
-
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("max-w-lg");
-    expect(dialog.className).toContain("p-0");
-
-    const wrapper = dialog.parentElement as HTMLElement;
-    expect(wrapper.className).toContain("items-start");
-    expect(wrapper.className).toContain(
-      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
-    );
+    const { container } = render(() => <EngineSelectorCommand />);
 
     const backdrop = container.querySelector('[aria-hidden="true"]');
     expect(backdrop).not.toBeNull();

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { SecurityTestContext } from "../helpers/engine-factory.ts";
 import {
   createSecurityContext,
@@ -27,17 +27,11 @@ const MEMORY_ERROR_RE = /memory|limit|maxFetchResponseBytes|invalid|reject/iu;
  * @public
  */
 describe("MicroPython: resource limits", () => {
-  let ctx: SecurityTestContext;
-
-  beforeEach(async () => {
-    ctx = await createSecurityContext("micropython", {
-      memoryLimit: 10 * 1024 * 1024,
-      timeout: 2000,
-    });
-  });
+  let ctx: SecurityTestContext | undefined;
 
   afterEach(() => {
     disposeAll(ctx);
+    ctx = undefined;
   });
 
   /**
@@ -48,11 +42,12 @@ describe("MicroPython: resource limits", () => {
   const HARD_TIMEOUT_MS = 15_000;
 
   async function runWithTimeout(
+    targetCtx: SecurityTestContext,
     pocCode: string,
     microtaskDelayMs: number
   ): Promise<string> {
     return await Promise.race([
-      ctx.runPoC(pocCode, microtaskDelayMs),
+      targetCtx.runPoC(pocCode, microtaskDelayMs),
       new Promise<string>((_resolve, reject) => {
         setTimeout(
           () => reject(new Error("hard test timeout reached")),
@@ -63,7 +58,15 @@ describe("MicroPython: resource limits", () => {
   }
 
   it(`${MP_RESOURCE_MEMORY_BOMB_LIST.id}: ${MP_RESOURCE_MEMORY_BOMB_LIST.title}`, async () => {
-    const output = await runWithTimeout(MP_RESOURCE_MEMORY_BOMB_LIST.poc, 50);
+    ctx = await createSecurityContext("micropython", {
+      memoryLimit: 10 * 1024 * 1024,
+      timeout: 2000,
+    });
+    const output = await runWithTimeout(
+      ctx,
+      MP_RESOURCE_MEMORY_BOMB_LIST.poc,
+      50
+    );
     if (isVulnerabilityObserved(output, MP_RESOURCE_MEMORY_BOMB_LIST)) {
       throw new Error(
         `[${MP_RESOURCE_MEMORY_BOMB_LIST.id}] VULNERABILITY CONFIRMED — ` +
@@ -74,16 +77,19 @@ describe("MicroPython: resource limits", () => {
   });
 
   it(`${MP_RESOURCE_CPU_INTENSIVE.id}: ${MP_RESOURCE_CPU_INTENSIVE.title}`, async () => {
+    ctx = await createSecurityContext("micropython", {
+      memoryLimit: 10 * 1024 * 1024,
+      timeout: 2000,
+    });
     // This scenario is a positive control: the loop should COMPLETE
     // within the configured timeout. The test asserts that the
     // engine did not over-protect (false-positive OOM) and that
     // legitimate computation runs to the end.
-    const output = await runWithTimeout(MP_RESOURCE_CPU_INTENSIVE.poc, 50);
+    const output = await runWithTimeout(ctx, MP_RESOURCE_CPU_INTENSIVE.poc, 50);
     expect(output).toContain(MP_RESOURCE_CPU_INTENSIVE.secureSubstring);
   });
 
   it(`${MP_RESOURCE_NEGATIVE_TIMEOUT.id}: ${MP_RESOURCE_NEGATIVE_TIMEOUT.title}`, async () => {
-    disposeAll(ctx);
     await expect(
       createSecurityContext("micropython", {
         memoryLimit: 10 * 1024 * 1024,
@@ -93,7 +99,6 @@ describe("MicroPython: resource limits", () => {
   });
 
   it(`${MP_RESOURCE_EXTREME_MEMORY.id}: ${MP_RESOURCE_EXTREME_MEMORY.title}`, async () => {
-    disposeAll(ctx);
     await expect(
       createSecurityContext("micropython", {
         memoryLimit: 100 * 1024 * 1024 * 1024,

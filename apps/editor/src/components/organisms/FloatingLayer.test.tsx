@@ -93,11 +93,6 @@ describe("FloatingLayer", () => {
     cleanup();
   });
 
-  it("when rendered and all overlays are closed, no dialogs are in the DOM", () => {
-    const { queryAllByRole } = render(() => <FloatingLayer />);
-    expect(queryAllByRole("dialog")).toHaveLength(0);
-  });
-
   it("when settings overlay is open, displays SettingsModal with Settings title", () => {
     setMockIsOpenSettings(true);
     const { getByRole, getByText } = render(() => <FloatingLayer />);

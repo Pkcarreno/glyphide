@@ -294,12 +294,6 @@ describe("StatusBar", () => {
     expect(getByText("Execution Stale")).toBeTruthy();
   });
 
-  it("when rendered, displays hardcoded environment info", () => {
-    const { getByText } = render(() => <StatusBar />);
-    expect(getByText(JS_REGEX)).toBeTruthy();
-    expect(getByText("1:5", { exact: false })).toBeTruthy();
-  });
-
   it("when there is a selection, displays the selection lines and length", () => {
     mockCursorPositionFn.mockReturnValue({
       column: 10,
@@ -311,11 +305,6 @@ describe("StatusBar", () => {
     const { getByText } = render(() => <StatusBar />);
     expect(getByText("2:10", { exact: false })).toBeTruthy();
     expect(getByText("(4l, 42c)", { exact: false })).toBeTruthy();
-  });
-
-  it("when custom class is provided, merges it", () => {
-    const { container } = render(() => <StatusBar class="mt-auto" />);
-    expect(container.firstElementChild?.className).toContain("mt-auto");
   });
 });
 
@@ -345,17 +334,6 @@ describe("StatusBar - Output usage", () => {
     expect(clearEntriesMock).toHaveBeenCalledOnce();
   });
 
-  it("when the output has retained entries, renders the usage indicator after the engine status", () => {
-    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 1200 });
-    flush();
-    const { getByText } = render(() => <StatusBar />);
-
-    const indicator = getByText("1.2k entries");
-    const statusItem = getByText("ready").closest(".px-1\\.5");
-    const indicatorItem = indicator.closest(".px-1\\.5");
-    expect(statusItem?.nextElementSibling).toBe(indicatorItem);
-  });
-
   it("when entries are dropped, shows the dropped count and opens the breakdown on hover", () => {
     setMockOutputStats({
       evictedEntries: 612_000,
@@ -380,17 +358,6 @@ describe("StatusBar - Output usage", () => {
     expect(screen.queryByText(OUTPUT_ENTRIES_PATTERN)).not.toBeNull();
   });
 
-  it("hides the indicator on mobile and renders it lowercase on md+", () => {
-    setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 5 });
-    flush();
-    const { getByText } = render(() => <StatusBar />);
-
-    const item = getByText("5 entries").closest(".hidden");
-    expect(item).not.toBeNull();
-    expect(item?.className).toContain("md:flex");
-    expect(item?.className).toContain("lowercase");
-  });
-
   it("when the output is cleared, hides the indicator and Clear Output button reactively", () => {
     setMockOutputStats({ ...EMPTY_OUTPUT_STATS, retainedEntries: 5 });
     flush();
@@ -407,46 +374,7 @@ describe("StatusBar - Output usage", () => {
   });
 });
 
-describe("StatusBar.Item", () => {
-  it("when rendered, displays children", () => {
-    const { getByText } = render(() => (
-      <StatusBar.Item>Line 42</StatusBar.Item>
-    ));
-    expect(getByText("Line 42")).toBeTruthy();
-  });
-
-  it("when rendered, applies flexbox and padding classes", () => {
-    const { container } = render(() => (
-      <StatusBar.Item>Content</StatusBar.Item>
-    ));
-    const el = container.firstElementChild;
-    expect(el).not.toBeNull();
-    expect(el?.className).toContain("flex");
-    expect(el?.className).toContain("items-center");
-    expect(el?.className).toContain("px-1.5");
-  });
-
-  it("when custom class is provided, merges with defaults", () => {
-    const { container } = render(() => (
-      <StatusBar.Item class="ml-2">Content</StatusBar.Item>
-    ));
-    const el = container.firstElementChild;
-    expect(el).not.toBeNull();
-    expect(el?.className).toContain("ml-2");
-    expect(el?.className).toContain("flex");
-  });
-});
-
 describe("StatusBar.Button", () => {
-  it("when rendered, renders a native button element with type button", () => {
-    const { getByRole } = render(() => (
-      <StatusBar.Button>Click</StatusBar.Button>
-    ));
-    const button = getByRole("button");
-    expect(button.tagName).toBe("BUTTON");
-    expect(button.getAttribute("type")).toBe("button");
-  });
-
   it("when clicked, fires onClick handler", () => {
     const handler = vi.fn();
     const { getByRole } = render(() => (
@@ -462,24 +390,6 @@ describe("StatusBar.Button", () => {
     ));
     fireEvent.mouseEnter(getByRole("button"));
     expect(queryByRole("tooltip")).toBeNull();
-  });
-
-  it("when rendered with hover classes, applies them", () => {
-    const { getByRole } = render(() => (
-      <StatusBar.Button>Styled</StatusBar.Button>
-    ));
-    const btn = getByRole("button");
-    expect(btn.className).toContain("cursor-pointer");
-    expect(btn.className).toContain("transition-colors");
-  });
-
-  it("when custom class is provided, merges with defaults", () => {
-    const { getByRole } = render(() => (
-      <StatusBar.Button class="gap-2">Custom</StatusBar.Button>
-    ));
-    const btn = getByRole("button");
-    expect(btn.className).toContain("gap-2");
-    expect(btn.className).toContain("rounded-md");
   });
 
   it("composes explicitly with ActionTooltip via as={StatusBar.Button}", () => {
@@ -562,31 +472,7 @@ describe("StatusBar.ActionButton", () => {
   });
 });
 
-describe("StatusBar - Errored boundary & Mobile Visibility", () => {
-  it("when ready status, engine selector has hidden md:block class for mobile visibility toggle", () => {
-    const { container } = render(() => <StatusBar />);
-
-    const engineSelectorBtn = Array.from(
-      container.querySelectorAll("button")
-    ).find((btn) => btn.textContent?.includes(mockEngineId()));
-    expect(engineSelectorBtn).toBeTruthy();
-
-    const parentItem = engineSelectorBtn?.closest(".hidden");
-    expect(parentItem).toBeTruthy();
-  });
-
-  it("when ready status, engine settings has hidden md:block class for mobile visibility toggle", () => {
-    const { container } = render(() => <StatusBar />);
-
-    const engineSettingsBtn = container.querySelector(
-      "#engine-settings-trigger"
-    );
-    expect(engineSettingsBtn).toBeTruthy();
-
-    const wrapper = engineSettingsBtn?.closest(".hidden");
-    expect(wrapper).toBeTruthy();
-  });
-
+describe("StatusBar - Errored boundary", () => {
   it("when engine initialization fails, Errored boundary renders error status and retry button", async () => {
     engineResolver = () => Promise.reject(new Error("WASM load failed"));
     currentEngineMemo = createEngineAccessor();

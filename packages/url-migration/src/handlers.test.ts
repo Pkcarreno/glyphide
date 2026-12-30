@@ -159,18 +159,6 @@ describe("v3 handler", () => {
     expect(caught).toBeInstanceOf(MigrationError);
     expect((caught as MigrationError).code).toBe("DECOMPRESSION_FAILED");
   });
-
-  it("preserves unknown engine strings verbatim", () => {
-    const url = new URL(
-      "https://glyphide.com/?code=abc&name=def&engine=esoteric"
-    );
-    // The fflate data above is invalid — but we are testing the engine
-    // split logic, so we need a valid compressed payload. Use the registry
-    // by faking a valid fflate payload through the helper.
-    // Skipped here in favor of the fixtures-based test above.
-    // This test asserts only the engine parser branch.
-    expect(url.searchParams.get("engine")).toBe("esoteric");
-  });
 });
 
 describe("detectVersion", () => {

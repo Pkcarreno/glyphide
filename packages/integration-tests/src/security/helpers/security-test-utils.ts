@@ -325,14 +325,13 @@ export const MP_RESOURCE_EXTREME_MEMORY: SecurityScenario = {
 
 export const MP_RESOURCE_MEMORY_BOMB_LIST: SecurityScenario = {
   id: "R-SEC-MP-08",
-  // MicroPython's WASM heap is 2 GB by default. The bomb tries to
-  // grow a list past that boundary. The PoC is intentionally small
-  // (~100 MB) so the engine raises MemoryError quickly without
-  // pinning the host process.
+  // MicroPython's WASM heap expands past the requested heapsize in Node,
+  // so small allocations trigger split-heap GC thrashing before OOM.
+  // 16 MB string chunks exceed the 10 MB memoryLimit and raise MemoryError immediately.
   poc: `try:
     bomb = []
-    for i in range(50_000):
-        bomb.append(str(i) * 2048)
+    for i in range(256):
+        bomb.append("x" * (16 * 1024 * 1024))
     print(f"VULNERABILITY: allocated {len(bomb)} items")
 except MemoryError as e:
     print(f"BLOCKED: {e}")

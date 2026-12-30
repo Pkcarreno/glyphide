@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { CanonicalState } from "@glyphide/url-migration/types";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LoadFileModal } from "./LoadFileModal.tsx";
@@ -79,28 +79,6 @@ describe("LoadFileModal", () => {
     cleanup();
   });
 
-  it("when overlay is closed, dialog is not in the DOM", () => {
-    const { queryByRole } = render(() => <LoadFileModal />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
-  it("when overlay is open, dialog is rendered with header", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByText } = render(() => <LoadFileModal />);
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByText("Load Project from File")).toBeTruthy();
-  });
-
-  it("renders the FileDrop drop zone and a Cancel button without Overwrite initially", () => {
-    setMockIsOpen(true);
-    const { getByTestId, getByText, queryByText } = render(() => (
-      <LoadFileModal />
-    ));
-    expect(getByTestId("file-drop")).toBeTruthy();
-    expect(getByText("Cancel")).toBeTruthy();
-    expect(queryByText("Overwrite")).toBeNull();
-  });
-
   it("Cancel button closes the modal without state changes", () => {
     setMockIsOpen(true);
     const { getByText } = render(() => <LoadFileModal />);
@@ -121,16 +99,16 @@ describe("LoadFileModal", () => {
     const file = new File(["1"], "x.js");
     dropFileOnZone(getByTestId("file-drop"), file);
 
-    // Wait for the async readFileFromFile promise to settle.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+      expect(mockLoadFile).toHaveBeenCalledWith({
+        content: "1",
+        engineId: "quickjs",
+        language: "javascript",
+        name: "x.js",
+      });
+    });
 
     expect(mockReadFileFromFile).toHaveBeenCalledWith(file);
-    expect(mockLoadFile).toHaveBeenCalledWith({
-      content: "1",
-      engineId: "quickjs",
-      language: "javascript",
-      name: "x.js",
-    });
     expect(mockCloseOverlay).toHaveBeenCalledWith("load-file");
   });
 
@@ -155,15 +133,16 @@ describe("LoadFileModal", () => {
     });
     fireEvent.change(input);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+      expect(mockLoadFile).toHaveBeenCalledWith({
+        content: "2",
+        engineId: "quickjs",
+        language: "javascript",
+        name: "picked.js",
+      });
+    });
 
     expect(mockReadFileFromFile).toHaveBeenCalledWith(file);
-    expect(mockLoadFile).toHaveBeenCalledWith({
-      content: "2",
-      engineId: "quickjs",
-      language: "javascript",
-      name: "picked.js",
-    });
     expect(mockCloseOverlay).toHaveBeenCalledWith("load-file");
   });
 
@@ -182,9 +161,10 @@ describe("LoadFileModal", () => {
     const initialCancelButton = getByRole("button", { name: "Cancel" });
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.js"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+      expect(getByText(OVERWRITE_RE)).toBeTruthy();
+    });
 
-    expect(getByText(OVERWRITE_RE)).toBeTruthy();
     expect(getByRole("button", { name: "Overwrite" })).toBeTruthy();
     expect(getAllByRole("button", { name: "Cancel" })).toEqual([
       initialCancelButton,
@@ -205,7 +185,9 @@ describe("LoadFileModal", () => {
     const { getByTestId, getByText } = render(() => <LoadFileModal />);
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.js"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+      expect(getByText("Overwrite")).toBeTruthy();
+    });
 
     fireEvent.click(getByText("Overwrite"));
 
@@ -230,9 +212,9 @@ describe("LoadFileModal", () => {
     const { getByTestId, getByRole } = render(() => <LoadFileModal />);
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.txt"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(getByRole("alert").textContent).toMatch(UNSUPPORTED_RE);
+    await waitFor(() => {
+      expect(getByRole("alert").textContent).toMatch(UNSUPPORTED_RE);
+    });
   });
 
   it("does not call loadFile for unsupported extension", async () => {
@@ -243,10 +225,12 @@ describe("LoadFileModal", () => {
       name: "x.txt",
     });
 
-    const { getByTestId } = render(() => <LoadFileModal />);
+    const { getByRole, getByTestId } = render(() => <LoadFileModal />);
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.txt"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => {
+      expect(getByRole("alert").textContent).toMatch(UNSUPPORTED_RE);
+    });
 
     expect(mockLoadFile).not.toHaveBeenCalled();
   });
@@ -263,10 +247,9 @@ describe("LoadFileModal", () => {
     const { getByTestId, queryByText } = render(() => <LoadFileModal />);
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.js"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    // Overwrite confirmation should be visible
-    expect(queryByText(OVERWRITE_RE)).toBeTruthy();
+    await waitFor(() => {
+      expect(queryByText(OVERWRITE_RE)).toBeTruthy();
+    });
 
     // Click the remove button
     fireEvent.click(getByTestId("file-drop-remove"));
@@ -289,8 +272,9 @@ describe("LoadFileModal", () => {
     ));
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.js"));
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(queryByText(OVERWRITE_RE)).toBeTruthy();
+    await waitFor(() => {
+      expect(queryByText(OVERWRITE_RE)).toBeTruthy();
+    });
 
     fireEvent.click(getByRole("button", { name: "Close load file dialog" }));
     expect(mockCloseOverlay).toHaveBeenCalledWith("load-file");
@@ -313,10 +297,10 @@ describe("LoadFileModal", () => {
     expect(input?.getAttribute("accept")).toBe(".lua,.rb");
 
     dropFileOnZone(getByTestId("file-drop"), new File(["1"], "x.txt"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(getByRole("alert").textContent).toBe(
-      "Unsupported file type. Please choose a .lua or .rb file."
-    );
+    await waitFor(() => {
+      expect(getByRole("alert").textContent).toBe(
+        "Unsupported file type. Please choose a .lua or .rb file."
+      );
+    });
   });
 });

@@ -1,11 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const playwrightChannel = process.env.PLAYWRIGHT_CHANNEL || undefined;
+
 export default defineConfig({
-  fullyParallel: false,
+  fullyParallel: true,
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(playwrightChannel ? { channel: playwrightChannel } : {}),
+      },
     },
   ],
   reporter: [
@@ -25,5 +30,5 @@ export default defineConfig({
     timeout: 30_000,
     url: "http://127.0.0.1:4173",
   },
-  workers: 1,
+  workers: process.env.CI ? 2 : 1,
 });

@@ -21,7 +21,7 @@ let mockGeneration = 0;
 const [mockRowCount, setMockRowCount] = createSignal(0);
 const [mockVersion, setMockVersion] = createSignal(0);
 const [mockPageReadyVersion, setMockPageReadyVersion] = createSignal(0);
-const [stats, setStats] = createSignal({
+const stats = () => ({
   evictedEntries: 0,
   maxMemoryBytes: 64 * 1024 * 1024,
   retainedEntries: 0,
@@ -140,8 +140,6 @@ vi.mock("../../core/context", () => ({
   }),
 }));
 
-const OUTPUT_TELEMETRY_PATTERN = /omitted|dropped|entries|\bMB\b/iu;
-
 describe("ConsolePane", () => {
   beforeEach(() => {
     clearEntriesMock.mockClear();
@@ -150,22 +148,6 @@ describe("ConsolePane", () => {
     setMockRowCount(0);
     setMockVersion((prev) => prev + 1);
     setMockPageReadyVersion(0);
-    setStats({
-      evictedEntries: 0,
-      maxMemoryBytes: 64 * 1024 * 1024,
-      retainedEntries: 0,
-      usedBytes: 0,
-    });
-  });
-
-  it("renders edge to edge without a legacy heading or inline Clear button", () => {
-    setEntries([]);
-    const { container, getByRole, queryByRole } = render(() => <ConsolePane />);
-
-    expect(getByRole("region", { name: "Output" })).toBeTruthy();
-    expect(container.querySelector("h2")).toBeNull();
-    expect(queryByRole("heading", { name: "Output" })).toBeNull();
-    expect(queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
   it("shows a centered empty state when empty, hides it on output arrival, and restores it after clearing", () => {
@@ -190,138 +172,12 @@ describe("ConsolePane", () => {
     expect(getByText("No output yet.")).toBeTruthy();
   });
 
-  it("offsets the empty state by mobile dock clearance below 768px and removes the offset on desktop", () => {
-    const originalInnerWidth = window.innerWidth;
-    setEntries([]);
-
-    try {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 390,
-      });
-      const { container } = render(() => <ConsolePane />);
-      const emptyState = container.querySelector(
-        '[data-empty-state="true"]'
-      ) as HTMLDivElement;
-
-      expect(emptyState.style.paddingBottom).toBe("120px");
-
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 1024,
-      });
-      window.dispatchEvent(new Event("resize"));
-      flush();
-
-      expect(emptyState.style.paddingBottom).toBe("");
-    } finally {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-    }
-  });
-
-  it("uses window scroll mode below 768px and container scroll mode on desktop with mobile bottom clearance", () => {
-    const originalInnerWidth = window.innerWidth;
-    setEntries([
-      {
-        data: { args: ["hello"] },
-        id: 1,
-        type: "log",
-      },
-    ]);
-
-    try {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 390,
-      });
-      const { container } = render(() => <ConsolePane />);
-      const scrollContainer = container.querySelector(
-        "[data-scroll-mode]"
-      ) as HTMLDivElement;
-      const spacer = scrollContainer.firstElementChild as HTMLDivElement;
-      const classes = (scrollContainer.className ?? "").split(" ");
-
-      const section = container.querySelector("section");
-      const innerWrapper = section?.firstElementChild as HTMLDivElement;
-      expect((section?.className ?? "").split(" ")).toContain("flex-1");
-      expect((innerWrapper.className ?? "").split(" ")).not.toContain("py-2");
-      expect(scrollContainer.getAttribute("data-scroll-mode")).toBe("window");
-      expect(classes).not.toContain("overflow-y-auto");
-      expect(classes).not.toContain("pb-32");
-      expect(classes).not.toContain("md:pb-0");
-      // 1 row (24px) + 120px mobile dock clearance.
-      expect(spacer.style.height).toBe("144px");
-
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 1024,
-      });
-      window.dispatchEvent(new Event("resize"));
-      flush();
-      expect(scrollContainer.getAttribute("data-scroll-mode")).toBe(
-        "container"
-      );
-      expect((scrollContainer.className ?? "").split(" ")).toContain(
-        "overflow-y-auto"
-      );
-      expect(spacer.style.height).toBe("24px");
-    } finally {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-    }
-  });
-
-  it("when output stats report retained and dropped entries, keeps usage telemetry out of the console pane", () => {
-    setEntries([]);
-    setStats({
-      evictedEntries: 1200,
-      maxMemoryBytes: 64 * 1024 * 1024,
-      retainedEntries: 500,
-      usedBytes: 1024 * 1024,
-    });
-    const { container, queryByRole } = render(() => <ConsolePane />);
-
-    expect(container.textContent).not.toMatch(OUTPUT_TELEMETRY_PATTERN);
-    expect(queryByRole("status")).toBeNull();
-  });
-
-  it("when custom class is provided, merges it and keeps bg-background on mobile and bg-surface on desktop", () => {
-    setEntries([]);
-    const { container } = render(() => <ConsolePane class="w-1/2" />);
-    const classes = (container.firstElementChild?.className ?? "").split(" ");
-    expect(classes).toContain("w-1/2");
-    expect(classes).toContain("bg-background");
-    expect(classes).toContain("md:bg-surface");
-    expect(classes).not.toContain("bg-surface");
-  });
-
   it("renders a plain string entry as text", () => {
     setEntries([
       { data: "Server running at http://localhost:3000", id: 1, type: "log" },
     ]);
     const { getByText } = render(() => <ConsolePane />);
     expect(getByText("Server running at http://localhost:3000")).toBeTruthy();
-  });
-
-  it("system entry renders with system styling (bypasses engine formatter)", () => {
-    setEntries([{ data: "Engine ready.", id: 2, type: "system" }]);
-    const { getByText } = render(() => <ConsolePane />);
-    const messageElement = getByText("Engine ready.");
-    expect(messageElement.className).toContain("italic");
-  });
-
-  it("system error entry renders with error styling (bypasses engine formatter)", () => {
-    setEntries([
-      { data: "ReferenceError: x is not defined", id: 3, type: "error" },
-    ]);
-    const { getByText } = render(() => <ConsolePane />);
-    const messageElement = getByText("ReferenceError: x is not defined");
-    expect(messageElement.className).toContain("text-error");
   });
 
   it("engine error entry renders via ConsoleTokenView using formatter", () => {

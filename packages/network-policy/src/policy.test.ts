@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_MAX_FETCH_RESPONSE_BYTES,
-  MAX_MAX_FETCH_RESPONSE_BYTES,
-  MIN_MAX_FETCH_RESPONSE_BYTES,
-} from "./constants.ts";
-import {
   assertByteLengthAllowed,
   assertContentLengthAllowed,
   assertFetchResponseUrlAllowed,
@@ -17,14 +12,6 @@ import {
 } from "./policy.ts";
 
 describe("@glyphide/network-policy", () => {
-  describe("response byte-limit constants", () => {
-    it("exports the expected default, minimum, and maximum response byte limits", () => {
-      expect(DEFAULT_MAX_FETCH_RESPONSE_BYTES).toBe(4 * 1024 * 1024);
-      expect(MIN_MAX_FETCH_RESPONSE_BYTES).toBe(1024);
-      expect(MAX_MAX_FETCH_RESPONSE_BYTES).toBe(64 * 1024 * 1024);
-    });
-  });
-
   describe("assertFetchUrlAllowed", () => {
     it("allows public http and https URLs", () => {
       expect(

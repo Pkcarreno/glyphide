@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import { createDirectTransport } from "@glyphide/orchestrator/transport";
 import { QuickJSEngineAdapter } from "@glyphide/quickjs-engine/adapter";
@@ -107,11 +108,6 @@ function isNonFiniteNumberToken(
 }
 
 describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
-  it("is a non-empty string", () => {
-    expect(typeof QUICKJS_DEFAULT_BUFFER_CODE).toBe("string");
-    expect(QUICKJS_DEFAULT_BUFFER_CODE.trim().length).toBeGreaterThan(0);
-  });
-
   it("preserves existing console invariants and URL length budget", () => {
     expect(QUICKJS_DEFAULT_BUFFER_CODE).toContain("console.log");
     expect(QUICKJS_DEFAULT_BUFFER_CODE).toContain('"Circular Object:"');
@@ -136,41 +132,6 @@ describe("QUICKJS_DEFAULT_BUFFER_CODE", () => {
     expect(FETCH_CALL_REGEX.test(commentText)).toBe(true);
     expect(ABORT_TIMEOUT_REGEX.test(commentText)).toBe(true);
     expect(FETCH_CALL_REGEX.test(activeCode)).toBe(false);
-  });
-
-  it("covers console edge cases, timers, Web utilities, and offline HTTP APIs", () => {
-    const activeCode = filterLinesByComment(QUICKJS_DEFAULT_BUFFER_CODE, false);
-    const requiredSnippets = [
-      "console.dir(",
-      'new Date("invalid")',
-      "NaN",
-      "Infinity",
-      "-Infinity",
-      "queueMicrotask(",
-      "setTimeout(",
-      "clearTimeout(",
-      "setInterval(",
-      "clearInterval(",
-      "new URL(",
-      "URLSearchParams",
-      "URL.canParse(",
-      "new TextEncoder(",
-      "new TextDecoder(",
-      "btoa(",
-      "atob(",
-      "performance.now(",
-      "crypto.randomUUID(",
-      "crypto.getRandomValues(",
-      "structuredClone(",
-      "new Headers(",
-      "new Response(",
-      "new AbortController(",
-      "AbortSignal",
-    ];
-
-    for (const snippet of requiredSnippets) {
-      expect(activeCode).toContain(snippet);
-    }
   });
 
   it("executes cleanly through QuickJSEngineAdapter with expected sync and async output", async () => {

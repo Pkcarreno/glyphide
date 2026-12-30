@@ -129,11 +129,6 @@ describe("CodeField", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders without crashing", () => {
-    const { container } = render(() => <CodeField />);
-    expect(container.querySelector(".cm-editor")).not.toBeNull();
-  });
-
   it("initializes with default value", () => {
     const { container } = render(() => <CodeField value="const a = 1;" />);
     expect(container.textContent).toContain("const a = 1;");

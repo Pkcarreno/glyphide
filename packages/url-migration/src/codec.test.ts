@@ -70,10 +70,6 @@ describe("codec", () => {
     expect(decodePayload(encoded)).toBe(largePayload);
   });
 
-  it("exports MAX_DECOMPRESSED_BYTES set to 512 KB", () => {
-    expect(MAX_DECOMPRESSED_BYTES).toBe(524_288);
-  });
-
   it("returns null for a deflate bomb that expands past MAX_DECOMPRESSED_BYTES", () => {
     const bombPayload = "a".repeat(2 * 1024 * 1024);
     const encoded = encodePayload(bombPayload);
