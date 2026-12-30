@@ -6,7 +6,7 @@ export default defineConfig({
     projects: [
       {
         test: {
-          environment: "happy-dom",
+          environment: "node",
           exclude: ["src/security/**"],
           include: ["src/**/*.spec.ts"],
           name: "integration",

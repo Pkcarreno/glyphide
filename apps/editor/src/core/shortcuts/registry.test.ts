@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import type { EditorCore } from "../editor-core.ts";
 import type { ShortcutBinding } from "./registry.ts";

@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { flush } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { createOverlayModel } from "./overlay.ts";

@@ -1,16 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const playwrightChannel = process.env.PLAYWRIGHT_CHANNEL || undefined;
-
 export default defineConfig({
   fullyParallel: true,
   projects: [
     {
       name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        ...(playwrightChannel ? { channel: playwrightChannel } : {}),
-      },
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
   reporter: [

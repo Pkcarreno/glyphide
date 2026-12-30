@@ -1,4 +1,3 @@
-// @vitest-environment node
 import {
   DEFAULT_MAX_FETCH_RESPONSE_BYTES,
   DEFAULT_MAX_TIMERS,

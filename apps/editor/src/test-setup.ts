@@ -1,5 +1,6 @@
 import { configure } from "@solidjs/testing-library";
-import { flush } from "solid-js";
+import { flush, resetErrorHalt } from "solid-js";
+import { afterEach } from "vitest";
 
 configure({
   eventWrapper: (cb) => {
@@ -7,6 +8,10 @@ configure({
     flush();
     return result;
   },
+});
+
+afterEach(() => {
+  resetErrorHalt();
 });
 
 if (typeof HTMLElement !== "undefined" && HTMLElement.prototype) {

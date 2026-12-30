@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import { createDirectTransport } from "@glyphide/orchestrator/transport";
 import { QuickJSEngineAdapter } from "@glyphide/quickjs-engine/adapter";

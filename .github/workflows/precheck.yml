@@ -49,19 +49,13 @@ jobs:
       - name: Build Workspace
         run: pnpm run build
 
-      - name: Detect System Chrome
-        id: chrome
+      - name: Install Playwright Headless Shell
         run: |
           if [ -x /usr/bin/google-chrome ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            echo "PLAYWRIGHT_CHANNEL=chrome" >> "$GITHUB_ENV"
+            pnpm --filter @glyphide/editor exec playwright install --only-shell chromium
           else
-            echo "available=false" >> "$GITHUB_OUTPUT"
+            pnpm --filter @glyphide/editor exec playwright install --with-deps --only-shell chromium
           fi
-
-      - name: Install Playwright Chromium Shell Fallback
-        if: steps.chrome.outputs.available != 'true'
-        run: pnpm --filter @glyphide/editor exec playwright install --with-deps --only-shell chromium
 
       - name: Run Browser Security Tests
         run: pnpm run test:e2e:security

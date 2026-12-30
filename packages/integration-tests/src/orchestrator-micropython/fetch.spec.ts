@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import {
   afterAll,
