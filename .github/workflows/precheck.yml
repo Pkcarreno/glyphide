@@ -4,39 +4,95 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  lint:
-    name: Lint Check
+  static-checks:
+    name: Static Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Run Lint
-        run: pnpm run lint --reporter=github
+      - name: Build Workspace Packages
+        run: pnpm exec turbo run build --filter='./packages/*'
 
-  typecheck:
-    name: Type Check
+      # Run lint and typecheck side by side after building packages once; neither writes dist/.
+      - name: Run Lint and Type Check
+        run: |
+          log_dir="$(mktemp -d)"
+          pids=()
+          titles=()
+
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "Lint" pnpm exec ultracite check --reporter=github
+          start "Type Check" pnpm exec turbo run typecheck --only
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit ${status})"
+            cat "$log_dir/${i}"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code ${status}"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  test-packages:
+    name: Test Packages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Run Type Check
-        run: pnpm run typecheck
+      - name: Run Package Tests
+        run: pnpm exec turbo run test --filter='./packages/*' --filter='!@glyphide/integration-tests'
 
-  test:
-    name: Test
+  test-integration:
+    name: Test Integration
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Run Tests
-        run: pnpm run test
+      - name: Run Integration Tests
+        run: pnpm exec turbo run test --filter=@glyphide/integration-tests
+
+  test-editor:
+    name: Test Editor (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 1, 2 ]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-node-pnpm-install
+
+      - name: Build Editor Dependencies
+        run: pnpm exec turbo run build --filter='@glyphide/editor^...'
+
+      - name: Run Editor Tests (Shard ${{ matrix.shard }}/2)
+        run: pnpm --filter @glyphide/editor exec vitest run --shard=${{ matrix.shard }}/2
 
   e2e-security:
     name: E2E Security
@@ -46,7 +102,19 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Build Workspace and Install Playwright Headless Shell
+      - name: Resolve Playwright Version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/editor/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright Headless Shell
+        id: playwright-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+      - name: Build Editor and Install Playwright Headless Shell
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: |
           if [ -x /usr/bin/google-chrome ]; then
             pnpm --filter @glyphide/editor exec playwright install --only-shell chromium &
@@ -54,8 +122,25 @@ jobs:
             pnpm --filter @glyphide/editor exec playwright install --with-deps --only-shell chromium &
           fi
           pw_pid=$!
-          pnpm run build
+          pnpm exec turbo run build --filter=@glyphide/editor
           wait "$pw_pid"
+
+      - name: Save Playwright Headless Shell
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
+
+      - name: Build Editor and Verify Playwright Dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          pnpm exec turbo run build --filter=@glyphide/editor
+          browser="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
+          test -n "$browser"
+          if ldd "$browser" | grep -q '=> not found'; then
+            pnpm --filter @glyphide/editor exec playwright install-deps chromium
+          fi
 
       - name: Run Browser Security Tests
         run: pnpm run test:e2e:security
