@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    maxWorkers: 4,
     passWithNoTests: false,
     projects: [
       {
@@ -18,13 +19,11 @@ export default defineConfig({
           fileParallelism: true,
           hookTimeout: 20_000,
           include: ["src/security/**/*.security.spec.ts"],
-          maxWorkers: 2,
           name: "security",
           passWithNoTests: false,
           pool: "forks",
           sequence: {
             concurrent: false,
-            groupOrder: 1,
           },
           teardownTimeout: 5000,
           testTimeout: 20_000,
