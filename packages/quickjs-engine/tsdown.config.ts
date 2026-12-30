@@ -8,6 +8,7 @@ export default defineConfig({
     "worker/**/*.ts",
     "!src/**/*.spec.ts",
     "!src/**/*.test.ts",
+    "!src/**/*.test-helpers.ts",
     "!worker/**/*.spec.ts",
     "!worker/**/*.test.ts",
   ],
