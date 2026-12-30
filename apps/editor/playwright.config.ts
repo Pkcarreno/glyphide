@@ -20,10 +20,11 @@ export default defineConfig({
     viewport: { height: 720, width: 1280 },
   },
   webServer: {
-    command: "pnpm run preview --port 4173 --host 127.0.0.1 --strictPort",
+    command:
+      "./node_modules/.bin/vite preview --port 4173 --host 127.0.0.1 --strictPort",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
     url: "http://127.0.0.1:4173",
   },
-  workers: process.env.CI ? 2 : 1,
+  workers: process.env.CI ? 4 : 1,
 });
