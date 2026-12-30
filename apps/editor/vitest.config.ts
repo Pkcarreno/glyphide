@@ -5,6 +5,8 @@ const NODE_UNIT_FILES = [
   "src/core/data/quickjs-default-buffer-code.test.ts",
   "src/core/engine/output-formatter.test.ts",
   "src/core/engine/registry.test.ts",
+  "src/core/models/overlay.test.ts",
+  "src/core/models/session.test.ts",
   "src/core/shortcuts/registry.test.ts",
   "src/helpers/format-compact-count.test.ts",
   "src/helpers/format-output-metrics.test.ts",
@@ -34,6 +36,7 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      css: false,
       projects: [
         {
           extends: true,
@@ -65,7 +68,7 @@ export default mergeConfig(
             include: ISOLATED_FILES,
             isolate: true,
             name: "isolated",
-            pool: "threads",
+            pool: "vmThreads",
             setupFiles: ["src/test-setup.ts"],
           },
         },
