@@ -23,34 +23,10 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
 
-  build:
+  build-and-deploy:
     runs-on: ubuntu-latest
     needs: [ release ]
     if: ${{ needs.release.outputs.release_created == 'true' }}
-    env:
-      VITE_BASE_URL: "/"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: 📦 Setup Node + PNPM + install deps
-        uses: ./.github/actions/setup-node-pnpm-install
-
-      - name: Build
-        run: pnpm build
-        shell: bash
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: apps/editor/dist
-
-  deploy:
-    runs-on: ubuntu-latest
-    needs: [ build ]
     permissions:
       contents: read
       pages: write
@@ -58,25 +34,26 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      VITE_BASE_URL: "/"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
-      - name: Download artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: apps/editor/dist
+      - name: Setup Node + PNPM + install deps
+        uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: apps/editor/dist
+      - name: Build
+        run: pnpm exec turbo run build --filter=@glyphide/editor
+        shell: bash
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/editor/dist
 
       - name: Deploy to GitHub Pages
         id: deployment
