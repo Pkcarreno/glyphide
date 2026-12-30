@@ -55,6 +55,14 @@ const editorBaseStyles = {
       overflowY: "visible",
     },
   },
+  "@media (pointer: coarse)": {
+    ".cm-scroller": {
+      fontSize: "max(var(--text-code), 16px)",
+    },
+    ".cm-textfield": {
+      fontSize: "var(--text-touch-input)",
+    },
+  },
   ".cm-content ::selection": {
     backgroundColor: themeTokens.selectionBg,
     color: "inherit",

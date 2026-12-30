@@ -355,6 +355,7 @@ describe("EngineSettingsForm accessibility and editability", () => {
     const retriesInput = screen.getByLabelText("Retries") as HTMLInputElement;
     expect(retriesLabel.className).toContain("pointer-coarse:min-h-11");
     expect(retriesInput.className).toContain("pointer-coarse:min-h-11");
+    expect(retriesInput.className).toContain("pointer-coarse:text-touch-input");
   });
 });
 

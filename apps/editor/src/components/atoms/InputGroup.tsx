@@ -197,6 +197,7 @@ function InputGroupInput(rawProps: VoidProps<InputGroupInputProps>) {
         "focus-visible:ring-0",
         "aria-invalid:ring-0",
         "disabled:cursor-not-allowed disabled:opacity-50",
+        "pointer-coarse:text-touch-input",
         props.class
       )}
       data-slot="input-group-control"

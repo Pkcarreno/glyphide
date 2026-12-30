@@ -1460,6 +1460,7 @@ describe("MobileActionBar", () => {
   describe("virtual keyboard suppression", () => {
     interface MockVisualViewport extends EventTarget {
       height: number;
+      scale?: number;
       width: number;
     }
 
@@ -1725,6 +1726,23 @@ describe("MobileActionBar", () => {
       viewport.width = 768;
       window.dispatchEvent(new Event("resize"));
       flush();
+      expect(
+        queryByRole("navigation", { name: "Workspace actions" })
+      ).not.toBeNull();
+    });
+
+    it("keeps the dock visible when pinch-to-zoom shrinks visualViewport height without an open keyboard", () => {
+      setViewportSize(390, 844);
+      const viewport = createAndInstallVisualViewport(844, 390);
+      viewport.scale = 1;
+
+      const { queryByRole } = renderMobileBar();
+
+      viewport.scale = 2.5;
+      viewport.height = 337.6;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+
       expect(
         queryByRole("navigation", { name: "Workspace actions" })
       ).not.toBeNull();

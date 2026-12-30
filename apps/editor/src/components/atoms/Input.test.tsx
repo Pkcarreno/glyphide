@@ -15,6 +15,8 @@ describe("Input", () => {
     expect(wrapper?.className).toContain("rounded-sm");
     expect(wrapper?.className).toContain("focus-within:ring-2");
     expect(wrapper?.className).toContain("focus-within:ring-primary/30");
+    expect(wrapper?.className).toContain("pointer-coarse:min-h-11");
+    expect(input.className).toContain("pointer-coarse:text-touch-input");
   });
 
   it("when rendered with ghost variant, applies ghost classes", () => {

@@ -8,6 +8,7 @@ const cn = createCn({
         "text-section-header",
         "text-ui-label",
         "text-code",
+        "text-touch-input",
       ],
     },
     theme: {

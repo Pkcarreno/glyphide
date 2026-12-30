@@ -28,7 +28,7 @@ export function Select(props: ParentProps<SelectProps>) {
         class={cn(
           "border-outline-variant bg-surface-variant w-full appearance-none border",
           "text-on-surface h-7 rounded-sm px-2 py-1 pr-8 text-xs",
-          "pointer-coarse:h-11 pointer-coarse:px-3 pointer-coarse:text-sm",
+          "pointer-coarse:text-touch-input pointer-coarse:h-11 pointer-coarse:px-3",
           "focus:border-ring focus:ring-ring/50 focus:ring-3 focus:outline-none",
           "disabled:cursor-not-allowed disabled:opacity-50",
           "hover:bg-surface-variant/80 cursor-pointer transition-colors",

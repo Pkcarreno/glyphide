@@ -152,7 +152,7 @@ function EngineSettingsForm(props: VoidProps<EngineSettingsFormProps>) {
                 <Show
                   fallback={
                     <input
-                      class="border-outline-variant text-on-surface focus:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 h-5 w-full rounded border bg-transparent px-1 text-right text-xs outline-none focus:outline-none focus-visible:ring-3 disabled:opacity-50 aria-invalid:ring-3 sm:w-16 pointer-coarse:min-h-11 pointer-coarse:px-2"
+                      class="border-outline-variant text-on-surface focus:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 pointer-coarse:text-touch-input h-5 w-full rounded border bg-transparent px-1 text-right text-xs outline-none focus:outline-none focus-visible:ring-3 disabled:opacity-50 aria-invalid:ring-3 sm:w-16 pointer-coarse:min-h-11 pointer-coarse:px-2"
                       disabled={!desc.isEditable}
                       id={inputId}
                       onInput={(e) => {
