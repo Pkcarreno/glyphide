@@ -11,7 +11,7 @@ const NODE_UNIT_FILES = [
   "src/helpers/virtual-list-layout.test.ts",
 ];
 
-// Files that call vi.mock/vi.resetModules/vi.stubGlobal/vi.stubEnv need module isolation.
+// Files that call vi.mock/vi.resetModules/vi.stubGlobal/vi.stubEnv or mutate shared browser globals need isolation.
 const ISOLATED_FILES = [
   "src/components/organisms/**/*.{test,spec}.{ts,tsx}",
   "src/components/pages/**/*.{test,spec}.{ts,tsx}",
@@ -20,8 +20,13 @@ const ISOLATED_FILES = [
   "src/components/molecules/EngineStatusIndicator.test.tsx",
   "src/components/molecules/OverlayDialog.test.tsx",
   "src/components/templates/WorkspaceLayout.test.tsx",
+  "src/core/adapters/**/*.{test,spec}.{ts,tsx}",
+  "src/core/context.test.tsx",
+  "src/core/editor-core.test.ts",
+  "src/core/models/settings.test.ts",
   "src/core/pwa-registration.test.tsx",
   "src/helpers/create-floating-anchor.test.tsx",
+  "src/helpers/create-virtual-keyboard-open.test.ts",
   "src/helpers/perf-marks.test.ts",
 ];
 

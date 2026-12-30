@@ -46,16 +46,16 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm-install
 
-      - name: Build Workspace
-        run: pnpm run build
-
-      - name: Install Playwright Headless Shell
+      - name: Build Workspace and Install Playwright Headless Shell
         run: |
           if [ -x /usr/bin/google-chrome ]; then
-            pnpm --filter @glyphide/editor exec playwright install --only-shell chromium
+            pnpm --filter @glyphide/editor exec playwright install --only-shell chromium &
           else
-            pnpm --filter @glyphide/editor exec playwright install --with-deps --only-shell chromium
+            pnpm --filter @glyphide/editor exec playwright install --with-deps --only-shell chromium &
           fi
+          pw_pid=$!
+          pnpm run build
+          wait "$pw_pid"
 
       - name: Run Browser Security Tests
         run: pnpm run test:e2e:security
