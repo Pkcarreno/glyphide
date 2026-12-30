@@ -17,5 +17,5 @@
     "emitDeclarationOnly": true
   },
   "include": ["src/**/*", "worker/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.spec.ts"]
+  "exclude": ["node_modules", "dist", "**/*.spec.ts", "**/*.test-helpers.ts"]
 }
