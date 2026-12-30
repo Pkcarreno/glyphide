@@ -32,3 +32,8 @@ SolidJS Single Page Application (SPA) providing the user interface for the Glyph
 - Run `pnpm eval:size` after any dependency, bundler, or worker change to check Brotli budgets in `apps/editor/.size-limit.json`.
 - Accept a performance edit only when runtime errors stay at zero, bundle budgets pass, and target medians improve beyond variance without regressions in other metrics.
 - Run `pnpm --filter @glyphide/editor run eval:perf:baseline` to update `apps/editor/e2e/baseline.json` only after accepted improvements.
+
+## Testing
+
+- `vitest.config.ts` runs `dom` tests with `isolate: false`.
+- Add any test file that uses `vi.mock`, `vi.resetModules`, `vi.stubGlobal`, `vi.stubEnv`, or mutates browser globals (`location`, `history`, `localStorage`, `matchMedia`, `visualViewport`) to `ISOLATED_FILES`.

@@ -36,10 +36,16 @@ Run all tasks through `pnpm` scripts from `package.json`. Do not invoke raw CLI 
 ### Structure & Modules
 
 - Import directly from module files; avoid barrel files (`index.ts`).
-- Colocate tests next to the source file using `.test.ts` (e.g. `parser.ts` → `parser.test.ts`).
 - Prefer TypeScript `interface` for public module contracts and component props.
 - Consult the `typescript-advanced-types` skill when designing complex generics, mapped types, or utility types.
 - Install dependencies strictly within the `package.json` of the package that requires them.
+
+### Testing
+
+- Colocate unit tests next to the source file (`*.test.ts` / `*.test.tsx`, or `*.spec.ts` in engine and integration packages).
+- Test observable behavior that fails _red_ on a real regression: state transitions, contracts, error paths, and security invariants. Skip tests that mirror TypeScript types, framework mechanics, or Tailwind utility classes.
+- Delete tests when you remove a feature. Assert absence only for security boundaries (isolation, header stripping, trust gates).
+- Synchronize async tests on promises, events, or `waitFor`. Use fixed timers only to prove a canceled callback stays silent.
 
 ### Architecture & Local Context
 
