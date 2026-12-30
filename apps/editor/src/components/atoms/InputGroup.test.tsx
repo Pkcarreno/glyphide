@@ -184,6 +184,7 @@ describe("InputGroup", () => {
       expect(input.className).toContain("outline-none");
       expect(input.className).toContain("w-full");
       expect(input.className).toContain("min-w-0");
+      expect(input.className).toContain("pointer-coarse:text-touch-input");
     });
 
     it("defaults to text type when no type is specified", () => {

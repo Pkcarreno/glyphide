@@ -6,7 +6,7 @@ import { omit, Show } from "solid-js";
 import { cn } from "../../helpers/cn.ts";
 
 const inputWrapperVariants = cva(
-  "text-on-surface flex items-center transition-colors",
+  "text-on-surface flex items-center transition-colors pointer-coarse:min-h-11",
   {
     defaultVariants: {
       size: "default",
@@ -83,7 +83,7 @@ export function Input(props: VoidProps<InputProps>) {
       </Show>
       <input
         class={cn(
-          "placeholder:text-on-surface-variant/40 flex h-full w-full bg-transparent outline-none disabled:cursor-not-allowed disabled:opacity-50",
+          "placeholder:text-on-surface-variant/40 pointer-coarse:text-touch-input flex h-full w-full bg-transparent outline-none disabled:cursor-not-allowed disabled:opacity-50",
           props.class
         )}
         {...rest}

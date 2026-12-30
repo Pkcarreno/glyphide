@@ -31,6 +31,7 @@ describe("Select", () => {
     expect(select.className).toContain("appearance-none");
     expect(select.className).toContain("h-7");
     expect(select.className).toContain("text-xs");
+    expect(select.className).toContain("pointer-coarse:text-touch-input");
     expect(select.className).toContain("rounded-sm");
   });
 

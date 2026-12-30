@@ -4,15 +4,18 @@ import { createVirtualKeyboardOpen } from "./create-virtual-keyboard-open.ts";
 
 interface MockVisualViewport extends EventTarget {
   height: number;
+  scale?: number;
   width: number;
 }
 
 function createMockVisualViewport(
   height: number,
-  width = 390
+  width = 390,
+  scale = 1
 ): MockVisualViewport {
   const target = new EventTarget() as MockVisualViewport;
   target.height = height;
+  target.scale = scale;
   target.width = width;
   return target;
 }
@@ -202,5 +205,70 @@ describe("createVirtualKeyboardOpen", () => {
     viewport.dispatchEvent(new Event("resize"));
     flush();
     expect(isOpen()).toBe(false);
+  });
+
+  it("stays false when pinch-to-zoom shrinks visualViewport height without an open keyboard", () => {
+    const viewport = createMockVisualViewport(844, 390, 1);
+    setInnerHeight(844);
+    setVisualViewport(viewport);
+
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
+
+    try {
+      viewport.scale = 2.5;
+      viewport.height = 337.6;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(isOpen()).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("detects an open virtual keyboard while pinch-zoomed and resets when the keyboard closes", () => {
+    const viewport = createMockVisualViewport(844, 390, 1);
+    setInnerHeight(844);
+    setVisualViewport(viewport);
+
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
+
+    try {
+      viewport.scale = 2;
+      viewport.height = 250;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(isOpen()).toBe(true);
+
+      viewport.height = 422;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(isOpen()).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  it("falls back to scale 1 when visualViewport.scale is undefined, zero, or NaN", () => {
+    const viewport = createMockVisualViewport(500, 390, undefined);
+    setInnerHeight(844);
+    setVisualViewport(viewport);
+
+    const { dispose, isOpen } = setupVirtualKeyboardObserver();
+
+    try {
+      expect(isOpen()).toBe(true);
+
+      viewport.scale = 0;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(isOpen()).toBe(true);
+
+      viewport.scale = Number.NaN;
+      viewport.dispatchEvent(new Event("resize"));
+      flush();
+      expect(isOpen()).toBe(true);
+    } finally {
+      dispose();
+    }
   });
 });

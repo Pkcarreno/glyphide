@@ -230,7 +230,7 @@ function ConsolePane(props: VoidProps<ConsolePaneProps>) {
     <section
       aria-label="Output"
       class={cn(
-        "bg-surface flex w-full flex-1 flex-col overflow-x-hidden md:h-full md:flex-none md:overflow-hidden",
+        "bg-background md:bg-surface flex w-full flex-1 flex-col overflow-x-hidden md:h-full md:flex-none md:overflow-hidden",
         props.class
       )}
       {...rest}

@@ -74,6 +74,9 @@
 
   /* Mobile floating action dock clearance (base dock height + safe area) */
   --mobile-dock-clearance: calc(120px + env(safe-area-inset-bottom, 0px));
+  touch-action: manipulation;
+  color-scheme: light;
+  background-color: var(--ui-background);
 }
 
 /* ---------- Dark theme (Bit-Perfect Noir) ---------- */
@@ -125,6 +128,7 @@
     oklch(var(--speak-raw) / 1) 50%,
     transparent
   );
+  color-scheme: dark;
 }
 
 /* ---------- Touch targets ---------- */
@@ -207,6 +211,7 @@
   --text-xs: calc(0.75rem * var(--ui-scale));
   --text-sm: calc(0.875rem * var(--ui-scale));
   --text-base: calc(1rem * var(--ui-scale));
+  --text-touch-input: max(var(--text-sm), 16px);
 
   /* Motion: strong ease-out so state changes start fast and settle softly */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);

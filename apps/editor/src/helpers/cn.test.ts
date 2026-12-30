@@ -74,4 +74,13 @@ describe("cn", () => {
       "pt-safearea-t pr-safearea-r pb-safearea-b pl-safearea-l"
     );
   });
+
+  it("treats text-touch-input as a font-size utility without dropping text colors", () => {
+    expect(cn("text-on-surface text-xs", "text-touch-input")).toBe(
+      "text-on-surface text-touch-input"
+    );
+    expect(cn("text-xs", "pointer-coarse:text-touch-input")).toBe(
+      "text-xs pointer-coarse:text-touch-input"
+    );
+  });
 });

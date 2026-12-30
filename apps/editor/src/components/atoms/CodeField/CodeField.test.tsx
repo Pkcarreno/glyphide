@@ -571,6 +571,9 @@ describe("CodeField", () => {
     expect(rules).toContain("overflow-x: auto");
     expect(rules).toContain("overflow-y: visible");
     expect(rules).toContain("padding-bottom: var(--mobile-dock-clearance)");
+    expect(rules).toContain("@media (pointer: coarse)");
+    expect(rules).toContain("font-size: max(var(--text-code), 16px)");
+    expect(rules).toContain("font-size: var(--text-touch-input)");
   });
 
   it("reserves scrollMargins bottom clearance below 768px and returns 0 on desktop or with virtual keyboard open", () => {

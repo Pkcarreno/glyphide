@@ -290,11 +290,14 @@ describe("ConsolePane", () => {
     expect(queryByRole("status")).toBeNull();
   });
 
-  it("when custom class is provided, merges it", () => {
+  it("when custom class is provided, merges it and keeps bg-background on mobile and bg-surface on desktop", () => {
     setEntries([]);
     const { container } = render(() => <ConsolePane class="w-1/2" />);
-    expect(container.firstElementChild?.className).toContain("w-1/2");
-    expect(container.firstElementChild?.className).toContain("bg-surface");
+    const classes = (container.firstElementChild?.className ?? "").split(" ");
+    expect(classes).toContain("w-1/2");
+    expect(classes).toContain("bg-background");
+    expect(classes).toContain("md:bg-surface");
+    expect(classes).not.toContain("bg-surface");
   });
 
   it("renders a plain string entry as text", () => {
