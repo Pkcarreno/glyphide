@@ -1,22 +1,84 @@
-name: "Setup  Node + PNPM + Install Dependencies"
+name: "Setup Node + PNPM + Install Dependencies"
 
-description: "Setup  Node + PNPM + Install Dependencies"
+description: "Setup Node, pnpm, and workspace dependencies using a combined cache."
 
 runs:
   using: "composite"
   steps:
-    - uses: pnpm/action-setup@v4
+    - name: Resolve Toolchain Versions
+      id: versions
+      shell: bash
+      run: |
+        node_major="$(sed -nE 's/^v?([0-9]+).*/\1/p' .nvmrc)"
+        pnpm_version="$(jq -r '.packageManager' package.json | sed -E 's/^pnpm@([^+]+).*/\1/')"
+        current_major="$(node -v 2>/dev/null | sed -nE 's/^v([0-9]+).*/\1/p' || true)"
 
-    - uses: actions/setup-node@v6
+        echo "node_major=${node_major}" >> "$GITHUB_OUTPUT"
+        echo "pnpm_version=${pnpm_version}" >> "$GITHUB_OUTPUT"
+        echo "pnpm_store=${HOME}/.pnpm-store" >> "$GITHUB_OUTPUT"
+        echo "pnpm_cache=${HOME}/.pnpm-cache" >> "$GITHUB_OUTPUT"
+        if [[ -n "$node_major" && "$current_major" == "$node_major" ]]; then
+          echo "node_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "node_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    # ubuntu-26.04 preinstalls Node 24, so skip downloading a patch-pinned tarball when the major matches.
+    - name: Setup Node.js
+      if: steps.versions.outputs.node_ready != 'true'
+      uses: actions/setup-node@v6
       with:
-        node-version-file: ".nvmrc"
-        cache: "pnpm"
+        node-version: ${{ steps.versions.outputs.node_major }}
+
+    - name: Restore pnpm Environment Cache
+      id: pnpm-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/setup-pnpm
+          ${{ steps.versions.outputs.pnpm_store }}
+          ${{ steps.versions.outputs.pnpm_cache }}/lockfile-verified.jsonl
+        key: pnpm-env-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.pnpm_version }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+        restore-keys: |
+          pnpm-env-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.pnpm_version }}-
+
+    - name: Reuse Cached pnpm
+      id: reuse-pnpm
+      shell: bash
+      run: |
+        pnpm_bin="${HOME}/setup-pnpm/node_modules/.bin"
+        if [[ -x "${pnpm_bin}/pnpm" ]]; then
+          echo "PNPM_HOME=${pnpm_bin}" >> "$GITHUB_ENV"
+          echo "${pnpm_bin}" >> "$GITHUB_PATH"
+          echo "cached=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "cached=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install pnpm
+      if: steps.reuse-pnpm.outputs.cached != 'true'
+      uses: pnpm/action-setup@v4
 
     - name: Install Project Dependencies
-      run: pnpm install --frozen-lockfile
       shell: bash
+      env:
+        pnpm_config_store_dir: ${{ steps.versions.outputs.pnpm_store }}
+        pnpm_config_cache_dir: ${{ steps.versions.outputs.pnpm_cache }}
+      run: pnpm install --frozen-lockfile --prefer-offline
 
+    - name: Save pnpm Environment Cache
+      if: steps.pnpm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/setup-pnpm
+          ${{ steps.versions.outputs.pnpm_store }}
+          ${{ steps.versions.outputs.pnpm_cache }}/lockfile-verified.jsonl
+        key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
+
+    # Fast static jobs rebuild the small workspace packages faster than restoring and saving .turbo.
     - name: Cache turbo build setup
+      if: github.job != 'lint' && github.job != 'typecheck' && github.job != 'static-checks'
       uses: actions/cache@v6
       with:
         path: .turbo
