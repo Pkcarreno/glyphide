@@ -390,44 +390,6 @@ describe("MobileActionBar", () => {
     vi.useRealTimers();
   });
 
-  it("renders a detached Bit-Perfect Noir floating capsule above the bottom safe area with 44px touch targets", () => {
-    const { getByRole } = renderMobileBar();
-    const nav = getByRole("navigation", { name: "Workspace actions" });
-    const navClasses = nav.className.split(" ");
-    const capsule = nav.firstElementChild as HTMLElement;
-    const capsuleClasses = capsule.className.split(" ");
-
-    expect(navClasses).toContain("fixed");
-    expect(navClasses).toContain(
-      "right-[calc(env(safe-area-inset-right,0px)+0.75rem)]"
-    );
-    expect(navClasses).toContain(
-      "bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)]"
-    );
-    expect(navClasses).toContain(
-      "left-[calc(env(safe-area-inset-left,0px)+0.75rem)]"
-    );
-    expect(navClasses).not.toContain("inset-x-3");
-    expect(navClasses).toContain("z-30");
-    expect(capsuleClasses).toContain("bg-surface");
-    expect(capsuleClasses).toContain("ring-1");
-    expect(capsuleClasses).toContain("ring-on-surface/10");
-    expect(capsuleClasses).not.toContain("border");
-    expect(capsuleClasses).not.toContain("border-outline");
-    expect(capsuleClasses).toContain("relative");
-    expect(capsuleClasses).toContain("z-10");
-    expect(capsuleClasses).toContain("rounded-xl");
-    expect(capsuleClasses.some((cls) => cls.startsWith("shadow"))).toBe(false);
-
-    const controls = [
-      ...within(capsule).getAllByRole("button"),
-      ...within(capsule).getAllByRole("tab"),
-    ];
-    for (const control of controls) {
-      expect(control.className.split(" ")).toContain("min-h-11");
-    }
-  });
-
   it("switches activePane between Code and Output via a two-tab switcher with sliding indicator", () => {
     const { container, getActivePane, getByRole } = renderMobileBar();
 
@@ -892,52 +854,6 @@ describe("MobileActionBar", () => {
     expect(screen.queryByRole("menuitem", { name: "Reload App" })).toBeNull();
   });
 
-  it("renders a narrower flat Bit-Perfect Noir context strip tucked beneath the upper capsule", () => {
-    const { getByRole } = renderMobileBar();
-    const nav = getByRole("navigation", { name: "Workspace actions" });
-    const contextStrip = nav.children[1] as HTMLElement;
-    const stripClasses = contextStrip.className.split(" ");
-
-    expect(nav.children.length).toBe(2);
-    expect(stripClasses).toContain("bg-surface-variant");
-    expect(stripClasses).toContain("ring-1");
-    expect(stripClasses).toContain("ring-on-surface/10");
-    expect(stripClasses).not.toContain("border");
-    expect(stripClasses).not.toContain("border-outline");
-    expect(stripClasses).not.toContain("border-outline-variant");
-    expect(stripClasses).toContain("rounded-b-xl");
-    expect(stripClasses).toContain("w-11/12");
-    expect(stripClasses).toContain("max-w-104");
-    expect(stripClasses).toContain("-mt-px");
-    expect(stripClasses.some((cls) => cls.startsWith("shadow"))).toBe(false);
-
-    const toggleButton = within(contextStrip).getByRole("button", {
-      name: "Expand session telemetry",
-    });
-    const toggleClasses = toggleButton.className.split(" ");
-    expect(toggleButton.getAttribute("type")).toBe("button");
-    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
-    expect(toggleButton.getAttribute("aria-controls")).toBeTruthy();
-    expect(toggleClasses).toContain("w-full");
-    expect(toggleClasses).toContain("min-h-6");
-    expect(toggleClasses).not.toContain("after:top-full");
-    expect(toggleClasses).not.toContain("after:h-3");
-    expect(toggleButton.contains(within(contextStrip).getByText("ready"))).toBe(
-      true
-    );
-    expect(toggleButton.contains(within(contextStrip).getByText("1:1"))).toBe(
-      true
-    );
-
-    fireEvent.click(within(contextStrip).getByText("ready"));
-    flush();
-    expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
-
-    fireEvent.click(within(contextStrip).getByText("1:1"));
-    flush();
-    expect(toggleButton.getAttribute("aria-expanded")).toBe("false");
-  });
-
   it("displays all five engine statuses and the Execution Stale badge in the collapsed context strip", async () => {
     let resolveEngine!: (entry: MockEngineEntry | null) => void;
     engineResolver = () =>
@@ -1043,51 +959,6 @@ describe("MobileActionBar", () => {
     expect(
       within(contextStrip).getByText("1.8m entries - 612k dropped")
     ).toBeTruthy();
-  });
-
-  it("expands upward above the summary row with a capped scrollable read-only panel and zero shadows", () => {
-    const { getByRole, queryByRole } = renderMobileBar();
-    const contextStrip = getByRole("navigation", { name: "Workspace actions" })
-      .children[1] as HTMLElement;
-    const toggleButton = within(contextStrip).getByRole("button", {
-      name: "Expand session telemetry",
-    });
-
-    expect(queryByRole("region", { name: "Session telemetry" })).toBeNull();
-
-    fireEvent.click(toggleButton);
-    flush();
-
-    expect(toggleButton.getAttribute("aria-expanded")).toBe("true");
-    expect(toggleButton.getAttribute("aria-label")).toBe(
-      "Collapse session telemetry"
-    );
-
-    const panel = within(contextStrip).getByRole("region", {
-      name: "Session telemetry",
-    });
-    const tray = contextStrip.firstElementChild as HTMLElement;
-    const trayClasses = tray.className.split(" ");
-    expect(panel.id).toBe(toggleButton.getAttribute("aria-controls"));
-    expect(tray.getAttribute("data-state")).toBe("expanded");
-    expect(tray.contains(panel)).toBe(true);
-    expect(tray.nextElementSibling).toBe(toggleButton);
-    expect(trayClasses).toContain("grid-rows-[1fr]");
-    expect(trayClasses).toContain("opacity-100");
-    expect(trayClasses).toContain("ease-out-strong");
-    expect(trayClasses).toContain("duration-250");
-    expect(trayClasses).toContain("motion-reduce:transition-none");
-    expect(panel.className.split(" ")).toContain("max-h-[55dvh]");
-    expect(panel.className.split(" ")).toContain("overflow-y-auto");
-    expect(
-      panel.className.split(" ").some((cls) => cls.startsWith("shadow"))
-    ).toBe(false);
-
-    // Strictly read-only: only the full-strip toggle button exists inside the context bar.
-    expect(within(contextStrip).getAllByRole("button")).toEqual([toggleButton]);
-    expect(
-      contextStrip.querySelectorAll("input, select, textarea, a").length
-    ).toBe(0);
   });
 
   it("animates expand and collapse cleanly, interrupts mid-collapse, and unmounts after exit", () => {

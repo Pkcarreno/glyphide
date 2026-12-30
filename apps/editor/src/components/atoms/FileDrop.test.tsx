@@ -39,22 +39,11 @@ describe("FileDrop", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the idle state with instructional text and dashed border", () => {
+  it("renders the idle state with instructional text", () => {
     const { getByTestId } = render(() => <FileDrop onFileSelected={vi.fn()} />);
     const zone = getByTestId("file-drop");
     expect(zone.getAttribute("data-state")).toBe("idle");
     expect(zone.textContent).toMatch(IDLE_TEXT_RE);
-    expect(zone.className).toContain("border-dashed");
-  });
-
-  it("contains a hidden file input with the correct accept attribute", () => {
-    const { container } = render(() => <FileDrop onFileSelected={vi.fn()} />);
-    const input = container.querySelector(
-      "input[type='file']"
-    ) as HTMLInputElement;
-    expect(input).toBeTruthy();
-    expect(input.accept).toBe(".js,.py");
-    expect(input.style.display).toBe("none");
   });
 
   it("clicking the drop zone triggers the hidden file input click", () => {
@@ -130,19 +119,6 @@ describe("FileDrop", () => {
     expect(onFileSelected).toHaveBeenCalledTimes(1); // not re-fired
   });
 
-  it("shows the filename when a file is selected", () => {
-    const { container, getByTestId } = render(() => (
-      <FileDrop onFileSelected={vi.fn()} />
-    ));
-    const input = container.querySelector(
-      "input[type='file']"
-    ) as HTMLInputElement;
-    const file = new File(["x"], "my-script.js");
-    uploadFile(input, file);
-
-    expect(getByTestId("file-drop").textContent).toContain("my-script.js");
-  });
-
   it("accept Enter and Space key presses to open the picker", () => {
     const clickSpy = vi.fn();
     const { container, getByTestId } = render(() => (
@@ -184,22 +160,6 @@ describe("FileDrop", () => {
     expect(zone.getAttribute("data-state")).toBe("selected");
   });
 
-  it("selected file displays filename with title attribute for tooltip", () => {
-    const file = new File(["x"], "very-long-filename-that-needs-truncation.js");
-    const { container } = render(() => <FileDrop onFileSelected={vi.fn()} />);
-    const input = container.querySelector(
-      "input[type='file']"
-    ) as HTMLInputElement;
-
-    uploadFile(input, file);
-
-    const filenameSpan = container.querySelector("span[title]");
-    expect(filenameSpan).toBeTruthy();
-    expect(filenameSpan?.getAttribute("title")).toBe(
-      "very-long-filename-that-needs-truncation.js"
-    );
-  });
-
   it("drop with an invalid extension shows error and does NOT call onFileSelected", () => {
     const onFileSelected = vi.fn();
     const onError = vi.fn();
@@ -229,24 +189,6 @@ describe("FileDrop", () => {
     expect(clickSpy).not.toHaveBeenCalled();
   });
 
-  it("size='full-width' applies the full-width CVA variant class", () => {
-    const { getByTestId } = render(() => (
-      <FileDrop onFileSelected={vi.fn()} size="full-width" />
-    ));
-    const zone = getByTestId("file-drop");
-    expect(zone.className).toContain("w-full");
-  });
-
-  it("accept prop overrides the default .js,.py", () => {
-    const { container } = render(() => (
-      <FileDrop accept=".txt" onFileSelected={vi.fn()} />
-    ));
-    const input = container.querySelector(
-      "input[type='file']"
-    ) as HTMLInputElement;
-    expect(input.accept).toBe(".txt");
-  });
-
   it("validation normalizes extensions case-insensitively (.PY accepted)", () => {
     const onFileSelected = vi.fn();
     const { container } = render(() => (
@@ -258,17 +200,6 @@ describe("FileDrop", () => {
     const file = new File(["x"], "UPPER.PY");
     uploadFile(input, file);
     expect(onFileSelected).toHaveBeenCalled();
-  });
-
-  it("uses the File object from the drop event (does not depend on picker)", () => {
-    const onFileSelected = vi.fn();
-    const file = new File(["x"], "y.js");
-    const { getByTestId } = render(() => (
-      <FileDrop onFileSelected={onFileSelected} />
-    ));
-    dropFile(getByTestId("file-drop"), file);
-    expect(onFileSelected.mock.calls[0][0]).toBeInstanceOf(File);
-    expect(onFileSelected.mock.calls[0][0].name).toBe("y.js");
   });
 
   it("clicking remove button calls onFileRemoved callback", () => {

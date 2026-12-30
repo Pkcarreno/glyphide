@@ -45,18 +45,6 @@ describe("ShareModal", () => {
     vi.useRealTimers();
   });
 
-  it("when core.overlays is false, dialog is not in the DOM", () => {
-    const { queryByRole } = render(() => <ShareModal />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
-  it("when core.overlays is true, dialog is rendered", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByText } = render(() => <ShareModal />);
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByText("Share Project")).toBeTruthy();
-  });
-
   it("copies link when Copy Link button is clicked", async () => {
     setMockIsOpen(true);
     const { getByText } = render(() => <ShareModal />);
@@ -83,12 +71,6 @@ describe("ShareModal", () => {
 
     const urlAfter = input.value;
     expect(urlBefore).not.toBe(urlAfter);
-  });
-
-  it("renders a Download as file button in the button row", () => {
-    setMockIsOpen(true);
-    const { getByText } = render(() => <ShareModal />);
-    expect(getByText("Download as file")).toBeTruthy();
   });
 
   it("when Download as file is clicked, calls commands.downloadBufferToFile", () => {

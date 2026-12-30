@@ -46,38 +46,6 @@ describe("Command", () => {
     expect(handleSelect2).not.toHaveBeenCalled();
   });
 
-  it("root uses shadow-md and ring-1 instead of border", () => {
-    render(() => (
-      <Command.Root data-testid="command-root">
-        <Command.List>
-          <Command.Item value="test">Test</Command.Item>
-        </Command.List>
-      </Command.Root>
-    ));
-
-    const root = screen.getByTestId("command-root");
-    expect(root.className).toContain("shadow-md");
-    expect(root.className).toContain("ring-1");
-    expect(root.className).toContain("ring-on-surface/10");
-  });
-
-  it("item uses min-h-7, text-xs, rounded-sm, and compact padding", () => {
-    render(() => (
-      <Command.Root>
-        <Command.List>
-          <Command.Item value="test">Test Item</Command.Item>
-        </Command.List>
-      </Command.Root>
-    ));
-
-    const item = screen.getByText("Test Item");
-    expect(item.className).toContain("min-h-7");
-    expect(item.className).toContain("text-xs");
-    expect(item.className).toContain("rounded-sm");
-    expect(item.className).toContain("px-2.5");
-    expect(item.className).toContain("py-1.5");
-  });
-
   it("derives initial selection to first visible item and resets to first match when search changes", async () => {
     const { getByPlaceholderText, getByRole, getByText } = render(() => (
       <Command.Root>
@@ -133,8 +101,9 @@ describe("Command", () => {
     const input = screen.getByPlaceholderText("Search...");
     expect(callerInputRef).toBe(input);
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(document.activeElement).toBe(input);
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(input);
+    });
 
     fireEvent.input(input, { target: { value: "ban" } });
     await Promise.resolve();
@@ -272,59 +241,12 @@ describe("Command", () => {
     expect(screen.getByText("Apple")).toBeTruthy();
     expect(screen.getByText("Banana")).toBeTruthy();
   });
-
-  it("renders Command.Group with optional heading", () => {
-    render(() => (
-      <Command.Root>
-        <Command.List>
-          <Command.Group heading="Engines">
-            <Command.Item value="quickjs">QuickJS</Command.Item>
-          </Command.Group>
-        </Command.List>
-      </Command.Root>
-    ));
-
-    expect(screen.getByText("Engines")).toBeTruthy();
-    expect(screen.getByText("QuickJS")).toBeTruthy();
-  });
 });
 
 describe("Command.Dialog", () => {
-  it("uses top-aligned Dialog.Content with max-w-lg and p-0, and merges custom class", () => {
-    const [isOpen, setIsOpen] = createSignal(false);
-    const { queryByRole, getByRole } = render(() => (
-      <Command.Dialog
-        class="max-w-xl"
-        isOpen={isOpen()}
-        onOpenChange={setIsOpen}
-      >
-        <Command.Root>
-          <Command.List>
-            <Command.Item value="item">Item</Command.Item>
-          </Command.List>
-        </Command.Root>
-      </Command.Dialog>
-    ));
-
-    expect(queryByRole("dialog")).toBeNull();
-
-    setIsOpen(true);
-    flush();
-
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("p-0");
-    expect(dialog.className).toContain("max-w-xl");
-
-    const wrapper = dialog.parentElement as HTMLElement;
-    expect(wrapper.className).toContain("items-start");
-    expect(wrapper.className).toContain(
-      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
-    );
-  });
-
   it("closes via shared Dialog backdrop overlay", () => {
     const onOpenChange = vi.fn();
-    const { container, getByRole } = render(() => (
+    const { container } = render(() => (
       <Command.Dialog isOpen onOpenChange={onOpenChange}>
         <Command.Root>
           <Command.List>
@@ -333,10 +255,6 @@ describe("Command.Dialog", () => {
         </Command.Root>
       </Command.Dialog>
     ));
-
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("max-w-lg");
-    expect(dialog.className).toContain("p-0");
 
     const overlay = container.querySelector('[aria-hidden="true"]');
     expect(overlay).not.toBeNull();

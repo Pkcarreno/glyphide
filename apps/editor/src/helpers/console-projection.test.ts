@@ -13,10 +13,7 @@ import type {
   OutputRowSource,
   ReadyConsoleItem,
 } from "./console-projection.ts";
-import {
-  CONSOLE_PROJECTION_CACHE_CAPACITY,
-  createConsoleProjection,
-} from "./console-projection.ts";
+import { createConsoleProjection } from "./console-projection.ts";
 
 interface MockRowSpec {
   data: unknown;
@@ -186,10 +183,6 @@ function waitForFrame(): Promise<void> {
 }
 
 describe("createConsoleProjection", () => {
-  it("exports a 256-row default LRU cache capacity", () => {
-    expect(CONSOLE_PROJECTION_CACHE_CAPACITY).toBe(256);
-  });
-
   it("maps flat rows in O(1) and decodes/formats only requested visible rows lazily", async () => {
     const formatSpy = vi.fn();
     const formatter = createTokenFormatter(formatSpy);

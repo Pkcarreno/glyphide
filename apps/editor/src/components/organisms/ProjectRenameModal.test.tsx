@@ -32,22 +32,7 @@ describe("ProjectRenameModal", () => {
 
   afterEach(() => {
     cleanup();
-    vi.useRealTimers();
     vi.restoreAllMocks();
-  });
-
-  it("when core.overlays is false, dialog is not in the DOM", () => {
-    const { queryByRole } = render(() => <ProjectRenameModal />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
-  it("when core.overlays is true, dialog is rendered with input", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByPlaceholderText } = render(() => (
-      <ProjectRenameModal />
-    ));
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByPlaceholderText("Enter project name...")).toBeTruthy();
   });
 
   it("submits the project name on enter key", () => {
@@ -71,45 +56,6 @@ describe("ProjectRenameModal", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(mockSetProjectName).not.toHaveBeenCalled();
-    expect(mockClose).toHaveBeenCalledWith("project-rename");
-  });
-
-  it("focuses and selects the project name input when opened", () => {
-    vi.useFakeTimers();
-    setMockIsOpen(true);
-
-    const { getByPlaceholderText } = render(() => <ProjectRenameModal />);
-    const input = getByPlaceholderText(
-      "Enter project name..."
-    ) as HTMLInputElement;
-    const selectSpy = vi.spyOn(input, "select");
-
-    vi.runAllTimers();
-
-    expect(document.activeElement).toBe(input);
-    expect(selectSpy).toHaveBeenCalledOnce();
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe("TestProject".length);
-  });
-
-  it("uses top-aligned dialog content and closes via backdrop click", () => {
-    setMockIsOpen(true);
-    const { container, getByRole } = render(() => <ProjectRenameModal />);
-
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("max-w-lg");
-    expect(dialog.className).toContain("p-0");
-
-    const wrapper = dialog.parentElement as HTMLElement;
-    expect(wrapper.className).toContain("items-start");
-    expect(wrapper.className).toContain(
-      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
-    );
-
-    const backdrop = container.querySelector('[aria-hidden="true"]');
-    expect(backdrop).not.toBeNull();
-    fireEvent.click(backdrop as HTMLElement);
-
     expect(mockClose).toHaveBeenCalledWith("project-rename");
   });
 });

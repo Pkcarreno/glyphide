@@ -63,45 +63,36 @@ describe("MicropythonEngineAdapter", () => {
   });
 
   it("should initialize successfully and echo default maxOutputMemory", async () => {
-    const request: JsonRpcRequest = {
+    const response = await sendAdapterRequest(adapter, {
       id: 1,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: {},
-    };
+    });
 
-    adapter.handleMessage(request);
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    expect(sendResponse).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 1,
-        result: expect.objectContaining({
-          id: "micropython",
-          maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
-        }),
-      })
-    );
+    expect(response).toMatchObject({
+      id: 1,
+      result: {
+        id: "micropython",
+        maxOutputMemory: DEFAULT_MAX_OUTPUT_MEMORY_BYTES,
+      },
+    });
   });
 
   it("validates maxOutputMemory during INIT without poisoning prior config", async () => {
-    adapter.handleMessage({
+    const validInit = await sendAdapterRequest(adapter, {
       id: "init-valid",
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: { maxOutputMemory: 16 * 1024 * 1024 },
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
 
-    expect(sendResponse).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        id: "init-valid",
-        result: expect.objectContaining({
-          maxOutputMemory: 16 * 1024 * 1024,
-        }),
-      })
-    );
+    expect(validInit).toMatchObject({
+      id: "init-valid",
+      result: {
+        maxOutputMemory: 16 * 1024 * 1024,
+      },
+    });
 
     const invalidValues: unknown[] = [
       0,
@@ -114,94 +105,61 @@ describe("MicropythonEngineAdapter", () => {
     ];
 
     for (const [index, badValue] of invalidValues.entries()) {
-      adapter.handleMessage({
+      // biome-ignore lint/performance/noAwaitInLoops: Sequential RPC checks prove invalid inputs do not poison prior config.
+      const badResponse = await sendAdapterRequest(adapter, {
         id: `init-bad-${index}`,
         jsonrpc: "2.0",
         method: EngineMethod.Init,
         params: { maxOutputMemory: badValue as number },
       });
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    for (let index = 0; index < invalidValues.length; index += 1) {
-      const badCall = sendResponse.mock.calls.find(
-        ([res]) => (res as { id?: unknown }).id === `init-bad-${index}`
-      );
-      if (!badCall) {
-        throw new Error(`Expected response for init-bad-${index}`);
-      }
       expect(
-        (badCall[0] as { error?: { message: string } }).error?.message
+        (badResponse as { error?: { message: string } }).error?.message
       ).toContain("Invalid maxOutputMemory");
     }
 
-    adapter.handleMessage({
+    const keepResponse = await sendAdapterRequest(adapter, {
       id: "init-keep",
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: { maxOutputMemory: undefined },
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const keepCall = sendResponse.mock.calls.find(
-      ([res]) => (res as { id?: unknown }).id === "init-keep"
-    );
-    if (!keepCall) {
-      throw new Error("Expected response for init-keep");
-    }
     expect(
-      (keepCall[0] as { result?: { maxOutputMemory?: number } }).result
+      (keepResponse as { result?: { maxOutputMemory?: number } }).result
         ?.maxOutputMemory
     ).toBe(16 * 1024 * 1024);
 
-    adapter.handleMessage({
+    const maxResponse = await sendAdapterRequest(adapter, {
       id: "init-max",
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: { maxOutputMemory: MAX_OUTPUT_MEMORY_BYTES },
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const maxCall = sendResponse.mock.calls.find(
-      ([res]) => (res as { id?: unknown }).id === "init-max"
-    );
-    if (!maxCall) {
-      throw new Error("Expected response for init-max");
-    }
     expect(
-      (maxCall[0] as { result?: { maxOutputMemory?: number } }).result
+      (maxResponse as { result?: { maxOutputMemory?: number } }).result
         ?.maxOutputMemory
     ).toBe(MAX_OUTPUT_MEMORY_BYTES);
   });
 
   it("should handle reset successfully after init", async () => {
-    const initRequest: JsonRpcRequest = {
+    await sendAdapterRequest(adapter, {
       id: 1,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: {},
-    };
+    });
 
-    adapter.handleMessage(initRequest);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const resetRequest: JsonRpcRequest = {
+    const resetResponse = await sendAdapterRequest(adapter, {
       id: 2,
       jsonrpc: "2.0",
       method: EngineMethod.Reset,
-    };
+    });
 
-    adapter.handleMessage(resetRequest);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    expect(sendResponse).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        id: 2,
-        result: expect.objectContaining({
-          reset: true,
-        }),
-      })
-    );
+    expect(resetResponse).toMatchObject({
+      id: 2,
+      result: {
+        reset: true,
+      },
+    });
   });
 
   it("should suppress responses when INIT is received as a notification", async () => {
@@ -210,7 +168,7 @@ describe("MicropythonEngineAdapter", () => {
       method: EngineMethod.Init,
     } as never);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await Promise.resolve();
 
     expect(sendResponse).not.toHaveBeenCalled();
   });
@@ -222,7 +180,7 @@ describe("MicropythonEngineAdapter", () => {
       params: { code: "print('hello')" },
     } as never);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await Promise.resolve();
 
     expect(sendResponse).not.toHaveBeenCalled();
   });
@@ -233,30 +191,25 @@ describe("MicropythonEngineAdapter", () => {
       method: EngineMethod.Reset,
     } as never);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await Promise.resolve();
 
     expect(sendResponse).not.toHaveBeenCalled();
   });
 
   it("never emits a response envelope with an undefined identifier on valid request", async () => {
-    adapter.handleMessage({
+    const response = await sendAdapterRequest(adapter, {
       id: 999,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: {},
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    expect(sendResponse).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 999,
-        jsonrpc: "2.0",
-      })
-    );
-    const [[lastCall]] = sendResponse.mock.calls;
-    expect(lastCall.id).toBe(999);
-    expect(lastCall.id).not.toBeUndefined();
+    expect(response).toMatchObject({
+      id: 999,
+      jsonrpc: "2.0",
+    });
+    expect(response.id).toBe(999);
+    expect(response.id).not.toBeUndefined();
   });
 
   it("retains 100% of a 6,000-line stdout burst across transferable PlainUtf8Text batches", async () => {
@@ -265,10 +218,20 @@ describe("MicropythonEngineAdapter", () => {
       payload: EngineOutputBatchPayload;
       transfer?: Transferable[];
     }> = [];
+    const pending = new Map<number | string | null, () => void>();
+    const waitFor = (id: number | string) =>
+      new Promise<void>((resolve) => {
+        pending.set(id, resolve);
+      });
 
     adapter.setup(
       (response) => {
         eventOrder.push(`response:${String(response.id)}`);
+        const resolve = pending.get(response.id);
+        if (resolve) {
+          pending.delete(response.id);
+          resolve();
+        }
       },
       (method, params, transfer) => {
         if (
@@ -281,15 +244,17 @@ describe("MicropythonEngineAdapter", () => {
       }
     );
 
+    const initDone = waitFor(1);
     adapter.handleMessage({
       id: 1,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: {},
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await initDone;
 
     eventOrder.length = 0;
+    const runDone = waitFor(2);
     adapter.handleMessage({
       id: 2,
       jsonrpc: "2.0",
@@ -301,8 +266,7 @@ for i in range(6000):
 `,
       },
     });
-
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await runDone;
 
     expect(rawBatches.length).toBeGreaterThan(1);
     for (const batch of rawBatches) {
@@ -329,12 +293,22 @@ for i in range(6000):
   it("flushes stdout and stderr inline at 64 KB and strictly before RUN error responses", async () => {
     const eventOrder: string[] = [];
     const rawBatches: EngineOutputBatchPayload[] = [];
+    const pending = new Map<number | string | null, () => void>();
+    const waitFor = (id: number | string) =>
+      new Promise<void>((resolve) => {
+        pending.set(id, resolve);
+      });
 
     adapter.setup(
       (response) => {
         eventOrder.push(
           `response:${response.error ? "error" : "ok"}:${String(response.id)}`
         );
+        const resolve = pending.get(response.id);
+        if (resolve) {
+          pending.delete(response.id);
+          resolve();
+        }
       },
       (method, params) => {
         if (
@@ -347,15 +321,17 @@ for i in range(6000):
       }
     );
 
+    const initDone = waitFor(1);
     adapter.handleMessage({
       id: 1,
       jsonrpc: "2.0",
       method: EngineMethod.Init,
       params: {},
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await initDone;
 
     eventOrder.length = 0;
+    const runDone = waitFor(2);
     adapter.handleMessage({
       id: 2,
       jsonrpc: "2.0",
@@ -371,7 +347,7 @@ raise ValueError("fail-after-output")
 `,
       },
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await runDone;
 
     expect(rawBatches.length).toBeGreaterThanOrEqual(2);
     expect(rawBatches[0].byteLength).toBeGreaterThanOrEqual(64 * 1024);
@@ -390,9 +366,17 @@ raise ValueError("fail-after-output")
   it("amortizes performance.now() checks after 32 emits and flushes after 16 ms", async () => {
     const perfSpy = vi.spyOn(performance, "now").mockReturnValue(100);
     const batches: EngineOutputBatchPayload[] = [];
+    let resolveInit!: () => void;
+    const initDone = new Promise<void>((resolve) => {
+      resolveInit = resolve;
+    });
 
     adapter.setup(
-      () => undefined,
+      (response) => {
+        if (response.id === 1) {
+          resolveInit();
+        }
+      },
       (method, params) => {
         if (
           method === EngineMethod.OutputBatch &&
@@ -410,7 +394,7 @@ raise ValueError("fail-after-output")
         method: EngineMethod.Init,
         params: {},
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await initDone;
 
       perfSpy.mockClear();
       adapter.handleMessage({
@@ -465,8 +449,17 @@ for i in range(70):
       transfer?: Transferable[];
     }> = [];
 
+    let resolveInit!: () => void;
+    const initDone = new Promise<void>((resolve) => {
+      resolveInit = resolve;
+    });
+
     adapter.setup(
-      () => undefined,
+      (response) => {
+        if (response.id === 1) {
+          resolveInit();
+        }
+      },
       (method, params, transfer) => {
         if (
           method === EngineMethod.OutputBatch &&
@@ -484,7 +477,7 @@ for i in range(70):
         method: EngineMethod.Init,
         params: {},
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await initDone;
 
       // Sub-case 1: emits spaced >= 16 ms apart flush [2, 1, 1] without waiting for 32 emits.
       const spacedTimesMs = [100, 120, 140, 160];
@@ -579,45 +572,50 @@ print("third")
   });
 
   it("executes python code containing comments and functions cleanly", async () => {
-    adapter.handleMessage({
-      id: 10,
-      jsonrpc: "2.0",
-      method: EngineMethod.Init,
-      params: {},
-    });
+    await sendAdapterRequest(
+      adapter,
+      {
+        id: 10,
+        jsonrpc: "2.0",
+        method: EngineMethod.Init,
+        params: {},
+      },
+      onNotification
+    );
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    adapter.handleMessage({
-      id: 11,
-      jsonrpc: "2.0",
-      method: EngineMethod.Run,
-      params: {
-        code: `# Comment here
+    const runResponse = await sendAdapterRequest(
+      adapter,
+      {
+        id: 11,
+        jsonrpc: "2.0",
+        method: EngineMethod.Run,
+        params: {
+          code: `# Comment here
 print("Hello", "MicroPython", 42)
 def greet(name="world"):
     return "Hello, " + name
 print(greet())
 `,
+        },
       },
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
-    expect(sendResponse).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 11,
-        result: { executed: true, value: "undefined" },
-      })
+      onNotification
     );
 
-    onNotification.mockClear();
-    adapter.handleMessage({
-      id: 12,
-      jsonrpc: "2.0",
-      method: EngineMethod.Reset,
+    expect(runResponse).toMatchObject({
+      id: 11,
+      result: { executed: true, value: "undefined" },
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    onNotification.mockClear();
+    await sendAdapterRequest(
+      adapter,
+      {
+        id: 12,
+        jsonrpc: "2.0",
+        method: EngineMethod.Reset,
+      },
+      onNotification
+    );
     adapter.dispose();
     expect(onNotification).not.toHaveBeenCalled();
   });

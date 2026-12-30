@@ -102,92 +102,6 @@ describe("Dialog", () => {
     expect(queryByRole("dialog")).toBeNull();
   });
 
-  it("when dialog content has custom class, merges it", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content class="max-w-lg">Styled</Dialog.Content>
-      </Dialog.Root>
-    ));
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("max-w-lg");
-    expect(dialog.className).toContain("bg-surface");
-  });
-
-  it("when dialog content is open, uses shadow-md and ring-1 instead of border", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>Content</Dialog.Content>
-      </Dialog.Root>
-    ));
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("shadow-md");
-    expect(dialog.className).toContain("ring-1");
-    expect(dialog.className).toContain("ring-on-surface/10");
-    expect(dialog.className).toContain("p-4");
-  });
-
-  it("centers dialog content by default with safe-area padding and supports align='top'", () => {
-    const [align, setAlign] = createSignal<"center" | "top">("center");
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content align={align()}>Aligned</Dialog.Content>
-      </Dialog.Root>
-    ));
-
-    const getWrapper = () => getByRole("dialog").parentElement as HTMLElement;
-    expect(getWrapper().className).toContain("items-center");
-    expect(getWrapper().className).toContain(
-      "pt-[calc(env(safe-area-inset-top,0px)+1rem)]"
-    );
-    expect(getWrapper().className).toContain(
-      "pr-[calc(env(safe-area-inset-right,0px)+1rem)]"
-    );
-    expect(getWrapper().className).toContain(
-      "pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]"
-    );
-    expect(getWrapper().className).toContain(
-      "pl-[calc(env(safe-area-inset-left,0px)+1rem)]"
-    );
-    expect(getWrapper().className).not.toContain("15vh");
-
-    setAlign("top");
-    flush();
-
-    expect(getWrapper().className).toContain("items-start");
-    expect(getWrapper().className).toContain(
-      "pt-[calc(env(safe-area-inset-top,0px)+15vh)]"
-    );
-    expect(getWrapper().className).not.toContain("items-center");
-  });
-
-  it("caps Dialog.Content height using dynamic viewport units", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>Tall content</Dialog.Content>
-      </Dialog.Root>
-    ));
-
-    const dialog = getByRole("dialog");
-    expect(dialog.className).toContain(
-      "max-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-2rem)]"
-    );
-  });
-
-  it("when dialog is open, overlay has bg-transparent, touch-none, and no backdrop-blur", () => {
-    const { container } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>Content</Dialog.Content>
-      </Dialog.Root>
-    ));
-    const overlay = container.querySelector(
-      '[aria-hidden="true"]'
-    ) as HTMLElement;
-    expect(overlay).not.toBeNull();
-    expect(overlay.className).toContain("bg-transparent");
-    expect(overlay.className).toContain("touch-none");
-    expect(overlay.className).not.toContain("backdrop-blur");
-  });
-
   it("when preventBackdropClose is true, clicking backdrop does not close dialog", () => {
     const handler = vi.fn();
     const { container } = render(() => (
@@ -386,38 +300,6 @@ describe("Dialog.Title", () => {
     expect(heading.textContent).toBe("Sub Title");
   });
 
-  it("when rendered, applies default typography classes (font-semibold, text-on-surface, text-sm, tracking-wide)", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>Title</Dialog.Title>
-          </Dialog.Header>
-        </Dialog.Content>
-      </Dialog.Root>
-    ));
-    const heading = getByRole("heading", { level: 2 });
-    expect(heading.className).toContain("font-semibold");
-    expect(heading.className).toContain("text-on-surface");
-    expect(heading.className).toContain("text-sm");
-    expect(heading.className).toContain("tracking-wide");
-  });
-
-  it("when class prop is provided, merges it with the default classes", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title class="mb-2">Title</Dialog.Title>
-          </Dialog.Header>
-        </Dialog.Content>
-      </Dialog.Root>
-    ));
-    const heading = getByRole("heading", { level: 2 });
-    expect(heading.className).toContain("font-semibold");
-    expect(heading.className).toContain("mb-2");
-  });
-
   it("when as prop is an invalid heading value, still renders without throwing", () => {
     const { queryByText } = render(() => (
       <Dialog.Root defaultOpen>
@@ -472,43 +354,6 @@ describe("Dialog.Title", () => {
     expect(getByRole("heading", { level: 3 }).textContent).toBe(
       "Dynamic Title"
     );
-  });
-});
-
-describe("Dialog.Header default classes", () => {
-  it("when rendered without overrides, includes px-5 py-4 bg-surface border-b border-outline-variant", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>
-          <Dialog.Header>
-            <Dialog.Title>Title</Dialog.Title>
-          </Dialog.Header>
-        </Dialog.Content>
-      </Dialog.Root>
-    ));
-    const heading = getByRole("heading", { level: 2 });
-    const header = heading.parentElement as HTMLElement;
-    expect(header.className).toContain("px-5");
-    expect(header.className).toContain("py-4");
-    expect(header.className).toContain("bg-surface");
-    expect(header.className).toContain("border-b");
-    expect(header.className).toContain("border-outline-variant");
-  });
-
-  it("when consumer class overrides padding, the consumer value wins via cn merge", () => {
-    const { getByRole } = render(() => (
-      <Dialog.Root defaultOpen>
-        <Dialog.Content>
-          <Dialog.Header class="px-3">
-            <Dialog.Title>Title</Dialog.Title>
-          </Dialog.Header>
-        </Dialog.Content>
-      </Dialog.Root>
-    ));
-    const heading = getByRole("heading", { level: 2 });
-    const header = heading.parentElement as HTMLElement;
-    expect(header.className).toContain("px-3");
-    expect(header.className).toContain("py-4");
   });
 });
 

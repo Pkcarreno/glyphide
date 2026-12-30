@@ -152,34 +152,7 @@ describe("ConsoleTableView", () => {
             }
           />
         ));
-        expect(container.querySelector("table")).toBeDefined();
-      }).not.toThrow();
-    });
-
-    it("defaults missing or non-object token properties to an empty dictionary in array of objects", () => {
-      expect(() => {
-        const { container } = render(() => (
-          <ConsoleTableView
-            token={{
-              elements: [
-                {
-                  properties: null as unknown as Record<
-                    string,
-                    import("@glyphide/quickjs-engine/types").ConsoleToken
-                  >,
-                  type: "object",
-                } as unknown as import("@glyphide/quickjs-engine/types").ConsoleToken,
-                {
-                  properties: { a: { type: "number", value: 1 } },
-                  type: "object",
-                },
-              ],
-              length: 2,
-              type: "array",
-            }}
-          />
-        ));
-        expect(container.querySelector("table")).toBeDefined();
+        expect(container.querySelector("table")).not.toBeNull();
       }).not.toThrow();
     });
   });

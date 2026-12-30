@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { EngineOrchestrator } from "@glyphide/orchestrator";
 import {
   afterAll,
@@ -74,35 +75,6 @@ except Exception as e:
 
     const loggedValue = logOutputs[0].data as string;
     expect(loggedValue).toContain('{"message": "success"}');
-  });
-
-  // NOTE: happy-dom's synchronous XMLHttpRequest drops POST payloads.
-  // This test is skipped in the vitest environment but the underlying implementation
-  // works correctly in real browsers.
-  // biome-ignore lint/suspicious/noSkippedTests: happy-dom bug
-  it.skip("performs POST requests with payloads and headers", async () => {
-    await orchestrator.init();
-    await orchestrator.run(`
-import requests
-import json
-
-try:
-    headers = {"Content-Type": "application/json", "X-Custom": "test-header"}
-    res = requests.post("${server.url}/echo", json={"hello": "world"}, headers=headers)
-    print(json.dumps(res.json()))
-except Exception as e:
-    print(f"Error: {e}")
-    `);
-
-    const logOutputs = outputs.filter((o) => o.type === "stdout");
-    expect(logOutputs.length).toBeGreaterThan(0);
-
-    const loggedValue = logOutputs[0].data as string;
-    const parsed = JSON.parse(loggedValue);
-
-    expect(parsed.body).toBe('{"hello": "world"}');
-    expect(parsed.headers["content-type"]).toBe("application/json");
-    expect(parsed.headers["x-custom"]).toBe("test-header");
   });
 
   it("handles non-200 HTTP status codes", async () => {

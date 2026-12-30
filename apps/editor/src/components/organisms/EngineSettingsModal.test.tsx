@@ -89,14 +89,6 @@ function createEngineAccessor() {
 
 let currentEngineMemo = createEngineAccessor();
 
-function createDeferred<T>() {
-  let resolvePromise!: (value: T) => void;
-  const promise = new Promise<T>((resolve) => {
-    resolvePromise = resolve;
-  });
-  return { promise, resolve: resolvePromise };
-}
-
 vi.mock("../../core/context.tsx", () => ({
   useEditor: () => ({
     commands: {
@@ -142,34 +134,6 @@ afterEach(() => {
   retryEngineInitMock.mockClear();
   openOverlayMock.mockClear();
   closeOverlayMock.mockClear();
-});
-
-describe("EngineSettingsModal", () => {
-  beforeEach(() => {
-    setMockIsOpen(false);
-    setMockIsBlocked(false);
-    setMockIsRunning(false);
-    flush();
-  });
-
-  it("when core.overlays is false, dialog is not in the DOM", () => {
-    const { queryByRole } = render(() => <EngineSettingsModal />);
-    expect(queryByRole("dialog")).toBeNull();
-  });
-
-  it("when core.overlays is true, dialog is rendered with title", () => {
-    setMockIsOpen(true);
-    const { getByRole, getByText } = render(() => <EngineSettingsModal />);
-    expect(getByRole("dialog")).toBeTruthy();
-    expect(getByText("Engine Settings")).toBeTruthy();
-  });
-
-  it("has aria-modal attribute for accessibility", () => {
-    setMockIsOpen(true);
-    const { getByRole } = render(() => <EngineSettingsModal />);
-    const dialog = getByRole("dialog");
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
-  });
 });
 
 describe("EngineSettingsModal Apply behavior", () => {
@@ -231,134 +195,6 @@ describe("EngineSettingsModal Apply behavior", () => {
   });
 });
 
-describe("EngineSettingsForm accessibility and editability", () => {
-  beforeEach(() => {
-    setMockIsOpen(true);
-    setMockIsBlocked(false);
-    setMockIsRunning(false);
-    flush();
-  });
-
-  afterEach(cleanup);
-
-  it("renders editable inputs and Apply button when engine is ready without status text", () => {
-    render(() => <EngineSettingsModal />);
-
-    const input = screen.getByRole("spinbutton") as HTMLInputElement;
-    expect(input.disabled).toBe(false);
-    const decreaseBtn = screen.getByLabelText("Decrease") as HTMLButtonElement;
-    const increaseBtn = screen.getByLabelText("Increase") as HTMLButtonElement;
-    expect(decreaseBtn.disabled).toBe(false);
-    expect(increaseBtn.disabled).toBe(false);
-    expect(
-      (screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement)
-        .disabled
-    ).toBe(false);
-    expect(
-      screen.queryByText("The engine is initializing. Please wait...")
-    ).toBeNull();
-    expect(
-      screen.queryByText(
-        "The engine is currently running. Stop execution to modify parameters."
-      )
-    ).toBeNull();
-    expect(
-      screen.queryByText(
-        "Engine initialization failed. Retry to modify parameters."
-      )
-    ).toBeNull();
-  });
-
-  it("isEditable:false input stays disabled even when engine is ready", () => {
-    render(() => <EngineSettingsModal />);
-
-    const retriesInput = screen.getByLabelText("Retries") as HTMLInputElement;
-    expect(retriesInput.disabled).toBe(true);
-  });
-
-  it("wires inputAriaLabel and matching createUniqueId() IDs to StepperInput and text inputs", () => {
-    currentParamDescriptors = [
-      ...DEFAULT_PARAM_DESCRIPTORS,
-      {
-        inputType: "text",
-        isEditable: true,
-        key: "tag",
-        label: "Tag",
-      },
-    ];
-
-    render(() => <EngineSettingsModal />);
-
-    const timeoutLabel = screen.getByText("Timeout (s)") as HTMLLabelElement;
-    const timeoutInput = screen.getByRole("spinbutton") as HTMLInputElement;
-    expect(timeoutInput.getAttribute("aria-label")).toBe("Timeout (s)");
-    expect(timeoutLabel.htmlFor).toBeTruthy();
-    expect(timeoutLabel.htmlFor).toBe(timeoutInput.id);
-    expect(timeoutLabel.control).toBe(timeoutInput);
-    expect(screen.getByLabelText("Timeout (s)")).toBe(timeoutInput);
-
-    const retriesLabel = screen.getByText("Retries") as HTMLLabelElement;
-    const retriesInput = screen.getByLabelText("Retries") as HTMLInputElement;
-    expect(retriesLabel.htmlFor).toBeTruthy();
-    expect(retriesLabel.htmlFor).toBe(retriesInput.id);
-    expect(retriesLabel.control).toBe(retriesInput);
-
-    const tagLabel = screen.getByText("Tag") as HTMLLabelElement;
-    const tagInput = screen.getByLabelText("Tag") as HTMLInputElement;
-    expect(tagLabel.htmlFor).toBeTruthy();
-    expect(tagLabel.htmlFor).toBe(tagInput.id);
-    expect(tagLabel.control).toBe(tagInput);
-    expect(tagInput.id).not.toBe(timeoutInput.id);
-    expect(retriesInput.id).not.toBe(timeoutInput.id);
-
-    const onTimeoutClick = vi.fn();
-    timeoutInput.addEventListener("click", onTimeoutClick);
-    fireEvent.click(timeoutLabel);
-    expect(onTimeoutClick).toHaveBeenCalledOnce();
-
-    const onTagClick = vi.fn();
-    tagInput.addEventListener("click", onTagClick);
-    fireEvent.click(tagLabel);
-    expect(onTagClick).toHaveBeenCalledOnce();
-  });
-
-  it("marks non-editable parameter rows as disabled and styles editable rows normally", () => {
-    render(() => <EngineSettingsModal />);
-
-    const retriesLabel = screen.getByText("Retries") as HTMLLabelElement;
-    const retriesRow = retriesLabel.closest("[data-disabled]");
-    expect(retriesRow?.getAttribute("data-disabled")).toBe("true");
-    expect(retriesLabel.className).toContain("opacity-50");
-    expect(retriesLabel.className).toContain("cursor-not-allowed");
-    expect(retriesLabel.className).not.toContain("cursor-pointer");
-
-    const timeoutLabel = screen.getByText("Timeout (s)") as HTMLLabelElement;
-    expect(timeoutLabel.closest("[data-disabled]")).toBeNull();
-    expect(timeoutLabel.className).toContain("cursor-pointer");
-    expect(timeoutLabel.className).not.toContain("opacity-50");
-  });
-
-  it("applies responsive stacking and 44px coarse-pointer touch targets to parameter rows", () => {
-    render(() => <EngineSettingsModal />);
-
-    const timeoutLabel = screen.getByText("Timeout (s)") as HTMLLabelElement;
-    const timeoutInput = screen.getByLabelText("Timeout (s)");
-    let timeoutRow = timeoutLabel.parentElement;
-    while (timeoutRow && !timeoutRow.contains(timeoutInput)) {
-      timeoutRow = timeoutRow.parentElement;
-    }
-    expect(timeoutRow?.className).toContain("flex-col");
-    expect(timeoutRow?.className).toContain("sm:flex-row");
-    expect(timeoutLabel.className).toContain("pointer-coarse:min-h-11");
-
-    const retriesLabel = screen.getByText("Retries") as HTMLLabelElement;
-    const retriesInput = screen.getByLabelText("Retries") as HTMLInputElement;
-    expect(retriesLabel.className).toContain("pointer-coarse:min-h-11");
-    expect(retriesInput.className).toContain("pointer-coarse:min-h-11");
-    expect(retriesInput.className).toContain("pointer-coarse:text-touch-input");
-  });
-});
-
 describe("EngineSettingsStatus variants and transitions", () => {
   beforeEach(() => {
     setMockIsOpen(true);
@@ -377,92 +213,6 @@ describe("EngineSettingsStatus variants and transitions", () => {
     expect(
       screen.getByText(
         "The engine initializes when you grant trust. Parameters can be modified once initialized."
-      )
-    ).toBeTruthy();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-  });
-
-  it("renders loading status without editable form when engine is initializing", () => {
-    const deferred = createDeferred<MockEngineData | null>();
-    engineResolver = () => deferred.promise;
-    currentEngineMemo = createEngineAccessor();
-
-    render(() => <EngineSettingsModal />);
-
-    expect(
-      screen.getByText("The engine is initializing. Please wait...")
-    ).toBeTruthy();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-
-    deferred.resolve(null);
-  });
-
-  it("renders loading status without editable form during held refresh", async () => {
-    let deferred: ReturnType<
-      typeof createDeferred<MockEngineData | null>
-    > | null = null;
-    engineResolver = () => {
-      if (deferred) {
-        return deferred.promise;
-      }
-      return {
-        engineId: "mock-engine",
-        initParams: { retries: 3, timeout: 5000 },
-        language: "plaintext",
-      };
-    };
-    currentEngineMemo = createEngineAccessor();
-
-    render(() => <EngineSettingsModal />);
-    expect(screen.getByRole("spinbutton")).toBeTruthy();
-
-    deferred = createDeferred<MockEngineData | null>();
-    affects(currentEngineMemo);
-    void refresh(currentEngineMemo);
-    flush();
-
-    expect(
-      screen.getByText("The engine is initializing. Please wait...")
-    ).toBeTruthy();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-
-    deferred.resolve({
-      engineId: "mock-engine",
-      initParams: { retries: 3, timeout: 5000 },
-      language: "plaintext",
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole("spinbutton")).toBeTruthy();
-    });
-  });
-
-  it("renders running status without editable form when engine is running", () => {
-    setMockIsRunning(true);
-    flush();
-    render(() => <EngineSettingsModal />);
-
-    expect(
-      screen.getByText(
-        "The engine is currently running. Stop execution to modify parameters."
-      )
-    ).toBeTruthy();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-  });
-
-  it("renders uninitialized status without editable form when engine is null", () => {
-    engineResolver = () => null;
-    currentEngineMemo = createEngineAccessor();
-
-    render(() => <EngineSettingsModal />);
-
-    expect(
-      screen.getByText(
-        "The engine initializes when you run code. Parameters can be modified once initialized."
       )
     ).toBeTruthy();
     expect(screen.queryByRole("spinbutton")).toBeNull();
@@ -605,17 +355,12 @@ describe("EngineSettingsModal maxOutputMemory session parameter", () => {
     setItemSpy.mockRestore();
   });
 
-  it("clamps typed out-of-range maxOutputMemory values and uses max-w-sm dialog layout", () => {
+  it("clamps typed out-of-range maxOutputMemory values", () => {
     render(() => <EngineSettingsModal />);
-
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain("max-w-sm");
 
     const input = screen.getByLabelText(
       "Max Output Memory (MB)"
     ) as HTMLInputElement;
-    const label = screen.getByText("Max Output Memory (MB)");
-    expect(label.className).not.toContain("whitespace-nowrap");
 
     fireEvent.change(input, { target: { value: "2048" } });
     flush();

@@ -4,6 +4,11 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.{test,spec}.{ts,tsx,js,jsx}",
+        "!e2e/**"
+      ],
       "outputs": ["dist/**"]
     },
     "preview": {

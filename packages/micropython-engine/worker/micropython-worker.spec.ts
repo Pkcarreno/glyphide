@@ -15,10 +15,29 @@ describe("micropython-worker", () => {
 
   it("forwards transfer lists for ENGINE.OUTPUT_BATCH and omits them for RPC responses", async () => {
     const calls: CapturedPostMessage[] = [];
+    const waiters = new Map<number, () => void>();
+    const waitForId = (id: number) =>
+      new Promise<void>((resolve) => {
+        if (
+          calls.some((call) => (call.message as { id?: unknown }).id === id)
+        ) {
+          resolve();
+          return;
+        }
+        waiters.set(id, resolve);
+      });
     const fakeSelf = {
       onmessage: null as ((event: MessageEvent) => void) | null,
       postMessage: vi.fn((message: unknown, transfer?: Transferable[]) => {
         calls.push({ message, transfer });
+        const { id } = message as { id?: number };
+        if (typeof id === "number") {
+          const resolve = waiters.get(id);
+          if (resolve) {
+            waiters.delete(id);
+            resolve();
+          }
+        }
       }),
     };
     vi.stubGlobal("self", fakeSelf);
@@ -27,6 +46,7 @@ describe("micropython-worker", () => {
 
     expect(fakeSelf.onmessage).toBeTypeOf("function");
 
+    const initDone = waitForId(1);
     fakeSelf.onmessage?.({
       data: {
         id: 1,
@@ -35,8 +55,7 @@ describe("micropython-worker", () => {
         params: {},
       },
     } as MessageEvent);
-
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await initDone;
 
     const initResponse = calls.find(
       (call) => (call.message as { id?: unknown }).id === 1
@@ -46,6 +65,7 @@ describe("micropython-worker", () => {
 
     calls.length = 0;
 
+    const runDone = waitForId(2);
     fakeSelf.onmessage?.({
       data: {
         id: 2,
@@ -54,8 +74,7 @@ describe("micropython-worker", () => {
         params: { code: "print('worker-batch')" },
       },
     } as MessageEvent);
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await runDone;
 
     const batchCall = calls.find(
       (call) =>

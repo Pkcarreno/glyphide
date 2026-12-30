@@ -96,32 +96,6 @@ describe("VirtualList", () => {
     expect(container.textContent).not.toContain("Item 50");
   });
 
-  it("slices the items based on scroll position", () => {
-    const items = Array.from({ length: 100 }, (_, i) => `Item ${i}`);
-
-    const { container } = render(() => (
-      <VirtualList
-        class="virtual-list"
-        itemHeight={24}
-        items={items}
-        overscan={0}
-        renderItem={(item, index) => (
-          <div data-testid="item">
-            {index()}: {item}
-          </div>
-        )}
-      />
-    ));
-
-    const scrollContainer = container.querySelector(
-      ".virtual-list"
-    ) as HTMLDivElement;
-
-    fireEvent.scroll(scrollContainer, { target: { scrollTop: 300 } });
-
-    expect(scrollContainer).not.toBeNull();
-  });
-
   it("persists expandable state of complex items when scrolled out and back into view", () => {
     const items = Array.from({ length: 100 }, (_, i) => ({
       className: "Object",

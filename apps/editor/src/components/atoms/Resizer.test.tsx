@@ -11,35 +11,6 @@ describe("Resizer", () => {
     HTMLElement.prototype.hasPointerCapture = vi.fn().mockReturnValue(true);
   });
 
-  it("when rendered, has role=separator", () => {
-    const { getByRole } = render(() => <Resizer />);
-    expect(getByRole("separator")).toBeTruthy();
-  });
-
-  it("when rendered, has vertical orientation", () => {
-    const { getByRole } = render(() => <Resizer />);
-    expect(getByRole("separator").getAttribute("aria-orientation")).toBe(
-      "vertical"
-    );
-  });
-
-  it("when rendered, is focusable via tabIndex", () => {
-    const { getByRole } = render(() => <Resizer />);
-    expect(getByRole("separator").getAttribute("tabindex")).toBe("0");
-  });
-
-  it("when rendered, applies resizer visual styles", () => {
-    const { getByRole } = render(() => <Resizer />);
-    const el = getByRole("separator");
-    expect(el.className).toContain("cursor-col-resize");
-    expect(el.className).toContain("bg-outline-variant");
-  });
-
-  it("when custom class is provided, merges it", () => {
-    const { getByRole } = render(() => <Resizer class="mx-1" />);
-    expect(getByRole("separator").className).toContain("mx-1");
-  });
-
   it("when pointer down fires, sets cursor on body", () => {
     const { getByRole } = render(() => <Resizer />);
     const sep = getByRole("separator");

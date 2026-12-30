@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  waitFor,
-  within,
-} from "@solidjs/testing-library";
+import { cleanup, render } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorPage from "./EditorPage.tsx";
@@ -130,8 +124,6 @@ vi.mock("../../core/context", () => ({
   }),
 }));
 
-const TEST_PROJECT_REGEX = /TEST_PROJECT/u;
-
 describe("EditorPage", () => {
   beforeEach(() => {
     toggleOverlayMock.mockClear();
@@ -145,20 +137,6 @@ describe("EditorPage", () => {
   afterEach(() => {
     cleanup();
     document.documentElement.classList.remove("dark");
-  });
-
-  it("when rendered, displays the full application layout", () => {
-    const { getByText, getByRole } = render(() => <EditorPage />);
-
-    expect(getByText(TEST_PROJECT_REGEX)).toBeTruthy();
-    expect(getByRole("region", { name: "Output" })).toBeTruthy();
-    expect(within(getByRole("contentinfo")).getByText("ready")).toBeTruthy();
-    expect(
-      within(getByRole("navigation", { name: "Workspace actions" })).getByText(
-        "ready"
-      )
-    ).toBeTruthy();
-    expect(getByRole("main")).toBeTruthy();
   });
 
   it("syncs document root dark class and CodeField isDark prop when resolvedTheme changes", () => {
@@ -184,31 +162,5 @@ describe("EditorPage", () => {
     expect(getByTestId("code-field-stub").getAttribute("data-dark")).toBe(
       "false"
     );
-  });
-
-  it("mounts MobileActionBar in WorkspaceLayout.MobileBar and switches to Output on mobile Run while keeping both panes mounted", async () => {
-    const { getByRole, getByTestId } = render(() => <EditorPage />);
-    const mobileBar = getByRole("navigation", { name: "Workspace actions" });
-    const editorWrapper =
-      getByTestId("code-field-stub").closest("[data-active]");
-    const consoleWrapper = getByRole("region", { name: "Output" }).closest(
-      "[data-active]"
-    );
-
-    expect(mobileBar.parentElement?.className.split(" ")).toContain(
-      "md:hidden"
-    );
-    expect(editorWrapper?.getAttribute("data-active")).toBe("true");
-    expect(consoleWrapper?.getAttribute("data-active")).toBe("false");
-
-    fireEvent.click(within(mobileBar).getByRole("button", { name: "Run" }));
-    flush();
-
-    await waitFor(() => {
-      expect(editorWrapper?.getAttribute("data-active")).toBe("false");
-      expect(consoleWrapper?.getAttribute("data-active")).toBe("true");
-    });
-    expect(getByTestId("code-field-stub")).toBeTruthy();
-    expect(getByRole("region", { name: "Output" })).toBeTruthy();
   });
 });

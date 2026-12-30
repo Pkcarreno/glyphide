@@ -200,18 +200,4 @@ describe("EngineStatusIndicator", () => {
       expect(getByText("ready")).toBeTruthy();
     });
   });
-
-  it("renders the Execution Stale badge only when isDirty is true using design tokens", () => {
-    const { getByText, queryByText } = render(() => <EngineStatusIndicator />);
-    expect(queryByText("Execution Stale")).toBeNull();
-
-    setMockIsDirty(true);
-    flush();
-
-    const badge = getByText("Execution Stale");
-    expect(badge.className).toContain("bg-log-warn/20");
-    expect(badge.className).toContain("text-log-warn");
-    expect(badge.className).toContain("text-tooltip-shortcut");
-    expect(badge.className).not.toContain("amber-500");
-  });
 });

@@ -452,9 +452,6 @@ describe("Orchestrator + QuickJS Engine Integration", () => {
       expect(runError).toBeDefined();
       expect(runError?.message).toBe("Execution failed: Worker terminated");
 
-      // Wait briefly for notification
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
       expect(
         outputs.some(
           (o) => o.type === "system" && o.content === "Execution interrupted"

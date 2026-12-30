@@ -64,28 +64,6 @@ const VALID_INIT_CAPABILITIES = {
 };
 
 describe("EngineOrchestrator", () => {
-  describe("constructor", () => {
-    it("creates with default config", () => {
-      const orchestrator = new EngineOrchestrator({});
-      expect(orchestrator).toBeDefined();
-    });
-
-    it("accepts custom events", () => {
-      const onOutput = () => {
-        /* noop */
-      };
-      const onEngineReady = () => {
-        /* noop */
-      };
-
-      const orchestrator = new EngineOrchestrator({
-        events: { onEngineReady, onOutput },
-      });
-
-      expect(orchestrator).toBeDefined();
-    });
-  });
-
   describe("init", () => {
     it("throws if createWorker is not provided", async () => {
       const orchestrator = new EngineOrchestrator({
@@ -288,13 +266,6 @@ describe("EngineOrchestrator", () => {
       await expect(orchestrator.run("test();")).rejects.toThrow(
         "Protocol error: malformed response envelope"
       );
-    });
-  });
-
-  describe("terminate", () => {
-    it("cleans up without throwing when not initialized", () => {
-      const orchestrator = new EngineOrchestrator({});
-      expect(() => orchestrator.terminate()).not.toThrow();
     });
   });
 

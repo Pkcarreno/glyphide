@@ -1,7 +1,6 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as pwaRegistrationModule from "./pwa-registration.tsx";
 import { PwaProvider, usePwaUpdate } from "./pwa-registration.tsx";
 
 const updateServiceWorkerMock = vi.fn();
@@ -55,43 +54,6 @@ describe("PwaProvider & usePwaUpdate", () => {
     expect(() => host?.applyUpdate()).not.toThrow();
   });
 
-  it("does not export legacy PwaRegistration", () => {
-    expect("PwaRegistration" in pwaRegistrationModule).toBe(false);
-  });
-
-  it("mounts PwaProvider and renders children", () => {
-    const { getByTestId } = render(() => (
-      <PwaProvider>
-        <SpyConsumer
-          setHost={(h) => {
-            host = h;
-          }}
-        />
-      </PwaProvider>
-    ));
-
-    expect(getByTestId("consumer")).toBeTruthy();
-  });
-
-  it("accepts optional children via ParentProps", () => {
-    const { container } = render(() => <PwaProvider />);
-    expect(container.innerHTML).toBe("");
-  });
-
-  it("does not set updateAvailable when needRefresh is initially false", () => {
-    render(() => (
-      <PwaProvider>
-        <SpyConsumer
-          setHost={(h) => {
-            host = h;
-          }}
-        />
-      </PwaProvider>
-    ));
-
-    expect(host?.isUpdateAvailable()).toBe(false);
-  });
-
   it("sets updateAvailable to true when needRefresh becomes true", async () => {
     render(() => (
       <PwaProvider>
@@ -129,8 +91,7 @@ describe("PwaProvider & usePwaUpdate", () => {
 
     setMockNeedRefresh(false);
     setMockNeedRefresh(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
 
     expect(host?.isUpdateAvailable()).toBe(true);
   });

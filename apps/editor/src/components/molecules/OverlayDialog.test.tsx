@@ -3,7 +3,6 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayId } from "../../core/models/overlay.ts";
 import type { CommandId } from "../../core/shortcuts/registry.ts";
-import { Dialog } from "../atoms/Dialog.tsx";
 import { OverlayDialog } from "./OverlayDialog.tsx";
 
 const [activeOverlays, setActiveOverlays] = createSignal<Set<OverlayId>>(
@@ -226,15 +225,5 @@ describe("OverlayDialog.Close", () => {
     expect(onCallerClick).toHaveBeenCalledOnce();
     expect(mockClose).toHaveBeenCalledWith("settings");
     expect(queryByRole("dialog")).toBeNull();
-  });
-});
-
-describe("OverlayDialog subparts", () => {
-  it("re-exports Dialog modal subparts", () => {
-    expect(OverlayDialog.Content).toBe(Dialog.Content);
-    expect(OverlayDialog.Header).toBe(Dialog.Header);
-    expect(OverlayDialog.Overlay).toBe(Dialog.Overlay);
-    expect(OverlayDialog.Title).toBe(Dialog.Title);
-    expect(OverlayDialog.Trigger).toBe(Dialog.Trigger);
   });
 });

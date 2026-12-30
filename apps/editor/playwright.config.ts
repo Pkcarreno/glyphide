@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  fullyParallel: false,
+  fullyParallel: true,
   projects: [
     {
       name: "chromium",
@@ -25,5 +25,5 @@ export default defineConfig({
     timeout: 30_000,
     url: "http://127.0.0.1:4173",
   },
-  workers: 1,
+  workers: process.env.CI ? 2 : 1,
 });

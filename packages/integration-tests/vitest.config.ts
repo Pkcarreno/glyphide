@@ -6,7 +6,7 @@ export default defineConfig({
     projects: [
       {
         test: {
-          environment: "happy-dom",
+          environment: "node",
           exclude: ["src/security/**"],
           include: ["src/**/*.spec.ts"],
           name: "integration",
@@ -15,15 +15,16 @@ export default defineConfig({
       {
         test: {
           environment: "node",
-          fileParallelism: false,
+          fileParallelism: true,
           hookTimeout: 20_000,
           include: ["src/security/**/*.security.spec.ts"],
-          maxWorkers: 1,
+          maxWorkers: 2,
           name: "security",
           passWithNoTests: false,
           pool: "forks",
           sequence: {
             concurrent: false,
+            groupOrder: 1,
           },
           teardownTimeout: 5000,
           testTimeout: 20_000,

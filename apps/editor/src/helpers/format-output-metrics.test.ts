@@ -6,7 +6,6 @@ import {
   formatFullCount,
   formatMegabytes,
   formatOutputMemoryUsage,
-  OUTPUT_EVICTION_NOTE,
 } from "./format-output-metrics.ts";
 
 const MEGABYTE = 1024 * 1024;
@@ -66,11 +65,5 @@ describe("format-output-metrics", () => {
         createStats({ maxMemoryBytes: 64 * MEGABYTE, usedBytes: 3 * MEGABYTE })
       )
     ).toBe("3.0 MB / 64.0 MB");
-  });
-
-  it("exposes the glossary-aligned eviction note", () => {
-    expect(OUTPUT_EVICTION_NOTE).toBe(
-      "Oldest entries are dropped when output memory reaches the limit."
-    );
   });
 });

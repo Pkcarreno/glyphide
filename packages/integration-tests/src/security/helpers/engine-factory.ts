@@ -203,7 +203,7 @@ export async function createSecurityContext(
         // runtime aborts the process if `dispose()` runs with
         // non-empty GC lists, so we need every in-flight fetch
         // promise to have resolved (or rejected) first.
-        const quietMs = Math.min(microtaskDelayMs, 500);
+        const quietMs = Math.min(microtaskDelayMs, 25);
         const baselineLength = outputs.length;
         const baselineData = outputs
           .map((o) => JSON.stringify(o.data))

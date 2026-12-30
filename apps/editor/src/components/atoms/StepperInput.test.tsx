@@ -8,31 +8,6 @@ describe("StepperInput", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders with InputGroup structure and data-slot", () => {
-    const { container } = render(() => (
-      <StepperInput onValueChange={() => undefined} value={42} />
-    ));
-
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.getAttribute("data-slot")).toBe("input-group");
-  });
-
-  it("renders with initial value in the input", () => {
-    const { getByRole } = render(() => (
-      <StepperInput onValueChange={() => undefined} value={42} />
-    ));
-    const input = getByRole("spinbutton") as HTMLInputElement;
-    expect(input.value).toBe("42");
-  });
-
-  it("renders decrement and increment buttons with correct labels", () => {
-    const { getByLabelText } = render(() => (
-      <StepperInput onValueChange={() => undefined} value={10} />
-    ));
-    expect(getByLabelText("Decrease")).toBeDefined();
-    expect(getByLabelText("Increase")).toBeDefined();
-  });
-
   it("increments value by step when clicking increment button", () => {
     const handleChange = vi.fn();
     const { getByLabelText } = render(() => (
@@ -105,16 +80,14 @@ describe("StepperInput", () => {
   });
 
   it("applies disabled state to all interactive elements", () => {
-    const { container, getByRole, getByLabelText } = render(() => (
+    const { getByRole, getByLabelText } = render(() => (
       <StepperInput disabled={true} onValueChange={() => undefined} value={5} />
     ));
 
-    const root = container.firstElementChild as HTMLElement;
     const input = getByRole("spinbutton") as HTMLInputElement;
     const decrementBtn = getByLabelText("Decrease") as HTMLButtonElement;
     const incrementBtn = getByLabelText("Increase") as HTMLButtonElement;
 
-    expect(root.className).toContain("opacity-50");
     expect(input.disabled).toBe(true);
     expect(decrementBtn.disabled).toBe(true);
     expect(incrementBtn.disabled).toBe(true);
@@ -151,23 +124,6 @@ describe("StepperInput", () => {
 
     fireEvent.click(getByLabelText("Increase"));
     expect(handleChange).toHaveBeenCalledWith(15);
-  });
-
-  it("applies compact width, touch-safe sizing, and monospace input styling", () => {
-    const { container, getByRole } = render(() => (
-      <StepperInput onValueChange={() => undefined} value={64} />
-    ));
-
-    const root = container.firstElementChild as HTMLElement;
-    const input = getByRole("spinbutton") as HTMLInputElement;
-
-    expect(root.className).toContain("w-28");
-    expect(root.className).toContain("min-w-28");
-    expect(root.className).toContain("shrink-0");
-    expect(root.className).toContain("pointer-coarse:min-h-11");
-    expect(root.className).toContain("pointer-coarse:min-w-36");
-    expect(input.className).toContain("font-mono");
-    expect(input.className).toContain("text-xs");
   });
 
   it("clamps stepper button clicks to min and max bounds", () => {

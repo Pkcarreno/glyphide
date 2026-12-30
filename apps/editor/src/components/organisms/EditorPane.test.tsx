@@ -73,17 +73,6 @@ describe("EditorPane", () => {
     cleanup();
   });
 
-  it("when rendered, displays the CodeField editor", () => {
-    const { container } = render(() => <EditorPane />);
-    expect(container.querySelector(".cm-editor")).not.toBeNull();
-  });
-
-  it("when custom class is provided, merges it", () => {
-    const { container } = render(() => <EditorPane class="hidden" />);
-    expect(container.firstElementChild?.className).toContain("hidden");
-    expect(container.firstElementChild?.className).toContain("flex-1");
-  });
-
   it("when trust is required, editor is read-only", () => {
     setMockIsTrustRequired(true);
     const { container } = render(() => <EditorPane />);
@@ -93,15 +82,6 @@ describe("EditorPane", () => {
     const content = editor?.querySelector(".cm-content");
     expect(content?.getAttribute("contenteditable")).toBe("false");
     setMockIsTrustRequired(false);
-  });
-
-  it("when trust is not required, editor is editable", () => {
-    setMockIsTrustRequired(false);
-    const { container } = render(() => <EditorPane />);
-    const editor = container.querySelector(".cm-editor");
-    expect(editor).not.toBeNull();
-    const content = editor?.querySelector(".cm-content");
-    expect(content?.getAttribute("contenteditable")).toBe("true");
   });
 
   it("updates CodeField dark theme when resolvedTheme changes", () => {

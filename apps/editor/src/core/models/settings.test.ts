@@ -1,12 +1,8 @@
 import { createEffect, createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PersistencePort } from "../ports/persistence.ts";
-import {
-  createSettingsModel,
-  DEFAULT_SETTINGS,
-  NUMERIC_SETTING_CONSTRAINTS,
-  THEME_PREFERENCES,
-} from "./settings.ts";
+import type { DEFAULT_SETTINGS } from "./settings.ts";
+import { createSettingsModel } from "./settings.ts";
 
 function createMockPersistence(
   initialData: Record<string, string> = {}
@@ -91,34 +87,11 @@ describe("SettingsModel", () => {
   afterEach(() => {
     setWindowMatchMedia(originalMatchMedia);
   });
-  it("exports numeric setting constraints, theme preferences, and default uiFontSize 16", () => {
-    expect(NUMERIC_SETTING_CONSTRAINTS).toEqual({
-      autoRunDelay: { max: 5000, min: 100, step: 50 },
-      bufferFontSize: { max: 32, min: 8, step: 1 },
-      bufferLineHeight: { max: 2.5, min: 1, step: 0.1 },
-      uiFontSize: { max: 24, min: 10, step: 1 },
-    });
-    expect(THEME_PREFERENCES).toEqual(["light", "dark", "system"]);
-    expect(DEFAULT_SETTINGS.uiFontSize).toBe(16);
-  });
-
   it("initializes with default settings if persistence is empty", () => {
     const persistence = createMockPersistence();
     const model = createSettingsModel(persistence);
 
-    expect(model.settings.theme).toBe("system");
-    expect(model.settings.isWordWrapEnabled).toBe(false);
-    expect(model.settings.uiFontSize).toBe(16);
-    expect(model.settings.bufferFontSize).toBe(15);
-    expect(model.settings.bufferLineHeight).toBe(1.3);
-    expect(model.settings.autoRunDelay).toBe(750);
-  });
-
-  it("defaults isDefaultCodeEnabled to true so new projects ship with starter code", () => {
-    const persistence = createMockPersistence();
-    const model = createSettingsModel(persistence);
-
-    expect(model.settings.isDefaultCodeEnabled).toBe(true);
+    expect(model.settings).toEqual(EXPECTED_DEFAULT_SETTINGS);
   });
 
   it("merges legacy localStorage settings by defaulting missing isDefaultCodeEnabled to true", () => {
