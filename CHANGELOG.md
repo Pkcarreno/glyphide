@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.5.1](https://github.com/Pkcarreno/glyphide/compare/v3.5.0...v3.5.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **editor:** prevent mobile auto-zoom and unify mobile output background ([#428](https://github.com/Pkcarreno/glyphide/issues/428)) ([2d438da](https://github.com/Pkcarreno/glyphide/commit/2d438da3c83aba2a214858ffd4d6bcd2f70651a4))
+
+
+### Performance Improvements
+
+* **editor:** use 4 playwright workers in CI and invoke vite directly ([#437](https://github.com/Pkcarreno/glyphide/issues/437)) ([9eee049](https://github.com/Pkcarreno/glyphide/commit/9eee049d507a72958e246b3930a160ce13df8eaf))
+* **editor:** use vmThreads for isolated tests and run pure models in node ([#434](https://github.com/Pkcarreno/glyphide/issues/434)) ([bd26988](https://github.com/Pkcarreno/glyphide/commit/bd26988d3c4db66f66acda44704c22db158f2889))
+* **quickjs-engine:** split quickjs adapter spec into four parallel files ([#435](https://github.com/Pkcarreno/glyphide/issues/435)) ([456e62a](https://github.com/Pkcarreno/glyphide/commit/456e62a0e0c9c58aeedb97f92b7db00b4eace2d4))
+
 ## [3.5.0](https://github.com/Pkcarreno/glyphide/compare/v3.4.0...v3.5.0) (2026-12-27)
 
 
