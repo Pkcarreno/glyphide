@@ -1,8 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
-  "ignore": [
-    "packages/integration-tests/src/shared/run-server.mjs",
-    ".agents/**"
-  ],
+  "ignore": ["packages/integration-tests/src/shared/run-server.mjs"],
   "ignoreDependencies": ["@biomejs/biome"]
 }

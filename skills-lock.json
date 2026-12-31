@@ -6,12 +6,6 @@
       "source": "addyosmani/web-quality-skills",
       "sourceType": "github"
     },
-    "asd-ste100": {
-      "computedHash": "f37e4a114e769e78c6498895ebd13d6cb20cfa6ae14888fa65beb628a1271889",
-      "skillPath": "videos/ep01-the-cure-for-ai-slop/asd-ste100/SKILL.md",
-      "source": "woosal1337/blog",
-      "sourceType": "github"
-    },
     "atomic-design-fundamentals": {
       "computedHash": "d58c3a26d6038c0979bcf000eb1b87f095a4d8bb2e391d1ddc48cd11f636ee99",
       "skillPath": "plugins/patterns/atomic-design/skills/atomic-design-fundamentals/SKILL.md",
@@ -60,6 +54,13 @@
       "commit": "94ca538559e312a8d3f7268221f858051d898938",
       "computedHash": "b3f2fd432e8586e9440c61099dbba6084786026fbe8f6f2f7c830144ccc02f01",
       "skillPath": "skills/solid-composition-patterns/SKILL.md",
+      "source": "Pkcarreno/skills",
+      "sourceType": "github"
+    },
+    "ste-technical-prose": {
+      "commit": "6a5e3ac11c196cb2b6deb87126324575f7134339",
+      "computedHash": "ec527c403771f627e2fa076acecb659f709b588a36a658e69fa94d63aafe9dbb",
+      "skillPath": "skills/ste-technical-prose/SKILL.md",
       "source": "Pkcarreno/skills",
       "sourceType": "github"
     },
