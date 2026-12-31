@@ -28,7 +28,7 @@ Run all tasks through `pnpm` scripts from `package.json`. Do not invoke raw CLI 
 
 - Write all code, identifiers, comments, documentation, and git commits in English.
 - Apply the `semantic-code-naming` skill for identifier naming and grammar (A/HC/LC, positive boolean prefixes).
-- Apply the `asd-ste100` skill for technical prose (TSDoc, error messages, documentation).
+- Apply the `ste-technical-prose` skill for technical prose (TSDoc, error messages, documentation).
 - Comments must explain the rationale (_why_), never obvious mechanics (_what_).
 - Provide TSDoc for exported APIs, module contracts, and complex logic only. Skip TSDoc for self-evident code.
 - Annotate intentional public library exports with `/** @public */` for Knip detection.
