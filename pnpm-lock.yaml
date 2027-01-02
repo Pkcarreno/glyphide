@@ -349,8 +349,8 @@ importers:
         specifier: ^24.13.3
         version: 24.13.3
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -368,8 +368,8 @@ importers:
         specifier: workspace:*
         version: link:../orchestrator
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -380,8 +380,8 @@ importers:
   packages/network-policy:
     devDependencies:
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -396,8 +396,8 @@ importers:
         version: link:../rpc-protocol
     devDependencies:
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -421,8 +421,8 @@ importers:
         specifier: workspace:*
         version: link:../orchestrator
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -436,8 +436,8 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -458,8 +458,8 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
       tsdown:
-        specifier: ^0.23.12
-        version: 0.23.12(typescript@7.1.2)
+        specifier: ^0.23.13
+        version: 0.23.13(typescript@7.1.2)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -4223,6 +4223,10 @@ packages:
     resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
     engines: {node: '>=18'}
 
+  tinyexec@1.6.0:
+    resolution: {integrity: sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw==}
+    engines: {node: '>=18'}
+
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
@@ -4252,14 +4256,14 @@ packages:
     resolution: {integrity: sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==}
     engines: {node: '>=20'}
 
-  tsdown@0.23.12:
-    resolution: {integrity: sha512-WTzOcIIaQJtrJEgclNUz9pIzBrUZOtb5qjX+0cK+WibMETdwd5GybihvTJkWpqRwtRYB1E6vBs8jCCowKCMCIQ==}
+  tsdown@0.23.13:
+    resolution: {integrity: sha512-7xwZtXbEtvHYRJw72asmg1y3Z4Yv+4g6j6ASt4lfudkyHYOBAXno7AgXxVZZtDV1VP2AesKEKpBsi3UE3rUgrg==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@arethetypeswrong/core': ^0.18.1
-      '@tsdown/css': 0.23.12
-      '@tsdown/exe': 0.23.12
+      '@tsdown/css': 0.23.13
+      '@tsdown/exe': 0.23.13
       '@vitejs/devtools': '*'
       publint: ^0.3.8
       tsx: '*'
@@ -8401,6 +8405,8 @@ snapshots:
 
   tinyexec@1.5.1: {}
 
+  tinyexec@1.6.0: {}
+
   tinyglobby@0.2.17:
     dependencies:
       fdir: 6.5.0(picomatch@4.0.7)
@@ -8432,7 +8438,7 @@ snapshots:
       punycode: 2.3.1
     optional: true
 
-  tsdown@0.23.12(typescript@7.1.2):
+  tsdown@0.23.13(typescript@7.1.2):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -8443,7 +8449,7 @@ snapshots:
       picomatch: 4.0.7
       rolldown: 1.6.0
       rolldown-plugin-dts: 0.31.3(rolldown@1.6.0)(typescript@7.1.2)
-      tinyexec: 1.5.1
+      tinyexec: 1.6.0
       tinyglobby: 0.2.17
       tinyps: 0.5.2
       unconfig-core: 7.5.0
